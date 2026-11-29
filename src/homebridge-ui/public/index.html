@@ -49,9 +49,10 @@
   </div>
 </div>
 
+<script src="edits.js"></script>
 <script>
   (async () => {
-    const { homebridge } = window;
+    const { homebridge, BrilliantEdits: edits } = window;
     const $ = (id) => document.getElementById(id);
     const el = (tag, props = {}, ...children) => {
       const e = document.createElement(tag);
@@ -158,19 +159,27 @@
     // ---------------------------------------------------------------- panels
 
     let found = []; // hosts announced on the network, not yet in the settings
+    // What each panel's row holds, kept when the rows are drawn again (after a save, say)
+    const rows = new Map(); // host -> { name, password, read, message, ok, busy }
+    const row = (host) => {
+      if (!rows.has(host)) rows.set(host, { name: '', password: '', read: null, message: '', ok: true, busy: false });
+      return rows.get(host);
+    };
+
     function renderPanels() {
       const box = $('bl-panels');
       box.replaceChildren();
       const configured = devices();
-      const hosts = [...configured.map((d) => d.host), ...found.filter((f) => !configured.some((d) => d.host === f.host)).map((f) => f.host)];
+      const hosts = [...configured.map((d) => d && d.host).filter(Boolean), ...found.filter((f) => !configured.some((d) => d && d.host === f.host)).map((f) => f.host)];
       if (!hosts.length) {
         box.append(el('p', { class: 'small text-muted mb-0', text: 'No panels yet: press Find panels.' }));
         return;
       }
-      for (const host of hosts) box.append(panelRow(host, configured.find((d) => d.host === host)));
+      for (const host of hosts) box.append(panelRow(host, configured.find((d) => d && d.host === host)));
     }
 
     function panelRow(host, device) {
+      const r = row(host);
       const state = live.get(host);
       const other = found.find((f) => f.host === host && f.home > 1);
       const facts = [];
@@ -179,60 +188,67 @@
       if (state && state.rootSsh) facts.push('Root SSH is ON: turn it off in the Brilliant app when you\'re done');
       if (other) facts.push('belongs to another Brilliant home');
 
-      const name = el('input', { type: 'text', class: 'form-control form-control-sm me-2 mb-1', style: 'max-width: 12rem', value: device ? device.name : 'Panel ' + (devices().length + 1), 'aria-label': 'Panel name' });
-      const pw = el('input', { type: 'password', class: 'form-control form-control-sm me-2 mb-1', style: 'max-width: 14rem', placeholder: 'Root SSH password', autocomplete: 'off' });
-      const hasSwitches = status.switches && status.switches.length;
-      const read = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-read-' + host, checked: !hasSwitches });
-      const result = el('div', { class: 'small', style: 'display: none' });
-      const go = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0 mb-1 me-2', text: device ? 'Reinstall agent' : 'Set up' });
-      const remove = device ? el('button', { type: 'button', class: 'btn btn-outline-danger btn-sm m-0 mb-1', text: 'Remove agent' }) : null;
+      if (!r.name) r.name = device && device.name ? device.name : edits.freePanelName(config);
+      if (r.read === null) r.read = !(status.switches && status.switches.length);
+      const name = el('input', { type: 'text', class: 'form-control form-control-sm me-2 mb-1', style: 'max-width: 12rem', value: r.name, 'aria-label': 'Panel name' });
+      name.addEventListener('input', () => { r.name = name.value; });
+      const pw = el('input', { type: 'password', class: 'form-control form-control-sm me-2 mb-1', style: 'max-width: 14rem', placeholder: 'Root SSH password', autocomplete: 'new-password', value: r.password });
+      pw.addEventListener('input', () => { r.password = pw.value; });
+      const read = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-read-' + host, checked: r.read });
+      read.addEventListener('change', () => { r.read = read.checked; });
+      const result = el('div', { class: 'small ' + (r.ok ? 'text-success' : 'text-danger'), text: r.message, style: r.message ? '' : 'display: none' });
+      const go = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0 mb-1 me-2', text: device ? 'Reinstall agent' : 'Set up', disabled: r.busy });
+      const remove = device ? el('button', { type: 'button', class: 'btn btn-outline-danger btn-sm m-0 mb-1', text: 'Remove agent', disabled: r.busy }) : null;
+      const say = (ok, text) => { r.ok = ok; r.message = text; renderPanels(); };
 
       go.addEventListener('click', async () => {
-        go.disabled = true;
+        const panelName = r.name.trim() || host;
+        if (edits.nameTaken(config, panelName, host)) {
+          say(false, 'Another panel is already called "' + panelName + '": choose another name.');
+          return;
+        }
+        r.busy = true;
+        say(true, '');
         homebridge.showSpinner();
         const answer = await ask('/setup-panel', {
           host, port: device && device.port ? device.port : undefined, token: device ? device.token : undefined,
-          password: pw.value, readSwitches: read.checked, installAgent: true,
+          password: r.password, readSwitches: r.read, installAgent: true,
         });
-        pw.value = '';
+        r.password = '';
+        r.busy = false;
         homebridge.hideSpinner();
-        go.disabled = false;
-        message(result, answer.ok, answer.message);
-        if (!answer.ok) return;
-        await save((c) => {
-          const list = devices();
-          const existing = list.find((d) => d.host === host);
-          const entry = existing || { host };
-          entry.name = name.value.trim() || entry.name || host;
-          entry.token = answer.token;
-          if (answer.port !== 38765) entry.port = answer.port;
-          if (!existing) list.push(entry);
-          panelsCfg().enabled = true;
-          if (answer.keysFile) {
-            mesh().enabled = true;
-            mesh().keysFile = answer.keysFile;
-          }
-        });
-        if (answer.switches) status.switches = answer.switches;
-        found = found.filter((f) => f.host !== host);
-        await refresh();
-        message(result, true, answer.message);
+        // The switches read before a later step failed are still saved: the keys file exists.
+        if (answer.keysFile) await save((c) => edits.useKeysFile(c, answer.keysFile));
+        if (answer.switches) {
+          status.switches = answer.switches;
+          r.read = false;
+        }
+        if (answer.ok) {
+          await save((c) => edits.savePanel(c, host, panelName, answer.token, answer.port));
+          found = found.filter((f) => f.host !== host);
+          await refresh();
+        }
+        let text = answer.message;
+        if (answer.ok && answer.agent === false && answer.agentLog) text += ' The agent\'s last lines on the panel: ' + answer.agentLog;
+        if (!answer.ok && answer.keysFile) text += ' Your switches were read and saved, though: see step 3.';
+        say(answer.ok, text);
       });
 
       if (remove) {
         remove.addEventListener('click', async () => {
-          if (!pw.value) {
-            message(result, false, 'Enter the panel\'s Root SSH password first.');
+          if (!r.password) {
+            say(false, 'Enter the panel\'s Root SSH password first.');
             return;
           }
-          remove.disabled = true;
+          r.busy = true;
+          say(true, '');
           homebridge.showSpinner();
-          const answer = await ask('/remove-agent', { host, password: pw.value });
-          pw.value = '';
+          const answer = await ask('/remove-agent', { host, password: r.password });
+          r.password = '';
+          r.busy = false;
           homebridge.hideSpinner();
-          remove.disabled = false;
-          message(result, answer.ok, answer.ok ? answer.message + ' Remove the panel from the settings below too, if you like.' : answer.message);
           await refresh();
+          say(answer.ok, answer.ok ? answer.message + ' Remove the panel from the settings below too, if you like.' : answer.message);
         });
       }
 
@@ -279,6 +295,7 @@
       const hidden = new Set(Array.isArray(m.hide) ? m.hide : []);
       const renamed = new Map((Array.isArray(m.lights) ? m.lights : []).filter((l) => l && l.address).map((l) => [l.address, l.name]));
       const motion = new Map((Array.isArray(m.motionSensors) ? m.motionSensors : []).filter((s) => s && s.address).map((s) => [s.address, s.name]));
+      if (m.enabled !== true || !m.keysFile) box.append(el('p', { class: 'text-warning mb-1', text: 'The switches are found but not turned on yet: set up a panel with "Read my switches" ticked, or turn on "Enable the mesh switches" below and set the keys file.' }));
       if (m.discover === false) box.append(el('p', { class: 'text-warning mb-1', text: '"Add the switches listed in the keys file" is off below: only the lights listed there by hand are added.' }));
       box.append(el('p', { class: 'text-muted mb-1', text: 'Each switch with a light becomes a dimmable light in Home. Companions (extra switches for a light on another switch) never get a light of their own, but their motion sensor can be shown.' }));
 
@@ -288,29 +305,15 @@
       for (const s of list) {
         const isLight = s.role === 'light';
         const appName = s.name || 'Brilliant switch ' + s.address;
+        const lightName = renamed.get(s.address) || appName;
         const nameBox = isLight
-          ? el('input', { type: 'text', class: 'form-control form-control-sm', value: renamed.get(s.address) || appName, 'aria-label': 'Name for ' + appName })
+          ? el('input', { type: 'text', class: 'form-control form-control-sm', value: lightName, 'aria-label': 'Name for ' + appName })
           : el('span', { class: 'text-muted', text: appName });
-        if (isLight) nameBox.addEventListener('change', () => save(() => {
-          const lights = (m.lights = (Array.isArray(m.lights) ? m.lights : []).filter((l) => l && l.address !== s.address));
-          const value = nameBox.value.trim();
-          if (value && value !== appName) lights.push({ address: s.address, name: value });
-          if (!lights.length) delete m.lights;
-        }));
+        if (isLight) nameBox.addEventListener('change', () => save((c) => edits.renameLight(c, s.address, appName, nameBox.value)));
         const motionBox = el('input', { type: 'checkbox', class: 'form-check-input', checked: m.motionAll === true || motion.has(s.address), disabled: m.motionAll === true, 'aria-label': 'Motion sensor for ' + appName });
-        motionBox.addEventListener('change', () => save(() => {
-          const sensors = (m.motionSensors = (Array.isArray(m.motionSensors) ? m.motionSensors : []).filter((x) => x && x.address !== s.address));
-          if (motionBox.checked) sensors.push({ address: s.address, name: (renamed.get(s.address) || appName) + ' Motion' });
-          if (!sensors.length) delete m.motionSensors;
-        }));
+        motionBox.addEventListener('change', () => save((c) => edits.setMotion(c, s.address, motionBox.checked, lightName)));
         const hideBox = el('input', { type: 'checkbox', class: 'form-check-input', checked: hidden.has(s.address), 'aria-label': 'Hide ' + appName });
-        hideBox.addEventListener('change', () => save(() => {
-          const set = new Set(Array.isArray(m.hide) ? m.hide : []);
-          if (hideBox.checked) set.add(s.address);
-          else set.delete(s.address);
-          m.hide = [...set].sort((a, b) => a - b);
-          if (!m.hide.length) delete m.hide;
-        }));
+        hideBox.addEventListener('change', () => save((c) => edits.setHidden(c, s.address, hideBox.checked)));
         body.append(el('tr', { class: hidden.has(s.address) ? 'text-muted' : '' },
           el('td', { text: String(s.address) }),
           el('td', { text: isLight ? 'light' : 'companion' }),

@@ -96,7 +96,9 @@ export class SetupRoutes {
           }
         }),
       );
-      const keysFile = typeof body?.keysFile === 'string' && body.keysFile.trim() ? body.keysFile.trim() : this.defaultKeysFile;
+      // Only a .json file named by its full path (the settings' keys file); only its switch list is read.
+      const asked = typeof body?.keysFile === 'string' ? body.keysFile.trim() : '';
+      const keysFile = asked.startsWith('/') && asked.endsWith('.json') ? asked : this.defaultKeysFile;
       let switches: DiscoveredSwitch[] | null = null;
       let keysProblem = '';
       try {
@@ -133,6 +135,8 @@ export class SetupRoutes {
    */
   async setUpPanel(body: Body): Promise<Answer> {
     let shell: PanelShell | null = null;
+    // Kept when a later step fails: the keys file is written by then, and the page saves it.
+    const done: Record<string, unknown> = {};
     try {
       const h = host(body);
       const p = port(body);
@@ -142,8 +146,8 @@ export class SetupRoutes {
       const answer: Answer = { ok: true, message: '', host: h, port: p, token };
       if (body?.readSwitches === true) {
         const read = await this.d.readMesh(shell);
-        answer.keysFile = this.d.writeKeysFile(this.d.storagePath, read.text);
-        answer.switches = read.devices;
+        answer.keysFile = done.keysFile = this.d.writeKeysFile(this.d.storagePath, read.text);
+        answer.switches = done.switches = read.devices;
       }
       if (body?.installAgent !== false) {
         const agent = await this.d.installAgent(shell, token, p);
@@ -154,7 +158,7 @@ export class SetupRoutes {
       answer.message = `Done: ${parts.join(', ')}. Turn Root SSH off again in the Brilliant app.`;
       return answer;
     } catch (err) {
-      return fail(err);
+      return { ...fail(err), ...done };
     } finally {
       shell?.close();
     }
@@ -175,9 +179,15 @@ export class SetupRoutes {
       add(`Radio service: ${helper.running ? 'running' : 'not running'}, socket ${helper.socket ? 'present' : 'missing'}`);
       const config = body?.config && typeof body.config === 'object' ? (body.config as Record<string, unknown>) : {};
       const mesh = config.mesh && typeof config.mesh === 'object' ? (config.mesh as Record<string, unknown>) : {};
-      const shown = { ...mesh };
+      // Only the settings known to be harmless, never paths outside Homebridge's storage.
+      const shown: Record<string, unknown> = {};
+      for (const key of ['enabled', 'discover', 'motionAll', 'hide', 'lights', 'motionSensors', 'companions', 'address', 'pollSeconds']) {
+        if (mesh[key] !== undefined) shown[key] = mesh[key];
+      }
       const keysFile = typeof mesh.keysFile === 'string' && mesh.keysFile.trim() ? mesh.keysFile.trim() : '';
-      if (keysFile) shown.keysFile = keysFile.startsWith(this.d.storagePath) ? '<Homebridge storage>' + keysFile.slice(this.d.storagePath.length) : '<elsewhere>';
+      const storage = this.d.storagePath.replace(/\/+$/, '') + '/';
+      if (keysFile) shown.keysFile = keysFile.startsWith(storage) ? '<Homebridge storage>/' + keysFile.slice(storage.length) : '<elsewhere>';
+      if (mesh.radioSocket !== undefined) shown.radioSocket = mesh.radioSocket === '/run/brilliant-mesh/radio.sock' ? 'default' : 'changed';
       add(`Switch settings: ${JSON.stringify(shown)}`);
       if (keysFile) {
         try {

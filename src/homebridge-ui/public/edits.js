@@ -1,0 +1,114 @@
+// How the Setup card changes the plugin's settings: plain functions on the settings object, so
+// they can be tested against the plugin's own settings check (test/settings-page.test.ts). Each
+// keeps every other setting, panel and entry as it is, unknown fields included.
+(function (root) {
+  'use strict';
+  var DEFAULT_PORT = 38765;
+
+  function mesh(config) {
+    if (!config.mesh || typeof config.mesh !== 'object') config.mesh = {};
+    return config.mesh;
+  }
+  function panels(config) {
+    if (!config.panels || typeof config.panels !== 'object') config.panels = {};
+    if (!Array.isArray(config.panels.devices)) config.panels.devices = [];
+    return config.panels;
+  }
+  function list(value) {
+    return Array.isArray(value) ? value : [];
+  }
+  function sameName(a, b) {
+    return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  }
+
+  /** "Panel 1", "Panel 2"…: the first one no panel uses yet. */
+  function freePanelName(config) {
+    var used = list(config.panels && config.panels.devices);
+    for (var n = 1; ; n++) {
+      var name = 'Panel ' + n;
+      if (!used.some(function (d) { return d && sameName(d.name, name); })) return name;
+    }
+  }
+
+  /** Whether another panel (not the one at `host`) already has this name. */
+  function nameTaken(config, name, host) {
+    return list(config.panels && config.panels.devices).some(function (d) {
+      return d && d.host !== host && sameName(d.name, name);
+    });
+  }
+
+  /** Adds the panel at `host`, or updates it: name, token, port (only kept when not the default). */
+  function savePanel(config, host, name, token, port) {
+    var p = panels(config);
+    var entry = p.devices.find(function (d) { return d && d.host === host; });
+    if (!entry) {
+      entry = { name: name, host: host };
+      p.devices.push(entry);
+    }
+    if (name) entry.name = name;
+    entry.token = token;
+    if (port && port !== DEFAULT_PORT) entry.port = port;
+    else delete entry.port;
+    p.enabled = true;
+    return entry;
+  }
+
+  /** The switches are on, and read from this keys file. */
+  function useKeysFile(config, path) {
+    var m = mesh(config);
+    m.enabled = true;
+    m.keysFile = path;
+  }
+
+  /** A light's name in Home: an entry in mesh.lights only when it differs from the app's name. */
+  function renameLight(config, address, appName, value) {
+    var m = mesh(config);
+    var lights = list(m.lights);
+    var entry = lights.find(function (l) { return l && l.address === address; });
+    var oldName = (entry && entry.name) || appName;
+    var name = String(value || '').trim();
+    if (name && name !== appName) {
+      if (entry) entry.name = name;
+      else lights.push({ address: address, name: name });
+    } else if (entry) {
+      lights.splice(lights.indexOf(entry), 1);
+    }
+    if (lights.length) m.lights = lights;
+    else delete m.lights;
+    // A motion sensor still named after the light follows the new name.
+    var sensor = list(m.motionSensors).find(function (s) { return s && s.address === address; });
+    if (sensor && sensor.name === oldName + ' Motion') sensor.name = (name || appName) + ' Motion';
+  }
+
+  /** A switch's motion sensor in Home, on or off. */
+  function setMotion(config, address, on, lightName) {
+    var m = mesh(config);
+    var sensors = list(m.motionSensors);
+    var at = sensors.findIndex(function (s) { return s && s.address === address; });
+    if (on && at < 0) sensors.push({ address: address, name: lightName + ' Motion' });
+    if (!on && at >= 0) sensors.splice(at, 1);
+    if (sensors.length) m.motionSensors = sensors;
+    else delete m.motionSensors;
+  }
+
+  /** A switch left out of Home entirely, or not. */
+  function setHidden(config, address, hidden) {
+    var m = mesh(config);
+    var set = list(m.hide).filter(function (a) { return a !== address; });
+    if (hidden) set.push(address);
+    set.sort(function (a, b) { return a - b; });
+    if (set.length) m.hide = set;
+    else delete m.hide;
+  }
+
+  root.BrilliantEdits = {
+    DEFAULT_PORT: DEFAULT_PORT,
+    freePanelName: freePanelName,
+    nameTaken: nameTaken,
+    savePanel: savePanel,
+    useKeysFile: useKeysFile,
+    renameLight: renameLight,
+    setMotion: setMotion,
+    setHidden: setHidden,
+  };
+})(globalThis);
