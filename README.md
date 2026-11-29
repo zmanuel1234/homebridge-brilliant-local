@@ -23,6 +23,19 @@ it keeps working if the cloud doesn't.
 The two parts are independent: use either or both. **Switches** work; **panels** are
 experimental.
 
+## Contents
+
+- [What you get](#what-you-get)
+- [What the plugin can change](#what-the-plugin-can-change)
+- [Requirements](#requirements)
+- [Setup](#setup)
+- [How it works](#how-it-works)
+- [Troubleshooting](#troubleshooting)
+- [Updates and compatibility](#updates-and-compatibility)
+- [Privacy](#privacy)
+- [Development](#development)
+- [Credits](#credits) and [License](#license)
+
 ## What you get
 
 - **Brilliant switches** (Bluetooth mesh): each switch that drives a light shows up as a
