@@ -29,15 +29,16 @@ function setup(overrides: Partial<Deps> = {}) {
   const deps: Deps = {
     storagePath,
     discover: async () => [
-      { id: 'a', host: '192.0.2.10', homeId: 'home-secret-1' },
-      { id: 'b', host: '192.0.2.11', homeId: 'home-secret-1' },
-      { id: 'c', host: '192.0.2.50', homeId: 'neighbour' },
+      { id: 'a', host: '192.0.2.10', homeId: 'home-secret-1', label: 'Brilliant Control 4G (…bc8)' },
+      { id: 'b', host: '192.0.2.11', homeId: 'home-secret-1', label: null },
+      { id: 'c', host: '192.0.2.50', homeId: 'neighbour', label: null },
     ],
     connect: async (host, password) => {
       calls.push(`connect ${host} ${password.length}`);
       if (password === 'wrong') throw new Error('the panel refused the password');
       return shell;
     },
+    readPanelName: async () => 'Living Room Control',
     readMesh: async () => ({ text: KEYS_TEXT, devices: [{ address: 31, name: 'Hall', role: 'light' }] }),
     installAgent: async (_s, token, port) => {
       calls.push(`install ${token.length} ${port}`);
@@ -79,9 +80,9 @@ test('discover: panels with their home told apart, never the home ids themselves
   const { routes } = setup();
   const answer = await routes.discover();
   assert.deepEqual(answer.panels, [
-    { host: '192.0.2.10', home: 1 },
-    { host: '192.0.2.11', home: 1 },
-    { host: '192.0.2.50', home: 2 },
+    { host: '192.0.2.10', home: 1, label: 'Brilliant Control 4G (…bc8)' },
+    { host: '192.0.2.11', home: 1, label: null },
+    { host: '192.0.2.50', home: 2, label: null },
   ]);
   assert.doesNotMatch(JSON.stringify(answer), /secret|neighbour/);
   const empty = await setup({ discover: async () => [] }).routes.discover();
@@ -95,6 +96,7 @@ test('set up a panel: one login reads the switches (keys file written) and insta
   assert.match(String(answer.token), /^[0-9a-f]{64}$/);
   assert.equal(answer.port, 38765);
   assert.equal(answer.agent, true);
+  assert.equal(answer.panelName, 'Living Room Control');
   assert.deepEqual(answer.switches, [{ address: 31, name: 'Hall', role: 'light' }]);
   assert.ok(existsSync(String(answer.keysFile)));
   assert.equal(readFileSync(String(answer.keysFile), 'utf8'), KEYS_TEXT);

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The Setup card follows the Homebridge theme, light and dark: numbered steps with a status badge each, results as alerts, and the same buttons and colours as Homebridge's own pages.
+- Panels get proper names: **Find panels** suggests one from the panel's network announcement ("Brilliant Control 4G (…bc8)"), and **Set up** names a new panel as in the Brilliant app ("Living Room Control"), unless you typed one.
+
 ## 0.2.0-beta.3 - 2026-11-29
 
 A guided setup in the plugin's settings, and switches that set themselves up from the keys file: no addresses to type, and no terminal apart from one command for the radio service.

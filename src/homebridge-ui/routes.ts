@@ -11,7 +11,7 @@ import { parseDevices, type DiscoveredSwitch } from '../mesh/devices.js';
 import { discoverPanels, type FoundPanel } from '../setup/discover.js';
 import { writeKeysFile } from '../setup/files.js';
 import { helperStatus, installCommand, type HelperStatus } from '../setup/helper.js';
-import { installAgent, isOpen, newToken, pluginRoot, readMesh, uninstallAgent, type AgentInstall, type MeshRead } from '../setup/panel.js';
+import { installAgent, isOpen, newToken, pluginRoot, readMesh, readPanelName, uninstallAgent, type AgentInstall, type MeshRead } from '../setup/panel.js';
 import { connectPanel, type PanelShell } from '../setup/shell.js';
 
 export interface Deps {
@@ -19,6 +19,7 @@ export interface Deps {
   discover: () => Promise<FoundPanel[]>;
   connect: (host: string, password: string) => Promise<PanelShell>;
   readMesh: (shell: PanelShell) => Promise<MeshRead>;
+  readPanelName: (shell: PanelShell) => Promise<string | null>;
   installAgent: (shell: PanelShell, token: string, port: number) => Promise<AgentInstall>;
   uninstallAgent: (shell: PanelShell) => Promise<void>;
   isOpen: (host: string, port: number) => Promise<boolean>;
@@ -35,6 +36,7 @@ export const realDeps = (storagePath: string): Deps => ({
   discover: () => discoverPanels(),
   connect: (host, password) => connectPanel(host, password),
   readMesh: (shell) => readMesh(shell),
+  readPanelName: (shell) => readPanelName(shell),
   installAgent: (shell, token, port) => installAgent(shell, token, port),
   uninstallAgent: (shell) => uninstallAgent(shell),
   isOpen: (host, port) => isOpen(host, port),
@@ -121,7 +123,7 @@ export class SetupRoutes {
       for (const p of found) if (p.homeId) counts.set(p.homeId, (counts.get(p.homeId) ?? 0) + 1);
       const homes = [...counts].sort((a, b) => b[1] - a[1]).map(([id]) => id);
       // The home ids themselves stay here: the page only needs to tell homes apart.
-      const panels = found.map((p) => ({ host: p.host, home: p.homeId ? homes.indexOf(p.homeId) + 1 : 0 }));
+      const panels = found.map((p) => ({ host: p.host, home: p.homeId ? homes.indexOf(p.homeId) + 1 : 0, label: p.label }));
       const message = found.length ? '' : 'No panels found. Check that the panels are on and on the same network as Homebridge, or enter an address.';
       return { ok: true, message, panels };
     } catch (err) {
@@ -144,6 +146,7 @@ export class SetupRoutes {
       const token = typeof body?.token === 'string' && /^[0-9a-f]{64}$/i.test(body.token) ? body.token.toLowerCase() : newToken();
       shell = await this.d.connect(h, pw);
       const answer: Answer = { ok: true, message: '', host: h, port: p, token };
+      answer.panelName = done.panelName = await this.d.readPanelName(shell);
       if (body?.readSwitches === true) {
         const read = await this.d.readMesh(shell);
         answer.keysFile = done.keysFile = this.d.writeKeysFile(this.d.storagePath, read.text);

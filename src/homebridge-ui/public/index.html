@@ -242,7 +242,8 @@
 
       // The name follows the settings (it may be changed in the form below) until typed here.
       if (!r.typed) {
-        r.name = device && device.name ? device.name : edits.freePanelName(config, offered);
+        const announced = found.find((f) => f.host === host);
+        r.name = device && device.name ? device.name : (announced && announced.label) || edits.freePanelName(config, offered);
         if (!device) offered.push(r.name);
       }
       // Ticked while there's no switch list yet, unless changed in this row.
@@ -278,7 +279,11 @@
         if (answer.keysFile) await save((c) => edits.useKeysFile(c, answer.keysFile));
         if (answer.switches) status.switches = answer.switches;
         if (answer.ok) {
-          await save((c) => edits.savePanel(c, host, panelName, answer.token, answer.port));
+          // A new panel takes its name from the Brilliant app, unless one was typed here.
+          let finalName = panelName;
+          if (!device && !r.typed && answer.panelName && !edits.nameTaken(config, answer.panelName, host)) finalName = answer.panelName;
+          r.name = finalName;
+          await save((c) => edits.savePanel(c, host, finalName, answer.token, answer.port));
           found = found.filter((f) => f.host !== host);
           await refresh();
         }

@@ -12,6 +12,7 @@ def periph(ptype, status=1, **variables):
 
 def full_device():
     return NS(id='own-device', peripherals={
+        'device_config_peripheral': periph(0, device_name='Living Room Control', display_name='device_config_peripheral'),
         'faceplate_peripheral': periph(5, movement_detected='0'),
         'gangbox_peripheral_0': periph(27, display_name='Light 0', on='0', intensity='1000', max_intensity_value='1000', dimmable='1'),
         'gangbox_peripheral_1': periph(27, display_name='Light 1', on='1', intensity='500', max_intensity_value='1000', dimmable='1'),
