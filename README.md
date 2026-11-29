@@ -97,8 +97,11 @@ bridge. If an update changed the radio helper, the script says so: then also run
 
 ### The settings page does the rest
 
-Open the plugin's settings in the Homebridge UI. Its **Setup** card does sections 2 to 4 below
-for you, without a terminal apart from one command to copy for the radio service:
+Open the plugin's settings in the Homebridge UI. They have two tabs, both following Homebridge's
+light or dark theme: **Setup** (the guided steps below) and **Settings** (every setting, in the
+usual form). The page opens on **Setup** until something is set up, then on **Settings**. The
+**Setup** tab does sections 2 to 4 below for you, without a terminal apart from one command to
+copy for the radio service:
 
 1. **Bluetooth radio** (section 2): shows whether the radio service runs; if not, the command to
    install it, with a Copy button, for the Homebridge UI's Terminal.
@@ -117,7 +120,7 @@ panel, installing nothing (for the switches alone). Once a panel's agent runs, i
 listed under it, each with a tick to show or hide it in Home.
 
 Passwords are used once, for that step, and never kept or logged. Everything the card fills in is
-in the settings form below it, where you can change it. **Nothing is saved until you press
+on the **Settings** tab, where you can change it. **Nothing is saved until you press
 Save**; then go on with section 5's last step (the child bridge). Sections 2 to 4 below are the
 same thing by hand.
 
