@@ -14,6 +14,9 @@ It never crosses the network: each connection starts with a challenge-response i
 directions, then every message carries an HMAC-SHA256 under a per-connection key and a
 sequence number, so nothing can be forged, replayed or injected.
 
+The default port, 38765, is above 32767: Brilliant's panel firewall lets those through
+(brilliant-mqtt's finding), so nothing on the panel's firewall has to change.
+
 Python 3.9 or later (the panel has 3.10), standard library plus the panel's own libraries.
 --fake-bus replaces the panel's bus with a simulated one, for tests.
 """
@@ -29,15 +32,37 @@ import sys
 import time
 
 VERSION = 1
+DEFAULT_PORT = 38765
 LIGHT, ALWAYS_ON, MOTION_SENSOR = 27, 46, 5
 ONLINE = 1
 POLL_S = 2.0
 WRITE_TIMEOUT_S = 5.0
-STALE_PUSH_S = 180.0  # the bus pushes the whole home's changes; silence this long = dead stream
-MAX_CLIENTS = 4
+STALE_PUSH_S = 900.0     # brilliant-mqtt's proven value: no push for the whole home this long = dead stream
+IDLE_S = 70.0            # the plugin pings every 20 s; a session silent this long is dead
+HANDSHAKE_S = 10.0
+MAX_CLIENTS = 4          # logged-in sessions
+MAX_HANDSHAKES = 8       # connections still logging in
 MAX_LINE = 64 * 1024
+HEX = set('0123456789abcdef')
 
 log = logging.getLogger('brilliant-local-agent')
+
+
+class Throttled:
+    """Logs a repeating message at most once a minute (so the panel's journal can't be flooded)."""
+
+    def __init__(self, every=60.0):
+        self.every = every
+        self.last = {}
+
+    def __call__(self, level, key, msg, *args, **kwargs):
+        now = time.monotonic()
+        if now - self.last.get(key, -1e9) >= self.every:
+            self.last[key] = now
+            log.log(level, msg, *args, **kwargs)
+
+
+throttled = Throttled()
 
 
 # ---------------------------------------------------------------- state
@@ -73,6 +98,7 @@ def load_from_peripheral(pid, p):
 
 
 def snapshot_from_device(device):
+    """The panel's loads and motion from a full device (as get_device returns it)."""
     loads = []
     motion = None
     for pid, p in sorted((device.peripherals or {}).items()):
@@ -109,6 +135,19 @@ def check_set(snapshot, load_id, on=None, level=None):
     return values, None
 
 
+def report(task):
+    """Logs a background task's failure instead of losing it."""
+    if not task.cancelled() and task.exception() is not None:
+        throttled(logging.WARNING, 'bg:%s' % task.get_name(), 'background step failed: %s', task.exception())
+
+
+def background(coro, name):
+    task = asyncio.ensure_future(coro)
+    task.set_name(name)
+    task.add_done_callback(report)
+    return task
+
+
 # ---------------------------------------------------------------- buses
 
 class RealBus:
@@ -121,9 +160,11 @@ class RealBus:
         self.connected = False
         self.last_push = time.monotonic()
         self.write_timeouts = 0
+        self.write_lock = None
         self._obs = None
         self._proc = None
         self._own = None
+        self._refresh_pending = False
 
     async def start(self):
         import lib.protocol.message_bus_peer_service as mbps
@@ -132,17 +173,20 @@ class RealBus:
         from thrift_types.message_bus.ttypes import SubscriptionRequest
 
         bus = self
+        self.write_lock = asyncio.Lock()
 
         class Observer(RPCObserver):
             async def handle_notification(self, notification):
                 # Must be a coroutine, named exactly "notification", and must never raise.
+                # A push may carry only part of the device: it only triggers a full read, so a
+                # partial or empty push can never make a light disappear.
                 try:
                     bus.last_push = time.monotonic()
                     device = getattr(notification, 'updated_device', None)
                     if device is not None and getattr(device, 'id', None) == bus._own:
-                        bus._update(snapshot_from_device(device))
+                        bus.refresh_soon(0.05)
                 except Exception:
-                    log.exception('push handling failed')
+                    throttled(logging.WARNING, 'push', 'push handling failed', exc_info=True)
 
         loop = asyncio.get_running_loop()
         self._obs = Observer(loop)
@@ -170,7 +214,8 @@ class RealBus:
         await subscribe()
 
         def reconnected(*args, **kwargs):
-            loop.call_soon_threadsafe(lambda: asyncio.ensure_future(subscribe()))
+            # May be called from another thread: hand the work to the event loop.
+            loop.call_soon_threadsafe(lambda: (background(subscribe(), 'resubscribe'), self.refresh_soon(0.5)))
 
         self._proc.add_reconnect_callback(reconnected)
         self.connected = True
@@ -186,38 +231,54 @@ class RealBus:
         device = await asyncio.wait_for(self._obs.get_device(self._own), 5)
         self._update(snapshot_from_device(device))
 
+    def refresh_soon(self, delay):
+        """One full read shortly, however many pushes arrive meanwhile."""
+        if self._refresh_pending:
+            return
+        self._refresh_pending = True
+
+        async def later():
+            await asyncio.sleep(delay)
+            self._refresh_pending = False
+            await self.refresh()
+
+        background(later(), 'refresh')
+
     async def poll(self):
+        failing = False
         while True:
             await asyncio.sleep(POLL_S)
             try:
                 await self.refresh()
+                if failing:
+                    log.info('reading the panel works again')
+                failing = False
             except Exception as e:
-                log.warning('reading the panel failed: %s', e)
+                if not failing:
+                    log.warning('reading the panel failed: %s', e)
+                failing = True
             if time.monotonic() - self.last_push > STALE_PUSH_S:
                 log.error('no bus notifications for %d s: restarting', STALE_PUSH_S)
                 os._exit(3)
 
     async def set(self, load_id, values):
-        # Never cancel the panel library's call (it may hold internal locks): wait for it with a
-        # deadline, and let it finish on its own if it runs late.
-        call = asyncio.ensure_future(self._obs.request_set_variables_in_peripheral(load_id, values, device_id=self._own))
-        try:
-            await asyncio.wait_for(asyncio.shield(call), WRITE_TIMEOUT_S)
-            self.write_timeouts = 0
-        except asyncio.TimeoutError:
-            self.write_timeouts += 1
-            if self.write_timeouts >= 3:
-                log.error('three bus writes in a row timed out: restarting')
-                os._exit(4)
-            raise RuntimeError('the panel did not confirm in time')
-        asyncio.ensure_future(self._refresh_soon())
-
-    async def _refresh_soon(self):
-        await asyncio.sleep(0.3)
-        try:
-            await self.refresh()
-        except Exception:
-            pass
+        # One write at a time, as brilliant-mqtt does. Never cancel the panel library's call (it may
+        # hold internal locks): wait for it with a deadline and let a late one finish on its own.
+        async with self.write_lock:
+            call = asyncio.ensure_future(self._obs.request_set_variables_in_peripheral(load_id, values, device_id=self._own))
+            call.set_name('write')
+            call.add_done_callback(report)
+            try:
+                response = await asyncio.wait_for(asyncio.shield(call), WRITE_TIMEOUT_S)
+                self.write_timeouts = 0
+                log.debug('write %s %s: %r', load_id, values, response)
+            except asyncio.TimeoutError:
+                self.write_timeouts += 1
+                if self.write_timeouts >= 3:
+                    log.error('three bus writes in a row timed out: restarting')
+                    os._exit(4)
+                raise RuntimeError('the panel did not confirm in time')
+        self.refresh_soon(0.3)
 
 
 class FakeBus:
@@ -276,25 +337,29 @@ def mac(key, text):
     return hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
 
 
+def is_hex(value, length):
+    return isinstance(value, str) and len(value) == length and set(value) <= HEX
+
+
 class Session:
     """One authenticated connection: challenge-response, then MAC'd, numbered messages."""
 
-    def __init__(self, reader, writer, token, agent):
+    def __init__(self, reader, writer, token):
         self.reader = reader
         self.writer = writer
         self.token = token
-        self.agent = agent
         self.key = None
         self.out_n = 0
         self.in_n = 0
 
-    async def line(self, timeout=None):
-        raw = await asyncio.wait_for(self.reader.readline(), timeout) if timeout else await self.reader.readline()
+    async def line(self, timeout):
+        raw = await asyncio.wait_for(self.reader.readline(), timeout)
         if not raw:
             raise ConnectionError('closed')
-        if len(raw) > MAX_LINE:
-            raise ValueError('line too long')
-        return json.loads(raw)
+        msg = json.loads(raw)
+        if not isinstance(msg, dict):
+            raise ValueError('not a JSON object')
+        return msg
 
     def write_raw(self, obj):
         self.writer.write((json.dumps(obj, separators=(',', ':')) + '\n').encode())
@@ -308,11 +373,11 @@ class Session:
         ns = secrets.token_hex(16)
         self.write_raw({'hello': 'brilliant-local-agent', 'version': VERSION, 'nonce': ns})
         await self.writer.drain()
-        msg = await self.line(timeout=10)
-        nc = msg.get('nonce')
-        if not isinstance(nc, str) or len(nc) != 32 or not isinstance(msg.get('auth'), str):
+        msg = await self.line(HANDSHAKE_S)
+        nc, auth = msg.get('nonce'), msg.get('auth')
+        if not is_hex(nc, 32) or not is_hex(auth, 64):
             raise PermissionError('bad handshake')
-        if not hmac.compare_digest(msg['auth'], mac(self.token, 'client|%s|%s' % (ns, nc))):
+        if not hmac.compare_digest(auth, mac(self.token, 'client|%s|%s' % (ns, nc))):
             await asyncio.sleep(1)  # slows down guessing
             self.write_raw({'error': 'auth'})
             raise PermissionError('wrong token')
@@ -320,14 +385,17 @@ class Session:
         self.key = hmac.new(self.token, ('session|%s|%s' % (ns, nc)).encode(), hashlib.sha256).digest()
 
     async def receive(self):
-        msg = await self.line()
-        n, b = msg.get('n'), msg.get('b')
-        if not isinstance(n, int) or not isinstance(b, str) or not isinstance(msg.get('mac'), str):
+        msg = await self.line(IDLE_S)
+        n, b, m = msg.get('n'), msg.get('b'), msg.get('mac')
+        if not isinstance(n, int) or isinstance(n, bool) or not isinstance(b, str) or not is_hex(m, 64):
             raise PermissionError('bad message')
-        if not hmac.compare_digest(msg['mac'], mac(self.key, 'p|%d|%s' % (n, b))) or n != self.in_n + 1:
+        if not hmac.compare_digest(m, mac(self.key, 'p|%d|%s' % (n, b))) or n != self.in_n + 1:
             raise PermissionError('message failed its check')
         self.in_n = n
-        return json.loads(b)
+        body = json.loads(b)
+        if not isinstance(body, dict):
+            raise ValueError('not a JSON object')
+        return body
 
 
 class Agent:
@@ -336,6 +404,7 @@ class Agent:
         self.token = token
         self.fake = fake
         self.sessions = set()
+        self.handshakes = 0
         bus.on_change = self.changed
 
     def state_body(self):
@@ -351,13 +420,20 @@ class Agent:
 
     async def handle(self, reader, writer):
         peer = writer.get_extra_info('peername')
-        if len(self.sessions) >= MAX_CLIENTS:
-            writer.close()
-            return
-        s = Session(reader, writer, self.token, self)
+        who = peer[0] if peer else '?'
+        s = None
         try:
-            await s.handshake()
-            log.info('plugin connected from %s', peer[0] if peer else '?')
+            if len(self.sessions) >= MAX_CLIENTS or self.handshakes >= MAX_HANDSHAKES:
+                return
+            self.handshakes += 1
+            try:
+                s = Session(reader, writer, self.token)
+                await s.handshake()
+            finally:
+                self.handshakes -= 1
+            if len(self.sessions) >= MAX_CLIENTS:
+                return
+            log.info('plugin connected from %s', who)
             self.sessions.add(s)
             s.send(self.state_body())
             await writer.drain()
@@ -368,16 +444,19 @@ class Agent:
         except (ConnectionError, asyncio.IncompleteReadError, asyncio.TimeoutError):
             pass
         except (PermissionError, ValueError) as e:
-            log.warning('dropped a connection from %s: %s', peer[0] if peer else '?', e)
+            throttled(logging.WARNING, 'drop:%s' % who, 'dropped a connection from %s: %s', who, e)
+        except Exception as e:
+            throttled(logging.WARNING, 'error:%s' % who, 'connection from %s failed: %s', who, e)
         finally:
-            self.sessions.discard(s)
+            if s is not None:
+                self.sessions.discard(s)
             try:
                 writer.close()
             except Exception:
                 pass
 
     async def request(self, s, body):
-        op = body.get('op') if isinstance(body, dict) else None
+        op = body.get('op')
         if op == 'ping':
             s.send({'ev': 'pong'})
         elif op == 'set':
@@ -397,8 +476,8 @@ class Agent:
 
 def read_token(path):
     with open(path) as f:
-        text = f.read().strip()
-    if len(text) != 64 or any(c not in '0123456789abcdef' for c in text.lower()):
+        text = f.read().strip().lower()
+    if not is_hex(text, 64):
         raise ValueError('the token file must hold 64 hex characters')
     if os.stat(path).st_mode & 0o077:
         log.warning('the token file can be read by other users: chmod 600 %s', path)
@@ -418,7 +497,7 @@ async def run(args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Brilliant panel agent for homebridge-brilliant-local')
-    ap.add_argument('--port', type=int, default=8765)
+    ap.add_argument('--port', type=int, default=DEFAULT_PORT)
     ap.add_argument('--host', default='0.0.0.0')
     ap.add_argument('--token-file', default='/var/brilliant-local-agent/token')
     ap.add_argument('--fake-bus', action='store_true', help='a simulated panel, for tests')

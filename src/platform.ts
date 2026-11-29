@@ -204,19 +204,12 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       this.log.info(`[${panel.name}] Adding ${added.map((a) => `"${a.displayName}"`).join(', ')}.`);
       this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, added);
     }
-    // Loads the panel no longer has.
-    const gone = [...this.accessories.values()].filter((a) => {
-      const ctx = a.context as Partial<PanelAccessoryContext>;
-      return ctx.panel === panel.name && (ctx.kind === 'panel-light' || ctx.kind === 'panel-motion') && !present.has(a.UUID);
-    });
-    if (gone.length) {
-      for (const a of gone) {
-        this.log.info(`[${panel.name}] Removed "${a.displayName}": the panel no longer has it.`);
-        this.accessories.delete(a.UUID);
-        this.panelLights.delete(a.UUID);
-        this.panelMotion.delete(a.UUID);
-      }
-      this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, gone);
+    // A load missing from this state is shown as not responding, never removed: an accessory
+    // removed from Home loses its room, scenes and automations. Panel accessories are only removed
+    // when the panel is taken out of the settings (at start-up).
+    for (const [uuid, light] of this.panelLights) {
+      const ctx = this.accessories.get(uuid)?.context as Partial<PanelAccessoryContext> | undefined;
+      if (ctx?.panel === panel.name && !present.has(uuid)) light.markMissing();
     }
   }
 

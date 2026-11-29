@@ -51,7 +51,7 @@ export interface ParsedSettings {
 }
 
 export const DEFAULT_NAME = 'Brilliant Local';
-export const DEFAULT_PANEL_PORT = 8765;
+export const DEFAULT_PANEL_PORT = 38765;
 /** 0x7F01: far above the addresses Brilliant hands out (from 1 upwards), and not 0x7F00, which the author's test scripts used. */
 export const DEFAULT_MESH_ADDRESS = 0x7f01;
 export const DEFAULT_RADIO_SOCKET = '/run/brilliant-mesh/radio.sock';

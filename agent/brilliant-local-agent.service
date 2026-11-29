@@ -1,7 +1,9 @@
 # The panel agent for homebridge-brilliant-local, as a systemd service on a Brilliant panel.
 # Installed by scripts/install-panel-agent.sh; its files live under /var (kept across panel
 # updates), this unit in /etc/systemd/system (a panel update may remove it: then run the install
-# script again). Resource caps keep a bug from slowing the panel's own screen.
+# script again). Resource caps keep a bug from slowing the panel's own screen; the sandboxing keeps
+# the network-facing agent from changing anything on the panel but its own load variables (which
+# go through Brilliant's own message bus).
 [Unit]
 Description=homebridge-brilliant-local panel agent
 After=message_bus.service network-online.target
@@ -18,6 +20,17 @@ Nice=10
 MemoryMax=64M
 CPUQuota=15%
 OOMScoreAdjust=500
+TasksMax=32
+LimitNOFILE=256
+
+# Sandboxing. The agent writes nothing itself; Brilliant's libraries it loads may write under
+# /var, so /var stays writable (ProtectSystem=full makes /usr, /boot and /etc read-only).
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+ReadOnlyPaths=/var/brilliant-local-agent
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target

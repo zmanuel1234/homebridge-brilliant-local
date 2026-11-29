@@ -5,6 +5,8 @@
 # off again afterwards.
 #
 #   install-panel-agent.sh <panel address> [port]       install or reinstall (after a panel update)
+#                                                        port: default 38765 (above 32767, which the
+#                                                        panel's firewall lets through)
 #   install-panel-agent.sh --uninstall <panel address>   stop and remove the agent
 #
 # The agent comes from the installed plugin (or AGENT_DIR). Each panel gets its own token, kept
@@ -27,7 +29,7 @@ if [ "${1:-}" = "--uninstall" ]; then
 fi
 
 host="${1:?usage: $0 <panel address> [port]}"
-port="${2:-8765}"
+port="${2:-38765}"
 case "$port" in ''|*[!0-9]*) echo "The port must be a number." >&2; exit 1 ;; esac
 for f in brilliant_local_agent.py brilliant-local-agent.service; do
   [ -f "$AGENT_DIR/$f" ] || { echo "$AGENT_DIR/$f is missing: install or update the plugin first (or set AGENT_DIR)." >&2; exit 1; }
@@ -52,13 +54,16 @@ cp "$tokenfile" "$stage/token"
 echo "Installing on $host (the panel's root password is asked once)..."
 # One connection: the files go over as a tar stream, unpacked by the panel's own Python.
 # shellcheck disable=SC2029 # $REMOTE, $PY and $port are meant to expand here, on this computer
-tar -C "$stage" -cf - . | ssh "root@$host" "set -e
+tar --owner=0 --group=0 --numeric-owner -C "$stage" -cf - . | ssh "root@$host" "set -e
 mkdir -p $REMOTE && chmod 700 $REMOTE
 $PY -c 'import sys, tarfile; tarfile.open(fileobj=sys.stdin.buffer, mode=\"r|\").extractall(\"$REMOTE\")'
-chmod 600 $REMOTE/token
+chown -R root:root $REMOTE
+chmod 700 $REMOTE
+chmod 600 $REMOTE/token $REMOTE/brilliant_local_agent.py
+chmod 644 $REMOTE/brilliant-local-agent.service
 mv $REMOTE/brilliant-local-agent.service /etc/systemd/system/brilliant-local-agent.service
 systemctl daemon-reload
-systemctl enable brilliant-local-agent >/dev/null 2>&1
+systemctl enable brilliant-local-agent
 systemctl restart brilliant-local-agent
 sleep 4
 echo \"agent: \$(systemctl is-active brilliant-local-agent)\"

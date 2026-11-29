@@ -131,7 +131,8 @@ test('agent: through the platform, the panel\'s lights appear in Home and work; 
   };
   api.registerPlatformAccessories = (_p: string, _n: string, list: PlatformAccessory[]) => registered.push(...list);
   api.updatePlatformAccessories = () => {};
-  api.unregisterPlatformAccessories = () => {};
+  const unregistered: PlatformAccessory[] = [];
+  api.unregisterPlatformAccessories = (_p: string, _n: string, list: PlatformAccessory[]) => unregistered.push(...list);
   const lines: string[] = [];
   const log = Object.fromEntries(['info', 'warn', 'error', 'debug'].map((l) => [l, (...a: unknown[]) => lines.push(a.join(' '))])) as unknown as Logging;
   const config = { platform: PLATFORM_NAME, panels: { enabled: true, devices: [{ name: 'Living Room', host: '127.0.0.1', port, token: TOKEN, motion: true }] } };
@@ -151,6 +152,16 @@ test('agent: through the platform, the panel\'s lights appear in Home and work; 
     await brightness.handleSetRequest(25);
     await until(() => brightness.value === 25);
     assert.equal(brightness.value, 25);
+
+    // A partial or empty state (as a bus hiccup could send) never removes a light from Home:
+    // the missing light shows No Response, and comes back with the next full state.
+    const client = platform.panelClients[0];
+    const full = client.state as PanelState;
+    client.emit('state', { panel: full.panel, loads: [], motion: null });
+    assert.deepEqual(unregistered, [], 'nothing removed');
+    await assert.rejects(on.handleGetRequest(), (err: unknown) => err === h.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    client.emit('state', full);
+    assert.equal(await on.handleGetRequest(), false, 'back with the full state');
 
     agent.kill();
     await once(agent, 'exit');

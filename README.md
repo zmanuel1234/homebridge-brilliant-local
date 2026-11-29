@@ -175,7 +175,7 @@ Run the plugin on its own child bridge.
 | `mesh.address` | `32513` (0x7F01) | Advanced: the plugin's own address on the mesh. Must not be used by any switch, panel or other tool. |
 | `mesh.radioSocket` | `/run/brilliant-mesh/radio.sock` | Advanced: where the radio helper listens. |
 | `panels.enabled` | `false` | Turns the panels on (experimental). |
-| `panels.devices` | none | Each panel: `name`, `host` (its address), `port` (default 8765), `token` (from the install script) and `motion` (show the panel's motion sensor; default off). |
+| `panels.devices` | none | Each panel: `name`, `host` (its address), `port` (default 38765), `token` (from the install script) and `motion` (show the panel's motion sensor; default off). |
 
 A panel entry looks like this:
 
@@ -184,7 +184,7 @@ A panel entry looks like this:
   "panels": {
     "enabled": true,
     "devices": [
-      { "name": "Living Room Panel", "host": "192.0.2.10", "port": 8765, "token": "0000000000000000000000000000000000000000000000000000000000000000", "motion": true }
+      { "name": "Living Room Panel", "host": "192.0.2.10", "port": 38765, "token": "0000000000000000000000000000000000000000000000000000000000000000", "motion": true }
     ]
   }
 }
@@ -217,6 +217,13 @@ A panel entry looks like this:
   the network: each connection starts with a challenge-response in both directions, and every
   message is signed and numbered, so nothing can be forged, replayed or injected.
 
+- A panel's lights are tied to the panel's **name in the settings**: renaming it there makes new
+  accessories (set up rooms and automations again). A light the panel stops reporting shows
+  **No Response** rather than disappearing; taking the panel out of the settings removes its
+  lights.
+- The default port, 38765, is one the panels' firewall already lets through, so nothing on the
+  panel's firewall changes.
+
 **Both.** The panels also publish these lights to Apple Home. Hide one of the two copies in the
 Home app so each light appears once.
 
@@ -228,7 +235,7 @@ Home app so each light appears once.
 | "the keys file … doesn't exist" or "can't read" | `mesh.keysFile` is the full path, readable by Homebridge's user |
 | One light: "switch N didn't answer" | Range: the computer must hear at least one switch; other switches relay |
 | Switches work but never update from the wall | The helper hears nothing: `journalctl -u brilliant-mesh-radio`; another program may be using the adapter |
-| A panel's lights are **No Response** | The log says why: "nothing is listening" (agent not installed or not running: install it again), "refused the token" (the token in the settings), or a timeout (the panel's address) |
+| A panel's lights are **No Response** | The log says why: "nothing is listening" (agent not installed or not running: install it again), "refused the token" (the token in the settings), or a timeout (the panel's address, or a port the panel's firewall blocks: keep a port above 32767, like the default 38765) |
 | More detail | Homebridge's debug mode logs every mesh message the plugin reads |
 
 ## Updates and compatibility

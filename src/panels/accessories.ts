@@ -56,6 +56,11 @@ export class PanelLight {
     return this.load.id;
   }
 
+  /** The panel's latest state doesn't have this light: "No Response" until it's back. */
+  markMissing(): void {
+    this.load = { ...this.load, online: false };
+  }
+
   /** New state from the panel. */
   update(load: PanelLoad): void {
     this.load = load;
