@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.11 - 2026-11-29
+
+Lights respond faster and steadier from Home, and Home keeps up with dimming at the wall or on a panel.
 
 - **Faster, steadier lights from Home:** a switch's announcement of its new state now confirms a command, so a lost direct reply no longer costs 1.5–7.5 s of retries. A reply to an older command no longer counts as the answer to a newer one.
 - **No more lights jumping back while dimming:** a newer request for a light stops the older one's retries, instead of re-sending levels you've already moved past (and turning "on" into a false "No Response").
