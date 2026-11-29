@@ -1,0 +1,63 @@
+# This repository only (not shared with the plugins): keeps the template in step with the official
+# template whose history it shares. Every week (or on "Run workflow") it checks whether the
+# official template has commits this one hasn't merged; if so it opens an issue here listing them
+# (or updates the open one), and they are merged by hand, as the README explains. It only reads the
+# official template: nothing is posted there.
+name: New commits in the official template
+
+on:
+  schedule:
+    - cron: '23 7 * * 1'   # Mondays
+  workflow_dispatch:
+
+env:
+  UPSTREAM: homebridge/homebridge-plugin-template
+  UPSTREAM_BRANCH: latest
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: upstream-sync
+
+jobs:
+  check:
+    # Not in a copy made with "Use this template" before tools/new-plugin.mjs removes this file.
+    if: github.repository == 'zmanuel1234/homebridge-plugin-template'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags "https://github.com/$UPSTREAM" "$UPSTREAM_BRANCH"
+          title="New commits in $UPSTREAM"
+          issue=$(gh issue list --state open --limit 100 --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "Up to date with $UPSTREAM."
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --comment "All of $UPSTREAM's commits are merged now."
+            fi
+            exit 0
+          fi
+          count=$(git rev-list --no-merges --count HEAD..FETCH_HEAD)
+          {
+            echo "$UPSTREAM has $count commit(s) on \`$UPSTREAM_BRANCH\` that this template hasn't merged (newest first, at most 100 listed):"
+            echo
+            git log --no-merges --max-count=100 --format="- [\`%h\`](https://github.com/$UPSTREAM/commit/%H) %s (%as)" HEAD..FETCH_HEAD
+            echo
+            echo "Merge them by hand (README, \"Keeping up\"): where the official template changed something this template replaces, keep this template's version. This issue closes itself once they're merged."
+          } > body.md
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body-file body.md
+            echo "Updated issue #$issue ($count commits)."
+          else
+            gh issue create --title "$title" --body-file body.md
+          fi
