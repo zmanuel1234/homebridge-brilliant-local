@@ -56,6 +56,21 @@ test('discover: each panel once, by its announced id, with its IPv4 address and 
   assert.ok(browser.stopped && browser.destroyed);
 });
 
+test('discover: the mDNS port being unavailable is an error to show, not a crash', async () => {
+  const { createSocket } = await import('node:dgram');
+  const holder = createSocket({ type: 'udp4', reuseAddr: false });
+  const bound = await new Promise<boolean>((resolve) => {
+    holder.once('error', () => resolve(false));
+    holder.bind({ port: 5353, exclusive: true }, () => resolve(true));
+  });
+  try {
+    if (!bound) return; // someone else holds it here: discovery then fails the same way, or works
+    await assert.rejects(discoverPanels(500), /couldn't listen for the panels' announcements/);
+  } finally {
+    if (bound) holder.close();
+  }
+});
+
 // ------------------------------------------------------------------ SSH
 
 // One host key for every test server: ssh2's ed25519 key generation occasionally makes a key it
@@ -238,6 +253,7 @@ test('helper: status is the service running and its socket being there', async (
 
 test('helper: the install command names the shipped script and Homebridge\'s user, safely quoted', () => {
   assert.equal(installCommand('/var/lib/homebridge/node_modules/homebridge-brilliant-local', 'homebridge'), "sudo sh '/var/lib/homebridge/node_modules/homebridge-brilliant-local/tools/install-radio-service.sh' 'homebridge'");
+  assert.match(installCommand('/x', null), /^# .*no name/);
   assert.equal(installCommand("/opt/it's here", 'pi'), "sudo sh '/opt/it'\\''s here/tools/install-radio-service.sh' 'pi'");
 });
 

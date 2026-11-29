@@ -32,7 +32,10 @@ const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 /** The command that installs the service for the user Homebridge runs as, from where the plugin is. */
 export function installCommand(root = pluginRoot(), user = currentUser()): string {
-  return `sudo sh ${quote(join(root, 'tools', 'install-radio-service.sh'))} ${user === null ? '"$(id -un)"' : quote(user)}`;
+  // Without a user name (a container started with a bare uid) there's no user for the service to
+  // run as: the command says so instead of failing oddly.
+  if (user === null) return '# Homebridge runs as a user with no name (a container?): install the radio service on the host, see the README.';
+  return `sudo sh ${quote(join(root, 'tools', 'install-radio-service.sh'))} ${quote(user)}`;
 }
 
 /** The user Homebridge runs as; null when it has no name (a container started with a bare uid). */

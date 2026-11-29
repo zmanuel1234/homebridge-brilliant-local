@@ -44,9 +44,10 @@ sed -e "s#^User=.*#User=$user#" \
     -e "s#^ProtectHome=yes\$#ProtectHome=$protect#" \
     "$template" > "$unit.new"
 # The template must have matched: otherwise its defaults (another user, another folder) would be installed.
-for line in "User=$user" "Group=$group" "ExecStart=$(command -v python3) $helper --socket" "ProtectHome=$protect"; do
-  grep -qF "$line" "$unit.new" || { rm -f "$unit.new"; echo "The service template didn't match ($line): reinstall the plugin." >&2; exit 1; }
+for line in "User=$user" "Group=$group" "ProtectHome=$protect"; do
+  grep -qxF "$line" "$unit.new" || { rm -f "$unit.new"; echo "The service template didn't match ($line): reinstall the plugin." >&2; exit 1; }
 done
+grep -qF "ExecStart=$(command -v python3) $helper --socket" "$unit.new" || { rm -f "$unit.new"; echo "The service template didn't match (ExecStart): reinstall the plugin." >&2; exit 1; }
 chmod 644 "$unit.new"
 mv "$unit.new" "$unit"
 systemctl daemon-reload
