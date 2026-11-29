@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.14 - 2026-11-29
+
+- Published to npm by GitHub Actions (trusted publishing, with provenance); no changes to the plugin.
+
 ## 0.2.0-beta.13 - 2026-11-29
 
 First release on npm.
