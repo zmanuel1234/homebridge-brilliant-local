@@ -46,12 +46,18 @@ for (const mode of ['raw', 'b64'] as const) {
   });
 }
 
-test('extract-mesh: without the panel\'s bus, every saved switch is listed without names', { skip }, () => {
+test('extract-mesh: without the panel\'s switch list nothing is written (removed switches can\'t be told apart)', { skip }, () => {
   const r = run('raw', { PYTHONPATH: join(root, 'test', 'extract', 'no-such-dir') });
-  assert.equal(r.status, 0, r.stderr);
-  const { devices } = parseDevices(JSON.parse(r.stdout) as Record<string, unknown>);
-  assert.deepEqual(devices.map((d) => [d.address, d.name, d.role]), [[31, null, 'light'], [52, null, 'companion'], [77, null, 'light']]);
-  assert.match(r.stderr, /could not read the names from the bus/);
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /could not read the switch list from the panel \(ModuleNotFoundError\); nothing written/);
+});
+
+test('extract-mesh: a switch list that matches no saved switch writes nothing', { skip }, () => {
+  const r = run('raw', { PYTHONPATH: join(root, 'test', 'agent', 'stubs'), BRILLIANT_STUB_BLE_MESH: JSON.stringify({ [ID(9)]: 'Ghost' }) });
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /matched none of its saved switches/);
 });
 
 test('extract-mesh: no saved state means a clear message, nothing on stdout and a failed exit', { skip }, () => {

@@ -130,15 +130,15 @@ async def names():
 try:
     app_names = asyncio.run(asyncio.wait_for(names(), 20))
 except Exception as e:
-    print('note: could not read the names from the bus (%r); switches are listed without names' % e, file=sys.stderr)
-    app_names = None
+    # Without the bus, removed switches can't be told apart from current ones: a removed switch's
+    # old address could now belong to something else, so nothing is written.
+    fail('could not read the switch list from the panel (%s); nothing written. Try again in a minute.' % type(e).__name__)
 
-# When the bus answered, keep only the switches it knows: saved records of removed switches stay out.
-if app_names is not None and switches and not set(switches) & set(app_names):
-    print('note: the bus names did not match any saved switch; listing all saved switches without names', file=sys.stderr)
-    app_names = None
-kept = {i: x for i, x in switches.items() if app_names is None or i in app_names}
-out['devices'] = sorted(({'address': x['address'], 'name': (app_names or {}).get(i) or None, 'role': x['role']}
+# Only the switches the bus knows: saved records of removed switches stay out.
+if switches and not set(switches) & set(app_names):
+    fail('the panel\'s switch list matched none of its saved switches; nothing written')
+kept = {i: x for i, x in switches.items() if i in app_names}
+out['devices'] = sorted(({'address': x['address'], 'name': app_names.get(i) or None, 'role': x['role']}
                          for i, x in kept.items()), key=lambda x: x['address'])
 if len({x['address'] for x in out['devices']}) != len(out['devices']):
     fail('two switches share a mesh address; nothing written')
@@ -153,8 +153,7 @@ if len(kept) < len(switches):
     print('skipped %d saved switch record(s) the bus does not list (removed switches)' % (len(switches) - len(kept)), file=sys.stderr)
 if conflicts:
     print('skipped %d switch(es) with conflicting saved addresses' % len(conflicts), file=sys.stderr)
-if app_names is not None:
-    missing = [n for i, n in app_names.items() if i not in switches and n]
-    if missing: print('the bus lists %d switch(es) with no saved address: %s' % (len(missing), ', '.join(sorted(missing))), file=sys.stderr)
+missing = [n for i, n in app_names.items() if i not in switches and n]
+if missing: print('the bus lists %d switch(es) with no saved address: %s' % (len(missing), ', '.join(sorted(missing))), file=sys.stderr)
 sys.stderr.flush()
 os._exit(0)   # the bus library may leave threads running

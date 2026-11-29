@@ -117,7 +117,7 @@ comes with the plugin, writes it from one of your own panels, once:
 2. On the Homebridge computer, as Homebridge's user, with the panel's address:
 
    ```
-   mkdir -p ~/brilliant-mesh
+   (umask 077; mkdir -p ~/brilliant-mesh)
    (umask 077; ssh root@192.0.2.10 /data/switch-embedded/env/bin/python3 - \
      < /var/lib/homebridge/node_modules/homebridge-brilliant-local/tools/extract-mesh.py \
      > ~/brilliant-mesh/mesh.json.new) && mv ~/brilliant-mesh/mesh.json.new ~/brilliant-mesh/mesh.json
@@ -193,7 +193,7 @@ Run the plugin on its own child bridge.
 | `name` | `Brilliant Local` | The platform's name in the Homebridge log. |
 | `mesh.enabled` | `false` | Turns the switches on. |
 | `mesh.keysFile` | — | Full path of the keys file. Required when the switches are on. |
-| `mesh.discover` | `true` | Adds the switches the keys file lists: each switch with a light becomes a dimmable light named as in the Brilliant app; companions (switches that only forward their touches to another switch) are never sent a command. |
+| `mesh.discover` | `true` | Adds the switches the keys file lists (off: only `mesh.lights` are added, and the file's companions still can't be lights): each switch with a light becomes a dimmable light named as in the Brilliant app; companions (switches that only forward their touches to another switch) are never sent a command. |
 | `mesh.motionAll` | `false` | A motion sensor for every switch in the keys file, companions included, named "<switch> Motion". |
 | `mesh.hide` | none | Mesh addresses of switches to leave out of Home entirely (light and motion sensor). |
 | `mesh.lights` | none | `address` (1–32767) and `name`: renames that switch's light, or adds a switch the keys file doesn't list as a dimmable light. |

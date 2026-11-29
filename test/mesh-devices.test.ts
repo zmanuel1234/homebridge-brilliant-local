@@ -49,6 +49,7 @@ test('resolve: lights from the keys file, companions never lights, default names
   assert.deepEqual(r.motionSensors, []);
   assert.deepEqual(r.companions, [35]);
   assert.deepEqual(r.notes, []);
+  assert.deepEqual(r.problems, []);
 });
 
 test('resolve: the settings rename by address, hide, and add motion sensors', () => {
@@ -64,14 +65,16 @@ test('resolve: a switch the settings call a companion stays one, even if the key
   assert.deepEqual(r.companions, [35, 50]);
 });
 
-test('resolve: with discover off the keys file\'s list is ignored', () => {
-  const r = resolveMesh(mesh({ discover: false, lights: [{ address: 35, name: 'Up' }] }), FOUND);
-  assert.deepEqual(r.lights, [{ address: 35, name: 'Up' }]);
-  assert.deepEqual(r.companions, []);
+test('resolve: with discover off only the settings\' lights are added, and the keys file\'s companions still can\'t be lights', () => {
+  const r = resolveMesh(mesh({ discover: false, lights: [{ address: 35, name: 'Up' }, { address: 60, name: 'By hand' }] }), FOUND);
+  assert.deepEqual(r.lights, [{ address: 60, name: 'By hand' }]);
+  assert.deepEqual(r.companions, [35]);
+  assert.match(r.problems[0], /Up \(35\) is a companion according to the keys file/);
 });
 
-test('resolve: a switch at the plugin\'s own address is left out and reported', () => {
+test('resolve: a switch at the plugin\'s own address is left out and reported; a companion there stays a companion', () => {
   const r = resolveMesh(mesh({ address: 31 }), FOUND);
   assert.ok(!r.lights.some((l) => l.address === 31));
-  assert.match(r.notes[0], /also a switch's address in the keys file/);
+  assert.match(r.problems[0], /also a switch's address in the keys file/);
+  assert.deepEqual(resolveMesh(mesh({ address: 35 }), FOUND).companions, [35]);
 });

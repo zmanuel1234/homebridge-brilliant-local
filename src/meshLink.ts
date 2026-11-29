@@ -56,12 +56,18 @@ export class MeshLink {
       o.log.info(`Mesh: the keys file lists ${devices.length} switch(es): ${lights} with a light, ${devices.length - lights} companion(s).`);
     }
     this.resolved = resolveMesh(s, devices);
+    for (const problem of this.resolved.problems) o.log.warn(`Mesh: ${problem}.`);
     for (const note of this.resolved.notes) o.log.info(`Mesh: ${note}.`);
     this.radio = o.radio ?? new HelperRadio(s.radioSocket);
     // One listener per accessory: many accessories are normal, not a leak.
     this.radio.setMaxListeners(0);
     const sequence = o.sequence ?? new SequenceStore(join(o.storagePath, 'brilliant-local', `sequence-${s.address}.json`));
-    this.client = new MeshClient(credentials, this.radio, sequence, { address: s.address, replyTimeoutMs: o.replyTimeoutMs, attempts: o.attempts });
+    this.client = new MeshClient(credentials, this.radio, sequence, {
+      address: s.address,
+      replyTimeoutMs: o.replyTimeoutMs,
+      attempts: o.attempts,
+      neverSend: this.resolved.companions,
+    });
     this.pollGapMs = o.pollGapMs ?? 300;
 
     this.radio.on('up', () => {

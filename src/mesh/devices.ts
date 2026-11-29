@@ -56,8 +56,10 @@ export interface ResolvedMesh {
   motionSensors: NamedAddress[];
   /** Never sent a command. */
   companions: MeshAddress[];
-  /** For the log: settings that were set aside, and switches hidden. */
+  /** For the log, as information: switches hidden. */
   notes: string[];
+  /** For the log, as warnings: settings that were set aside. */
+  problems: string[];
 }
 
 const byAddress = (a: NamedAddress, b: NamedAddress) => a.address - b.address;
@@ -69,13 +71,15 @@ const byAddress = (a: NamedAddress, b: NamedAddress) => a.address - b.address;
  */
 export function resolveMesh(s: MeshSettings, found: DiscoveredSwitch[]): ResolvedMesh {
   const notes: string[] = [];
-  const switches = s.discover ? found.filter((d) => d.address !== s.address) : [];
-  if (s.discover && switches.length < found.length) {
-    notes.push(`mesh.address ${s.address} is also a switch's address in the keys file; change the plugin's mesh address`);
-  }
-  const hidden = new Set(s.hide);
+  const problems: string[] = [];
+  // Companions in the keys file are always companions, whether or not its switches are added.
   const companions = new Set(s.companions);
-  for (const d of switches) if (d.role === 'companion') companions.add(d.address);
+  for (const d of found) if (d.role === 'companion') companions.add(d.address);
+  if (found.some((d) => d.address === s.address)) {
+    problems.push(`mesh.address ${s.address} is also a switch's address in the keys file; change the plugin's mesh address (that switch is left out)`);
+  }
+  const switches = s.discover ? found.filter((d) => d.address !== s.address) : [];
+  const hidden = new Set(s.hide);
   const defaultName = (d: DiscoveredSwitch) => d.name ?? `Brilliant switch ${d.address}`;
   const renamed = new Map(s.lights.map((l) => [l.address, l.name]));
 
@@ -89,7 +93,7 @@ export function resolveMesh(s: MeshSettings, found: DiscoveredSwitch[]): Resolve
     if (hidden.has(l.address) || lights.has(l.address)) continue;
     if (companions.has(l.address)) {
       // Companions from the settings were already refused when the settings were read.
-      notes.push(`mesh.lights: ${l.name} (${l.address}) is a companion according to the keys file, so it's left out of the lights; use its load switch's address`);
+      problems.push(`mesh.lights: ${l.name} (${l.address}) is a companion according to the keys file, so it's left out of the lights; use its load switch's address`);
       continue;
     }
     lights.set(l.address, l.name);
@@ -113,5 +117,6 @@ export function resolveMesh(s: MeshSettings, found: DiscoveredSwitch[]): Resolve
     motionSensors: [...motion].map(([address, name]) => ({ address, name })).sort(byAddress),
     companions: [...companions].sort((a, b) => a - b),
     notes,
+    problems,
   };
 }
