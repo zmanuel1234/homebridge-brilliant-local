@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.12 - 2026-11-29
+
+Fixes false "ignoring old messages" warnings.
+
+- Messages a switch sent a moment earlier that arrive late through other switches are no longer treated as replays and dropped (they were, with a warning that the switch's state wouldn't update; newer messages still did). Only messages more than 64 older than a switch's newest count as replays now, and a late on/off or level report never undoes a newer one.
+
 ## 0.2.0-beta.11 - 2026-11-29
 
 Lights respond faster and steadier from Home, and Home keeps up with dimming at the wall or on a panel.

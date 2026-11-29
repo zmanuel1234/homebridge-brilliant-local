@@ -382,3 +382,29 @@ test('client: transaction ids skip 0 (read replies may end in 0)', async () => {
   assert.ok(!tids.includes(0));
   assert.equal(new Set(tids).size, 255);
 });
+
+test('client: replay protection: a message relayed late (a little older than the newest) is taken, not called a replay', () => {
+  const { mesh, client } = setup();
+  const seen: string[] = [];
+  const replays: number[] = [];
+  client.on('motion', (a, d) => seen.push(`${a} motion=${d}`));
+  client.on('level', (a, l) => seen.push(`${a} level=${l}`));
+  client.on('replay', (a) => replays.push(a));
+  mesh.switchSeq = 700;
+  mesh.from(31, 0xffff, Buffer.from('82080e03040029', 'hex')); // seq 700: a level report
+  mesh.switchSeq = 698;
+  mesh.from(31, 0xffff, Buffer.from('c12008130c0100', 'hex')); // seq 698, through a slower relay: motion
+  assert.deepEqual(seen, ['31 level=782', '31 motion=true']);
+  assert.deepEqual(replays, []);
+});
+
+test('client: a late, older on/off report never undoes a newer one', () => {
+  const { mesh, client } = setup();
+  const seen: boolean[] = [];
+  client.on('onoff', (_a, on) => seen.push(on));
+  mesh.switchSeq = 800;
+  mesh.from(38, 0xffff, Buffer.from('8204006b0207', 'hex')); // seq 800: off
+  mesh.switchSeq = 799;
+  mesh.from(38, 0xffff, Buffer.from('8204016b0207', 'hex')); // seq 799, late: on (older)
+  assert.deepEqual(seen, [false], 'the light stays off in Home');
+});

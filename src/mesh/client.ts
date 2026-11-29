@@ -113,6 +113,13 @@ interface Waiter {
 /** How many sequence numbers per source are remembered to drop relayed duplicates. */
 const SEEN_PER_SOURCE = 64;
 
+/**
+ * How far behind a source's newest message a message may arrive and still be taken: relays deliver
+ * a source's messages out of order. Within this window duplicates are already dropped (by the
+ * per-source list above), so only messages older than this count as replays.
+ */
+const REPLAY_WINDOW = SEEN_PER_SOURCE;
+
 export class MeshClient extends EventEmitter<MeshClientEvents> {
   readonly address: number;
   private readonly ttl: number;
@@ -122,6 +129,8 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   private readonly seen = new Map<number, number[]>();
   /** Per source, the newest message heard (IV index, then sequence number): anything not newer is a replay. */
   private readonly newest = new Map<number, { iv: number; seq: number }>();
+  /** Per source and message kind (opcode), the newest taken: a late, older status of that kind changes nothing. */
+  private readonly newestByKind = new Map<string, { iv: number; seq: number }>();
   private readonly replays = new Map<number, { ignored: number; reportedAt: number }>();
   private readonly waiters = new Set<Waiter>();
   private readonly neverSend: ReadonlySet<number>;
@@ -339,11 +348,12 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     this.seen.set(n.src, seen);
     const m = this.decoder.decode(n);
     if (!m) return;
-    // Replay protection (as the mesh specification's): a message must be newer than the last one
-    // from its source, so a recorded "motion" or "on" played back later is ignored. A segmented
-    // message counts by its newest segment (one resent after a later message is still new).
+    // Replay protection: a message far older than the newest from its source (a recording played
+    // back later) is ignored. A message only a little older is a relay delivering late, and is
+    // taken (a copy already handled was dropped above). A segmented message counts by its newest
+    // segment (one resent after a later message is still new).
     const last = this.newest.get(m.src);
-    if (last && (n.ivIndex < last.iv || (n.ivIndex === last.iv && m.newest <= last.seq))) {
+    if (last && (n.ivIndex < last.iv || (n.ivIndex === last.iv && m.newest + REPLAY_WINDOW <= last.seq))) {
       const r = this.replays.get(m.src) ?? { ignored: 0, reportedAt: -Infinity };
       r.ignored++;
       if (Date.now() - r.reportedAt >= 3_600_000) {
@@ -353,19 +363,26 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
       this.replays.set(m.src, r);
       return;
     }
-    this.newest.set(m.src, { iv: n.ivIndex, seq: m.newest });
-    this.handle(m, signal);
+    const late = !!last && n.ivIndex === last.iv && m.newest <= last.seq;
+    if (!late) this.newest.set(m.src, { iv: n.ivIndex, seq: m.newest });
+    this.handle(m, signal, n.ivIndex);
   }
 
-  private handle(m: AccessMessage, rssi: number | null): void {
+  private handle(m: AccessMessage, rssi: number | null, ivIndex = 0): void {
     this.emit('message', m);
     const split = splitOpcode(m.access);
     if (!split) return;
     const status = msg.parseStatus(split.opcode, split.params);
+    // A status older than one of the same kind already taken from that source (a relay delivering
+    // late) mustn't undo the newer state: it can still answer a command, but changes nothing.
+    const kind = `${m.src}:${split.opcode}`;
+    const before = this.newestByKind.get(kind);
+    const stale = !!before && ivIndex === before.iv && m.newest < before.seq;
+    if (!stale) this.newestByKind.set(kind, { iv: ivIndex, seq: m.newest });
     // Every command this message answers (a set's value can answer a set and a read alike).
     for (const w of [...this.waiters]) if (w.from === m.src && w.answers(m, split.opcode, split.params, status)) w.done(m);
     this.trace?.({ kind: 'heard', src: m.src, dst: m.dst, rssi, status, access: m.access });
-    if (!status) return;
+    if (!status || stale) return;
     if (status.kind === 'onoff') this.emit('onoff', m.src, status.on);
     else if (status.kind === 'level') this.emit('level', m.src, status.level);
     else if (status.property === msg.PROP_MOTION_DETECTED) this.emit('motion', m.src, status.value !== 0);
