@@ -33,6 +33,7 @@
     "agent/*.py",
     "agent/*.service",
     "tools/extract-mesh.py",
+    "tools/install-radio-service.sh",
     "config.schema.json",
     "README.md",
     "CHANGELOG.md",

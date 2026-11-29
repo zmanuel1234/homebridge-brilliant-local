@@ -92,19 +92,20 @@ changed the radio helper, the script says so: then also run
 ### 2. Switches: the radio helper (once)
 
 The plugin talks to the switches through a small service, `brilliant-mesh-radio`, that owns the
-Bluetooth adapter. It comes with the plugin; install its service once, after the plugin:
+Bluetooth adapter. It comes with the plugin. Install its service once, after the plugin: the
+plugin's settings page shows this command with the right folder and user, ready to copy into the
+Homebridge UI's Terminal (or any terminal on the Homebridge computer):
 
 ```
-sudo cp /var/lib/homebridge/node_modules/homebridge-brilliant-local/helper/brilliant-mesh-radio.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now brilliant-mesh-radio
-systemctl status brilliant-mesh-radio      # "active (running)"
+sudo sh /var/lib/homebridge/node_modules/homebridge-brilliant-local/tools/install-radio-service.sh homebridge
 ```
 
-It runs as `pi` (Homebridge's user on the Homebridge Raspberry Pi image); if Homebridge runs as
-another user, change `User=` and `Group=` in the copied file. It gets only the two Bluetooth
-permissions it needs, never sees the mesh keys, and systemd restarts it if it stops. Its log:
-`journalctl -u brilliant-mesh-radio`.
+The last word is the user Homebridge runs as (`homebridge` on the Homebridge Raspberry Pi image).
+It writes one file, `/etc/systemd/system/brilliant-mesh-radio.service`, and starts the service:
+it runs as that user, with only the two Bluetooth permissions it needs, never sees the mesh keys,
+and systemd restarts it if it stops. Running it again is safe. Its log:
+`journalctl -u brilliant-mesh-radio`. The plugin itself never writes outside Homebridge's storage
+folder, which is why this one step is a command.
 
 ### 3. Switches: the keys file
 

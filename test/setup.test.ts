@@ -13,7 +13,7 @@ import ssh2 from 'ssh2';
 
 import { discoverPanels, type AnnouncedService, type ServiceBrowser } from '../src/setup/discover.js';
 import { writeKeysFile } from '../src/setup/files.js';
-import { installHelper, SudoPasswordNeeded, unitFor, type Runner } from '../src/setup/helper.js';
+import { helperStatus, installCommand } from '../src/setup/helper.js';
 import { installAgent, isOpen, newToken, PANEL_PYTHON, readMesh, uninstallAgent } from '../src/setup/panel.js';
 import { connectPanel, PanelLoginError, type PanelShell, type RunResult } from '../src/setup/shell.js';
 
@@ -219,52 +219,40 @@ test('isOpen: tells a listening port from a closed one', async () => {
 
 // ------------------------------------------------------------------ the radio helper
 
-const TEMPLATE = readFileSync(join(root, 'helper', 'brilliant-mesh-radio.service'), 'utf8');
-
-test('helper: the service runs as Homebridge\'s user, with the helper from where the plugin is', () => {
-  const unit = unitFor(TEMPLATE, 'homebridge', 'homebridge', '/var/lib/homebridge/node_modules/homebridge-brilliant-local/helper/brilliant_mesh_radio.py');
-  assert.match(unit, /^User=homebridge$/m);
-  assert.match(unit, /^Group=homebridge$/m);
-  assert.match(unit, /^ExecStart=\/usr\/bin\/python3 \/var\/lib\/homebridge\/node_modules\/homebridge-brilliant-local\/helper\/brilliant_mesh_radio\.py --socket \/run\/brilliant-mesh\/radio\.sock$/m);
-  assert.match(unit, /^ProtectHome=yes$/m);
-  assert.match(unitFor(TEMPLATE, 'pi', 'pi', '/home/pi/.npm-global/lib/node_modules/x/helper/brilliant_mesh_radio.py'), /^ProtectHome=read-only$/m);
-});
-
-function fakeRunner(sudo: (args: string[], stdin?: string) => { code: number; stderr?: string }) {
-  const calls: { file: string; args: string[]; stdin?: string }[] = [];
-  let installed = false;
-  const runner: Runner = async (file, args, stdin) => {
-    calls.push({ file, args, stdin });
-    if (file === 'id') return { code: 0, stdout: 'homebridge\n', stderr: '' };
-    if (file === 'systemctl') return { code: installed ? 0 : 3, stdout: installed ? 'active\n' : 'inactive\n', stderr: '' };
-    const r = sudo(args, stdin);
-    if (r.code === 0) installed = true;
-    return { code: r.code, stdout: '', stderr: r.stderr ?? '' };
-  };
-  return { runner, calls };
-}
-
-test('helper: without a password, sudo is tried without one; a password is asked for only if needed', async () => {
+test('helper: status is the service running and its socket being there', async () => {
   const socket = join(mkdtempSync(join(tmpdir(), 'sock-')), 'radio.sock');
-  const { runner, calls } = fakeRunner(() => ({ code: 1, stderr: 'sudo: a password is required' }));
-  await assert.rejects(installHelper(undefined, { runner, root, socket }), SudoPasswordNeeded);
-  const sudo = calls.find((c) => c.file === 'sudo')!;
-  assert.equal(sudo.args[0], '-n');
-  assert.equal(sudo.stdin, undefined);
-});
-
-test('helper: with the password, sudo gets it on its input only, and the service is installed and started', async () => {
-  const socket = join(mkdtempSync(join(tmpdir(), 'sock-')), 'radio.sock');
+  assert.deepEqual(await helperStatus(async () => false, socket), { running: false, socket: false });
   writeFileSync(socket, '');
-  const { runner, calls } = fakeRunner((args, stdin) => (stdin === 'pi-password\n' ? { code: 0 } : { code: 1, stderr: 'Sorry, try again.' }));
-  const status = await installHelper('pi-password', { runner, root, socket });
-  assert.deepEqual(status, { running: true, socket: true });
-  const sudo = calls.find((c) => c.file === 'sudo')!;
-  assert.deepEqual(sudo.args.slice(0, 3), ['-S', '-p', '']);
-  assert.ok(!sudo.args.join(' ').includes('pi-password'), 'never on the command line');
-  assert.match(sudo.args[sudo.args.length - 1], /install -m 644 -o root -g root '.+' \/etc\/systemd\/system\/brilliant-mesh-radio\.service && systemctl daemon-reload && systemctl enable brilliant-mesh-radio/);
-  const wrong = fakeRunner(() => ({ code: 1, stderr: 'Sorry, try again.\nsudo: 1 incorrect password attempt' }));
-  await assert.rejects(installHelper('nope', { runner: wrong.runner, root, socket }), /sudo refused the password/);
+  assert.deepEqual(await helperStatus(async () => true, socket), { running: true, socket: true });
+});
+
+test('helper: the install command names the shipped script and Homebridge\'s user, safely quoted', () => {
+  assert.equal(installCommand('/var/lib/homebridge/node_modules/homebridge-brilliant-local', 'homebridge'), "sudo sh '/var/lib/homebridge/node_modules/homebridge-brilliant-local/tools/install-radio-service.sh' 'homebridge'");
+  assert.equal(installCommand("/opt/it's here", 'pi'), "sudo sh '/opt/it'\\''s here/tools/install-radio-service.sh' 'pi'");
+});
+
+test('helper: the install script is valid sh, refuses bad users, and asks for sudo', { skip: process.getuid?.() === 0 ? 'running as root' : false }, () => {
+  const script = join(root, 'tools', 'install-radio-service.sh');
+  assert.equal(spawnSync('sh', ['-n', script]).status, 0);
+  const bad = spawnSync('sh', [script, 'x;rm'], { encoding: 'utf8' });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /Usage/);
+  const notRoot = spawnSync('sh', [script, 'nobody'], { encoding: 'utf8' });
+  assert.equal(notRoot.status, 1);
+  assert.match(notRoot.stderr, /Run it with sudo/);
+});
+
+test('helper: the service file the script makes runs as the given user, with the helper from the plugin folder', () => {
+  // The script's sed lines, run on the shipped template (the rest of the script needs root).
+  const script = readFileSync(join(root, 'tools', 'install-radio-service.sh'), 'utf8');
+  const sed = /sed (-e [\s\S]+?)"\$template"/.exec(script)![1].replace(/\\\n\s*/g, ' ');
+  const helper = '/home/pi/plugins/homebridge-brilliant-local/helper/brilliant_mesh_radio.py';
+  const r = spawnSync('sh', ['-c', `user=hb; group=hbg; helper=${helper}; protect=read-only; command() { echo /usr/bin/python3; }; sed ${sed} "${join(root, 'helper', 'brilliant-mesh-radio.service')}"`], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^User=hb$/m);
+  assert.match(r.stdout, /^Group=hbg$/m);
+  assert.match(r.stdout, new RegExp(`^ExecStart=/usr/bin/python3 ${helper.replace(/[.]/g, '\\.')} --socket /run/brilliant-mesh/radio\\.sock$`, 'm'));
+  assert.match(r.stdout, /^ProtectHome=read-only$/m);
 });
 
 // ------------------------------------------------------------------ the keys file
