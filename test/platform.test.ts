@@ -392,6 +392,28 @@ function definePlatformTests(hap: Hap): void {
     api.emit('shutdown');
   });
 
+  test('platform: a slow drag (values seconds apart, replies lost) ends on the last value, with no failures or stale retries', async () => {
+    const sim = new SimulatedMesh();
+    const sw = sim.addSwitch(31, { on: true, announceOnly: true });
+    sim.addSwitch(34);
+    const { accessory, api, lines } = homebridge({ mesh: MESH }, { sim });
+    await sleep(150);
+    const brightness = char(accessory('Main Hallway'), hap.Service.Lightbulb, hap.Characteristic.Brightness);
+    const before = sw.received.length;
+    // Each value goes out before the previous one is confirmed by a direct reply (there is none).
+    const sets = [30, 55, 80].map(async (v, i) => {
+      await sleep(i * 300);
+      await brightness.handleSetRequest(v);
+    });
+    await Promise.all(sets);
+    await sleep(200);
+    assert.equal(sw.level, 800, 'the light ends where the slider stopped');
+    const levels = sw.received.slice(before).filter((a) => a[0] === 0x82 && a[1] === 0x06).map((a) => a.readUInt16LE(2));
+    assert.deepEqual(levels, [300, 550, 800], 'each value sent once, confirmed by the announcement; nothing re-sent');
+    assert.doesNotMatch(lines.join('\n'), /Couldn't/);
+    api.emit('shutdown');
+  });
+
   test('platform: a change at the wall or on a panel shows in Home at once', async () => {
     const sim = new SimulatedMesh();
     sim.addSwitch(31);

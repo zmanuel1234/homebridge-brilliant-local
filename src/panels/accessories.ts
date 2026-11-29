@@ -3,6 +3,7 @@
 import type { API, CharacteristicValue, Logging, PlatformAccessory, Service } from 'homebridge';
 
 import { answerSoon } from '../answerSoon.js';
+import { ToHome } from '../toHome.js';
 import type { PanelClient, PanelLoad } from './client.js';
 
 export interface PanelAccessoryContext {
@@ -27,6 +28,9 @@ export class PanelLight {
   private load: PanelLoad;
   private brightnessTimer: NodeJS.Timeout | null = null;
   private pending: { value: number; done: Array<(err?: Error) => void>; asked: number } | null = null;
+  /** What the panel reports goes to Home: only changes, and dimming at most 4 times a second. */
+  private readonly homeOn: ToHome<boolean>;
+  private readonly homeBrightness: ToHome<number>;
 
   constructor(
     private readonly api: API,
@@ -38,6 +42,14 @@ export class PanelLight {
   ) {
     const { Service, Characteristic } = api.hap;
     this.load = load;
+    this.homeOn = new ToHome<boolean>((on) => {
+      this.service.updateCharacteristic(Characteristic.On, on);
+      this.log.debug(`[${this.load.name}] Told Home: ${on ? 'on' : 'off'}.`);
+    }, 0);
+    this.homeBrightness = new ToHome<number>((percent) => {
+      this.service.updateCharacteristic(Characteristic.Brightness, percent);
+      this.log.debug(`[${this.load.name}] Told Home: ${percent} %.`);
+    });
     information(api, accessory, 'Control panel light', `${accessory.context.panel}-${load.id}`);
     this.service = accessory.getService(Service.Lightbulb) ?? accessory.addService(Service.Lightbulb, load.name);
     this.service.setCharacteristic(Characteristic.Name, load.name);
@@ -69,9 +81,8 @@ export class PanelLight {
       this.log.debug(`[${load.name}] The panel reports ${load.on ? 'on' : 'off'}${level}.`);
     }
     this.load = load;
-    const { Characteristic } = this.api.hap;
-    if (load.on !== null) this.service.updateCharacteristic(Characteristic.On, load.on);
-    if (load.dimmable && load.level !== null && load.level > 0) this.service.updateCharacteristic(Characteristic.Brightness, this.percent());
+    if (load.on !== null) this.homeOn.set(load.on);
+    if (load.dimmable && load.level !== null && load.level > 0) this.homeBrightness.set(this.percent());
   }
 
   private percent(): number {
@@ -96,6 +107,7 @@ export class PanelLight {
     const on = value === true || value === 1;
     const asked = Date.now();
     this.log.debug(`[${this.load.name}] Home asked: ${on ? 'on' : 'off'}.`);
+    this.homeOn.known(on);
     const work = this.client.set(this.load.id, { on }).then(
       () => this.log.debug(`[${this.load.name}] ${on ? 'On' : 'Off'}: the panel answered ${Date.now() - asked} ms after Home asked.`),
       (err: Error) => {
@@ -118,6 +130,7 @@ export class PanelLight {
         this.pending = { value: percent, done: [done], asked: Date.now() };
       }
       this.log.debug(`[${this.load.name}] Home asked: ${percent} %.`);
+      if (percent > 0) this.homeBrightness.known(percent);
       if (this.brightnessTimer) clearTimeout(this.brightnessTimer);
       this.brightnessTimer = setTimeout(() => void this.sendBrightness(), this.brightnessDelayMs);
     });

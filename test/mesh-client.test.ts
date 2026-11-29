@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MeshClient, MeshTimeoutError, RefusedTargetError, type MeshTrace } from '../src/mesh/client.js';
+import { MeshClient, MeshTimeoutError, RefusedTargetError, SupersededError, type MeshTrace } from '../src/mesh/client.js';
 import { formatTrace } from '../src/meshLink.js';
 import { loadKeysFile, parseKeys } from '../src/mesh/keys.js';
 import * as msg from '../src/mesh/messages.js';
@@ -284,4 +284,56 @@ test('timing lines: readable, with names, percent, signal and the reply or its a
   assert.equal(formatTrace({ ...heard, status: { kind: 'property', property: msg.PROP_MOTION_DETECTED, value: 1 } }, names, PLUGIN), 'Mesh heard: "Stairs Top" (35) → everyone: motion, signal -71 dBm.');
   assert.equal(formatTrace({ ...heard, src: 31, dst: PLUGIN, status: { kind: 'level', level: 782 } }, names, PLUGIN), 'Mesh heard: "Main Hallway" (31) → Homebridge: 78 %, signal -71 dBm.');
   assert.equal(formatTrace({ ...heard, src: 77, dst: 41, rssi: null, status: null }, names, PLUGIN), 'Mesh heard: 77 → 41: c12008130c0100.');
+});
+
+test('client: a set is confirmed by the switch\'s announcement to everyone when its reply to the plugin is lost', async () => {
+  const mesh = new SimulatedMesh();
+  const events: MeshTrace[] = [];
+  const client = new MeshClient(mesh.creds, mesh, new Counter(), { address: PLUGIN, replyTimeoutMs: 200, attempts: 4, trace: (e) => events.push(e) });
+  const sw = mesh.addSwitch(34, { announceOnly: true });
+  assert.equal(await client.setOnOff(34, true), true);
+  assert.equal(await client.setLevel(34, 400), 400);
+  assert.equal(sw.received.length, 2, 'one send each: no retries');
+  assert.deepEqual(
+    events.filter((e) => e.kind === 'attempt').map((e) => e.via),
+    ['announcement', 'announcement'],
+  );
+});
+
+test('client: a reply to an older command (another value, another TID) does not answer a newer one', async () => {
+  const { mesh, client } = setup();
+  const sw = mesh.addSwitch(34, { silent: true });
+  const pending = client.setLevel(34, 600);
+  await new Promise((r) => setTimeout(r, 5));
+  const otherTid = (sw.received[0][4] + 1) & 0xff;
+  const stale = mesh.levelStatus({ on: true, level: 300, drop: 0, silent: false, received: [] }, otherTid);
+  mesh.from(34, PLUGIN, stale); // 30 %, another TID: not this command's answer
+  mesh.from(34, PLUGIN, mesh.levelStatus({ on: true, level: 600, drop: 0, silent: false, received: [] }, otherTid)); // 60 %: it is (by its value)
+  assert.equal(await pending, 600);
+});
+
+test('client: a reply carrying the command\'s own TID answers it even with another value (the switch clamps)', async () => {
+  const { mesh, client } = setup();
+  const sw = mesh.addSwitch(34, { silent: true });
+  const pending = client.setLevel(34, 5);
+  await new Promise((r) => setTimeout(r, 5));
+  const tid = sw.received[0][4];
+  mesh.from(34, PLUGIN, mesh.levelStatus({ on: true, level: 20, drop: 0, silent: false, received: [] }, tid));
+  assert.equal(await pending, 20);
+});
+
+test('client: a newer set of the same kind supersedes an older one still retrying; a set of the other kind does not', async () => {
+  const { mesh, client } = setup({ attempts: 4 });
+  const sw = mesh.addSwitch(34, { silent: true });
+  const first = client.setLevel(34, 300);
+  const on = client.setOnOff(34, true);
+  await new Promise((r) => setTimeout(r, 5));
+  sw.silent = false;
+  const second = client.setLevel(34, 700);
+  await assert.rejects(first, SupersededError, 'the older level stops');
+  assert.equal(await second, 700);
+  await new Promise((r) => setTimeout(r, 120));
+  const levelsSent = sw.received.filter((a) => a[0] === 0x82 && a[1] === 0x06).map((a) => a.readUInt16LE(2));
+  assert.equal(levelsSent.filter((l) => l === 300).length, 1, 'the older level was never sent again');
+  assert.equal(await on, true, 'the on/off command is untouched');
 });

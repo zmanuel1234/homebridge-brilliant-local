@@ -153,7 +153,10 @@ export function formatTrace(e: MeshTrace, nameOf: (address: number) => string | 
   };
   if (e.kind === 'attempt') {
     const what = e.what.replace(/^level (\d+)$/, (_, l: string) => `${Math.round(Number(l) / 10)} %`);
-    const reply = e.replyMs === null ? `no reply within ${e.timeoutMs} ms` : `reply ${e.replyMs} ms after going on air`;
+    const reply =
+      e.replyMs === null
+        ? `no reply within ${e.timeoutMs} ms`
+        : `${e.via === 'announcement' ? 'confirmed by its announcement' : 'reply'} ${e.replyMs} ms after going on air`;
     return `Mesh timing: ${who(e.target)} ${what}: try ${e.attempt} of ${e.attempts}, waited ${e.waitedMs} ms, on air ${e.airMs} ms, ${reply}.`;
   }
   const s = e.status;
