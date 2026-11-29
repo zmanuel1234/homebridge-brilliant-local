@@ -73,12 +73,19 @@ function installCommand(): string {
     '        f.write(base64.b64decode(data))',
   ].join('\n');
   return `set -e
+# Only this computer may connect to the agent: the address the panel sees this login from (IPv4,
+# as the agent listens on IPv4). Worked out first, so nothing is installed without it.
+allow=\${SSH_CLIENT%% *}
+allow=\${allow#::ffff:}
+case "$allow" in ''|*[!0-9.]*) echo "can't tell Homebridge's IPv4 address (SSH_CLIENT: $allow): log in to the panel by its IPv4 address" >&2; exit 1 ;; esac
 mkdir -p ${REMOTE} && chmod 700 ${REMOTE}
 ${PANEL_PYTHON} -c '${unpack}'
 chown -R root:root ${REMOTE}
 chmod 700 ${REMOTE}
 chmod 600 ${REMOTE}/token ${REMOTE}/brilliant_local_agent.py
 chmod 644 ${REMOTE}/brilliant-local-agent.service
+sed -i "s#--token-file ${REMOTE}/token#--token-file ${REMOTE}/token --allow $allow#" ${REMOTE}/brilliant-local-agent.service
+grep -q -- "--allow $allow" ${REMOTE}/brilliant-local-agent.service
 mv ${REMOTE}/brilliant-local-agent.service /etc/systemd/system/brilliant-local-agent.service
 systemctl daemon-reload
 systemctl enable brilliant-local-agent >/dev/null

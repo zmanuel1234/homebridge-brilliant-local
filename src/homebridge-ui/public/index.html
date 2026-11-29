@@ -187,11 +187,18 @@
     function renderHelper() {
       const h = status.helper;
       const box = $('bl-helper-status');
-      if (h && h.running && h.socket) {
+      if (h && h.running && h.socket && h.current) {
         box.className = 'small mb-1';
         box.textContent = 'The Bluetooth radio service is running.';
         badge(1, 'ok', 'Ready');
         $('bl-helper-install').style.display = 'none';
+      } else if (h && h.running && h.socket) {
+        // Running, but an older helper (an update changed it): install the service again.
+        box.className = 'small mb-1';
+        box.textContent = 'The Bluetooth radio service is running an older helper: this update changed it. Run the command below once more.';
+        badge(1, 'todo', 'Update');
+        $('bl-helper-command').value = status.helperCommand || '';
+        $('bl-helper-install').style.display = 'block';
       } else {
         box.className = 'small mb-1';
         badge(1, 'todo', h && h.running ? 'Starting' : 'Install');
@@ -216,13 +223,13 @@
       for (let i = 0; i < 5; i++) {
         await refresh();
         const h = status.helper;
-        if ((h && h.running && h.socket) || i === 4) break;
+        if ((h && h.running && h.socket && h.current) || i === 4) break;
         await new Promise((r) => setTimeout(r, 2000));
       }
       homebridge.hideSpinner();
       button.disabled = false;
       const h = status.helper;
-      message($('bl-helper-result'), !!(h && h.running && h.socket), h && h.running && h.socket ? '' : 'Not running yet. If the command printed an error, it says what to do.');
+      message($('bl-helper-result'), !!(h && h.running && h.socket && h.current), h && h.running && h.socket && h.current ? '' : 'Not running yet. If the command printed an error, it says what to do.');
     });
 
     // ---------------------------------------------------------------- panels

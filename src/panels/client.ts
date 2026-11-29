@@ -54,6 +54,10 @@ interface Waiting {
   timer: NodeJS.Timeout;
 }
 
+/** The agent closes at once, before its greeting, when the connection isn't from the address it was installed for. */
+export const REFUSED_BEFORE_GREETING =
+  "the agent closed the connection before greeting: it only lets in the address Homebridge had when the agent was installed (if Homebridge's address changed, install the agent again; a DHCP reservation keeps it fixed), or it's busy with other logins";
+
 export class PanelClient extends EventEmitter<PanelClientEvents> {
   private socket: Socket | null = null;
   private buffer = '';
@@ -74,6 +78,8 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
   private lastReason = '';
   /** "down" was already reported for this outage (once, not on every retry). */
   private reportedDown = false;
+  /** Reasons already reported during this outage: a new one is reported too, each only once. */
+  private readonly reportedReasons = new Set<string>();
   private readonly token: Buffer;
   private readonly commandTimeoutMs: number;
   private readonly pingMs: number;
@@ -118,6 +124,7 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
 
   private connect(): void {
     if (this.closed) return;
+    this.lastReason = '';
     this.phase = 'hello';
     this.buffer = '';
     this.key = null;
@@ -127,13 +134,17 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
     this.socket = socket;
     socket.setEncoding('utf8');
     socket.setTimeout(15_000, () => socket.destroy(new Error('connection timed out')));
-    socket.on('data', (chunk: string) => this.receive(chunk));
+    let heard = false;
+    socket.on('data', (chunk: string) => {
+      heard = true;
+      this.receive(chunk);
+    });
     socket.on('error', (err: NodeJS.ErrnoException) => {
       this.lastReason = err.code === 'ECONNREFUSED' ? 'nothing is listening (is the agent installed and running?)' : err.message;
     });
     socket.on('close', () => {
       if (this.socket === socket) this.socket = null;
-      this.markDown(this.lastReason || 'the connection closed');
+      this.markDown(this.lastReason || (heard ? 'the connection closed' : REFUSED_BEFORE_GREETING));
       this.scheduleRetry();
     });
   }
@@ -155,9 +166,11 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
       w.reject(new Error(reason));
     }
     this.waiting.clear();
-    if (this.up || !this.reportedDown) {
+    if (this.closed && !this.up) return; // shutting down while already down: nothing new to say
+    if (this.up || !this.reportedDown || !this.reportedReasons.has(reason)) {
       this.up = false;
       this.reportedDown = true;
+      this.reportedReasons.add(reason);
       this.emit('down', reason);
     }
   }
@@ -218,6 +231,7 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
       this.socket?.setTimeout(0);
       this.up = true;
       this.reportedDown = false;
+      this.reportedReasons.clear();
       this.lastReason = '';
       this.retryMs = 2000;
       this.pingTimer = setInterval(() => this.keepalive(), this.pingMs);

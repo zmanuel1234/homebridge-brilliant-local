@@ -2,7 +2,7 @@
 // system file (/etc/systemd), which a plugin must not do itself, so the settings page shows the
 // one command that does (tools/install-radio-service.sh), ready to copy into a terminal.
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,6 +14,22 @@ export interface HelperStatus {
   running: boolean;
   /** Its socket exists (the plugin can reach it). */
   socket: boolean;
+  /**
+   * The service's own copy of the helper is this version's: false after an update that changed the
+   * helper, or for a service installed before the copy existed (install it again).
+   */
+  current: boolean;
+}
+
+/** Where the install script puts the service's root-owned copy of the helper. */
+export const INSTALLED_HELPER = '/usr/local/lib/brilliant-mesh/brilliant_mesh_radio.py';
+
+function sameFile(a: string, b: string): boolean {
+  try {
+    return readFileSync(a).equals(readFileSync(b));
+  } catch {
+    return false;
+  }
 }
 
 export type ActiveCheck = () => Promise<boolean>;
@@ -23,8 +39,13 @@ const isActive: ActiveCheck = () =>
     execFile('systemctl', ['is-active', 'brilliant-mesh-radio'], { timeout: 10_000 }, (_err, stdout) => resolve(String(stdout).trim() === 'active'));
   });
 
-export async function helperStatus(check: ActiveCheck = isActive, socket = DEFAULT_RADIO_SOCKET): Promise<HelperStatus> {
-  return { running: await check(), socket: existsSync(socket) };
+export async function helperStatus(
+  check: ActiveCheck = isActive,
+  socket = DEFAULT_RADIO_SOCKET,
+  installed = INSTALLED_HELPER,
+  shipped = join(pluginRoot(), 'helper', 'brilliant_mesh_radio.py'),
+): Promise<HelperStatus> {
+  return { running: await check(), socket: existsSync(socket), current: sameFile(installed, shipped) };
 }
 
 /** Single-quoted for sh (a path could hold anything). */
