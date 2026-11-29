@@ -2,10 +2,15 @@
 // Error messages name the problem, never a key value.
 import { readFileSync, statSync } from 'node:fs';
 
+import { parseDevices, type DiscoveredSwitch } from './devices.js';
 import type { MeshKeys } from './pdu.js';
 
 export interface LoadedKeys {
   keys: MeshKeys;
+  /** The switches the file lists (empty for a file without a devices list). */
+  devices: DiscoveredSwitch[];
+  /** devices entries that were left out, and why. */
+  deviceProblems: string[];
   /** Set when other users can read the file. */
   warning?: string;
 }
@@ -44,6 +49,9 @@ export function loadKeysFile(path: string): LoadedKeys {
     throw new Error(reason, { cause: err });
   }
   const keys = parseKeys(text);
+  const { devices, problems } = parseDevices(JSON.parse(text) as Record<string, unknown>);
   const mode = statSync(path).mode & 0o077;
-  return mode ? { keys, warning: `the keys file ${path} can be read by other users; run: chmod 600 ${path}` } : { keys };
+  const loaded: LoadedKeys = { keys, devices, deviceProblems: problems };
+  if (mode) loaded.warning = `the keys file ${path} can be read by other users; run: chmod 600 ${path}`;
+  return loaded;
 }

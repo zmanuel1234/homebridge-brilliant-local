@@ -17,9 +17,10 @@ experimental.
 - **Brilliant switches** (Bluetooth mesh): each switch that drives a light shows up as a
   **dimmable light**, and any switch's built-in motion sensor as a **motion sensor**. Changes at
   the wall, on a panel or in Brilliant's app show in Home as soon as they're heard on the mesh.
+  The switches come from the keys file, named as in the Brilliant app: no addresses to type.
   Switches that only forward their touches to another switch (always-on "companions") don't drive
-  a light: list them under `companions` (so they can never be added as lights by mistake), and as
-  motion sensors if you want their motion. Only the switches you list appear in Home.
+  a light and are never sent a command; their motion sensors can still appear. You can rename or
+  hide any switch by its address.
 - **Panel lights** (experimental): the lights wired to each panel appear with the names the panel
   gives them, dimmable where the panel dims them, plus optionally the panel's own motion sensor.
   Always-on circuits are left out, and you can hide any light by name.
@@ -107,16 +108,41 @@ permissions it needs, never sees the mesh keys, and systemd restarts it if it st
 
 ### 3. Switches: the keys file
 
-A small JSON file kept outside the plugin, so updates never touch it:
+A small private JSON file kept outside the plugin, so updates never touch it. It holds the mesh
+keys and the list of your switches. [`tools/extract-mesh.py`](tools/extract-mesh.py), which
+comes with the plugin, writes it from one of your own panels, once:
+
+1. Turn on Root SSH on any panel (Settings → Advanced Settings → Root SSH Login, with the emailed
+   password).
+2. On the Homebridge computer, as Homebridge's user, with the panel's address:
+
+   ```
+   mkdir -p ~/brilliant-mesh
+   (umask 077; ssh root@192.0.2.10 /data/switch-embedded/env/bin/python3 - \
+     < /var/lib/homebridge/node_modules/homebridge-brilliant-local/tools/extract-mesh.py \
+     > ~/brilliant-mesh/mesh.json.new) && mv ~/brilliant-mesh/mesh.json.new ~/brilliant-mesh/mesh.json
+   ```
+
+   It asks for the panel's root password, changes nothing on the panel, and prints the switches it
+   found (address, light or companion, name in the Brilliant app), never the keys:
+
+   ```
+   3 switches:
+        12  light      Hallway
+        15  light      Stairs Downstairs
+        16  companion  Stairs Upstairs
+   ```
+
+3. Turn Root SSH off again.
+
+Run it again after adding, removing or renaming switches in the Brilliant app. The file:
 
 | Field | What it is |
 | --- | --- |
 | `net_key`, `net_key_index` | The mesh's network key (32 hex characters) and its index |
 | `app_key`, `app_key_index`, `app_bound_net_index` | The application key, its index and the network key it's bound to |
 | `iv_index` | The mesh's current IV index |
-
-The values come from your own panel's saved state, with Root SSH. This repository doesn't include
-a tool for that.
+| `devices` | The switches: `address`, `name` (in the Brilliant app) and `role` (`light` or `companion`). Optional: without it, list the lights in the settings. |
 
 ### 4. Panels: the agent (experimental, once per panel)
 
@@ -150,15 +176,11 @@ Run the plugin on its own child bridge.
   "mesh": {
     "enabled": true,
     "keysFile": "/home/pi/brilliant-mesh/mesh.json",
+    "motionAll": true,
+    "hide": [15],
     "lights": [
-      { "address": 12, "name": "Hallway" },
-      { "address": 15, "name": "Stairs" }
-    ],
-    "motionSensors": [
-      { "address": 12, "name": "Hallway Motion" },
-      { "address": 16, "name": "Stairs Upstairs Motion" }
-    ],
-    "companions": [16]
+      { "address": 12, "name": "Hall Ceiling" }
+    ]
   },
   "panels": {
     "enabled": false
@@ -171,9 +193,12 @@ Run the plugin on its own child bridge.
 | `name` | `Brilliant Local` | The platform's name in the Homebridge log. |
 | `mesh.enabled` | `false` | Turns the switches on. |
 | `mesh.keysFile` | — | Full path of the keys file. Required when the switches are on. |
-| `mesh.lights` | none | Switches that drive a light: mesh `address` (1–32767) and `name`. Each becomes a dimmable light. |
-| `mesh.motionSensors` | none | Switches whose motion sensor should appear in Home: `address` and `name`. |
-| `mesh.companions` | none | Addresses of companion switches (they only forward touches to another switch). They're never sent a command and can't be added as lights; list them as motion sensors to see their motion. |
+| `mesh.discover` | `true` | Adds the switches the keys file lists: each switch with a light becomes a dimmable light named as in the Brilliant app; companions (switches that only forward their touches to another switch) are never sent a command. |
+| `mesh.motionAll` | `false` | A motion sensor for every switch in the keys file, companions included, named "<switch> Motion". |
+| `mesh.hide` | none | Mesh addresses of switches to leave out of Home entirely (light and motion sensor). |
+| `mesh.lights` | none | `address` (1–32767) and `name`: renames that switch's light, or adds a switch the keys file doesn't list as a dimmable light. |
+| `mesh.motionSensors` | none | `address` and `name`: adds or renames a switch's motion sensor. |
+| `mesh.companions` | none | Addresses to treat as companions even if the keys file says otherwise. They're never sent a command and can't be lights. |
 | `mesh.pollSeconds` | `300` | How often every light's state is read, as a safety net. `0` = never. |
 | `mesh.address` | `32513` (0x7F01) | Advanced: the plugin's own address on the mesh. Must not be used by any switch, panel or other tool. |
 | `mesh.radioSocket` | `/run/brilliant-mesh/radio.sock` | Advanced: where the radio helper listens. |

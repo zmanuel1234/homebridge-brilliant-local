@@ -9,7 +9,7 @@ import type { PanelSettings } from './config.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
 
 /** For tests: replaces what MeshLink would otherwise open (radio helper, keys file, sequence file). */
-export type MeshLinkOverrides = Pick<MeshLinkOptions, 'radio' | 'credentials' | 'sequence' | 'pollGapMs' | 'replyTimeoutMs' | 'attempts'>;
+export type MeshLinkOverrides = Pick<MeshLinkOptions, 'radio' | 'credentials' | 'devices' | 'sequence' | 'pollGapMs' | 'replyTimeoutMs' | 'attempts'>;
 
 /**
  * One platform with two independent parts, each turned on in its own settings section:
@@ -71,18 +71,19 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
 
     if (this.mesh) {
       const link = this.mesh;
+      const { lights, motionSensors } = link.resolved;
       const added: PlatformAccessory[] = [];
-      for (const light of mesh.lights) {
+      for (const light of lights) {
         const accessory = this.accessory(wanted, added, { kind: 'light', address: light.address, name: light.name });
         this.lights.push(new MeshLight(this.api, this.log, link, accessory, light));
       }
-      for (const sensor of mesh.motionSensors) {
+      for (const sensor of motionSensors) {
         const accessory = this.accessory(wanted, added, { kind: 'motion', address: sensor.address, name: sensor.name });
         this.motionSensors.push(new MeshMotionSensor(this.api, link, accessory, sensor));
       }
       // Registered once their services are set up, as Homebridge expects.
       if (added.length) this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, added);
-      this.log.info(`Mesh: ${mesh.lights.length} light(s) and ${mesh.motionSensors.length} motion sensor(s), plugin address ${mesh.address}.`);
+      this.log.info(`Mesh: ${lights.length} light(s) and ${motionSensors.length} motion sensor(s), plugin address ${mesh.address}.`);
       link.start();
     }
 

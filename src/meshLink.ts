@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import type { MeshSettings } from './config.js';
 import { MeshClient } from './mesh/client.js';
+import { resolveMesh, type DiscoveredSwitch, type ResolvedMesh } from './mesh/devices.js';
 import { loadKeysFile } from './mesh/keys.js';
 import { MeshCredentials } from './mesh/pdu.js';
 import { HelperRadio, type Radio } from './mesh/radio.js';
@@ -18,6 +19,8 @@ export interface MeshLinkOptions {
   /** For tests: a radio and keys instead of the helper and the keys file. */
   radio?: Radio;
   credentials?: MeshCredentials;
+  /** For tests: the switches a keys file would list. */
+  devices?: DiscoveredSwitch[];
   sequence?: SequenceSource;
   /** Pause between the reads of a poll, so the radio isn't flooded. */
   pollGapMs?: number;
@@ -29,6 +32,8 @@ export interface MeshLinkOptions {
 export class MeshLink {
   readonly client: MeshClient;
   readonly radio: Radio;
+  /** The lights, motion sensors and companions to use: the keys file's switches with the settings applied. */
+  readonly resolved: ResolvedMesh;
   private pollTimer: NodeJS.Timeout | null = null;
   private polling = false;
   private stopped = false;
@@ -38,11 +43,20 @@ export class MeshLink {
   constructor(private readonly o: MeshLinkOptions) {
     const s = o.settings;
     let credentials = o.credentials;
+    let devices = o.devices ?? [];
     if (!credentials) {
       const loaded = loadKeysFile(s.keysFile);
       if (loaded.warning) o.log.warn(`Mesh: ${loaded.warning}`);
+      for (const problem of loaded.deviceProblems) o.log.warn(`Mesh: ${problem}.`);
       credentials = new MeshCredentials(loaded.keys);
+      devices = loaded.devices;
     }
+    if (s.discover && devices.length) {
+      const lights = devices.filter((d) => d.role === 'light').length;
+      o.log.info(`Mesh: the keys file lists ${devices.length} switch(es): ${lights} with a light, ${devices.length - lights} companion(s).`);
+    }
+    this.resolved = resolveMesh(s, devices);
+    for (const note of this.resolved.notes) o.log.info(`Mesh: ${note}.`);
     this.radio = o.radio ?? new HelperRadio(s.radioSocket);
     // One listener per accessory: many accessories are normal, not a leak.
     this.radio.setMaxListeners(0);
@@ -85,7 +99,7 @@ export class MeshLink {
     if (this.polling || !this.radio.isUp) return;
     this.polling = true;
     try {
-      for (const light of this.o.settings.lights) {
+      for (const light of this.resolved.lights) {
         if (this.stopped || !this.radio.isUp) return;
         try {
           await this.client.getOnOff(light.address);
