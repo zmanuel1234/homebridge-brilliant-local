@@ -9,6 +9,7 @@ Security hardening for the radio service, the panel agent, panel logins and the 
 - **Panel identity:** the Setup tab remembers each panel's SSH identity from the first login and checks it before sending the password. If it changes (normal after a panel software update), the page says so, and the next click accepts it.
 - **Replay protection:** a mesh message no newer than the last one from its switch (a recording played back, say) is ignored; the log names the switch, then repeats at most hourly while it continues.
 - The Setup tab's status only reads a keys file from the plugin's folder in Homebridge's storage, or the one saved in the settings.
+- Panel logins and agent installs use IPv4. When an agent turns the plugin away before greeting it (another address, or busy), the plugin's log says so.
 - The install scripts check the panel address before using it, and the Pi update script installs without running package scripts.
 
 ## 0.2.0-beta.7 - 2026-11-29
