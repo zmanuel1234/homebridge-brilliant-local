@@ -379,7 +379,7 @@
       // The panel's own motion sensor ("<panel> Motion"), shown whatever happens with its lights
       const motion = el('input', { type: 'checkbox', class: 'form-check-input', checked: device.motion === true });
       motion.addEventListener('change', () => save((c) => edits.setPanelMotion(c, host, motion.checked)));
-      const motionLine = el('div', { class: 'small mt-1' }, el('label', { class: 'form-check form-check-inline form-check-label' }, motion, document.createTextNode(' Its motion sensor, as "' + (device.name || host) + ' Motion"')));
+      const motionLine = el('div', { class: 'small mt-1' }, el('label', { class: 'form-check form-check-inline form-check-label' }, motion, document.createTextNode(' Its motion sensor, as "' + String(device.name || host).trim() + ' Motion"')));
       if (r.lights === null) return el('div', {}, el('div', { class: 'small bl-muted mt-1', text: 'Reading this panel\'s lights…' }), motionLine);
       if (!r.lights.length) return el('div', {}, el('div', { class: 'small bl-muted mt-1', text: r.lightsProblem || 'This panel has no lights of its own.' }), motionLine);
       const hidden = Array.isArray(device.hide) ? device.hide.map((n) => String(n).trim().toLowerCase()) : [];
