@@ -29,7 +29,8 @@ export class SimulatedMesh extends EventEmitter<RadioEvents> implements Radio {
   /** How long each send takes, like the helper advertising each PDU for 300 ms one at a time. */
   sendDelayMs = 0;
   private sending: Promise<void> = Promise.resolve();
-  private switchSeq = 1000;
+  /** The next sequence number the simulated switches use (tests may set it, to replay old numbers). */
+  switchSeq = 1000;
   private readonly decoder = new AccessDecoder(this.creds);
 
   addSwitch(address: number, state: Partial<SimSwitch> = {}): SimSwitch {
