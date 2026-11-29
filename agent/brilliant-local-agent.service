@@ -12,7 +12,8 @@ Wants=message_bus.service
 [Service]
 Type=simple
 # Wi-Fi power saving drops incoming packets on these panels (brilliant-mqtt's finding): off, best effort.
-ExecStartPre=-/bin/sh -c 'iw dev wlan0 set power_save off'
+# '+' runs this one step with full privileges: the capability limits below don't apply to it.
+ExecStartPre=-+/bin/sh -c 'iw dev wlan0 set power_save off'
 ExecStart=/data/switch-embedded/env/bin/python3 /var/brilliant-local-agent/brilliant_local_agent.py --token-file /var/brilliant-local-agent/token
 Restart=always
 RestartSec=5
@@ -31,6 +32,22 @@ ProtectHome=yes
 PrivateTmp=yes
 ReadOnlyPaths=/var/brilliant-local-agent
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+UMask=0077
+# No capability the agent could use to reach past its sandbox (it keeps the ordinary file ones
+# Brilliant's libraries may need on the panel's own files).
+CapabilityBoundingSet=~CAP_SYS_ADMIN CAP_SYS_MODULE CAP_SYS_RAWIO CAP_SYS_BOOT CAP_SYS_PTRACE CAP_SYS_TIME CAP_SYS_CHROOT CAP_SYS_PACCT CAP_SYSLOG CAP_NET_ADMIN CAP_NET_RAW CAP_MKNOD CAP_SETPCAP CAP_LINUX_IMMUTABLE CAP_AUDIT_CONTROL CAP_AUDIT_WRITE CAP_MAC_ADMIN CAP_MAC_OVERRIDE CAP_WAKE_ALARM CAP_BLOCK_SUSPEND
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+# A call outside the usual service set fails with an error rather than stopping the agent.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target

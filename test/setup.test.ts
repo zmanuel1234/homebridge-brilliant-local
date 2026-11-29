@@ -241,6 +241,30 @@ test('agent: installed with its token and port; the files arrive intact through 
   assert.deepEqual(readFileSync(join(dir, 'brilliant_local_agent.py')), readFileSync(join(root, 'agent', 'brilliant_local_agent.py')));
   assert.equal(readFileSync(join(dir, 'token'), 'utf8'), `${token}\n`);
   assert.match(readFileSync(join(dir, 'brilliant-local-agent.service'), 'utf8'), /--token-file \/var\/brilliant-local-agent\/token --port 40000$/m);
+
+  // The allow step, run for real on that unit: only the address this login came from may connect.
+  const lines = command.split('\n');
+  const step = lines
+    .filter((l) => /^(allow=|case "\$allow"|sed -i .*--allow|grep -q -- "--allow)/.test(l))
+    .join('\n')
+    .replaceAll('/var/brilliant-local-agent/brilliant-local-agent.service', join(dir, 'brilliant-local-agent.service'));
+  assert.equal(step.split('\n').length, 5);
+  assert.ok(command.indexOf('allow=') < command.indexOf('mkdir'), 'the address is worked out before anything is installed');
+  assert.ok(command.indexOf('--allow $allow') < command.indexOf('mv '), 'the unit gets --allow before it is put in place');
+  const unit = readFileSync(join(dir, 'brilliant-local-agent.service'), 'utf8');
+  const allowed = spawnSync('sh', ['-c', step], { env: { ...process.env, SSH_CLIENT: '192.0.2.10 51234 22' } });
+  assert.equal(allowed.status, 0, allowed.stderr.toString());
+  assert.match(readFileSync(join(dir, 'brilliant-local-agent.service'), 'utf8'), /--token-file \/var\/brilliant-local-agent\/token --allow 192\.0\.2\.10 --port 40000$/m);
+  writeFileSync(join(dir, 'brilliant-local-agent.service'), unit);
+  const mapped = spawnSync('sh', ['-c', step], { env: { ...process.env, SSH_CLIENT: '::ffff:192.0.2.11 51234 22' } });
+  assert.equal(mapped.status, 0, mapped.stderr.toString());
+  assert.match(readFileSync(join(dir, 'brilliant-local-agent.service'), 'utf8'), / --allow 192\.0\.2\.11 /);
+  for (const bad of ['', 'x;reboot 1 22', '$(id) 1 22', '2001:db8::5 51234 22', 'fe80::1%wlan0 51234 22']) {
+    writeFileSync(join(dir, 'brilliant-local-agent.service'), unit);
+    const refused = spawnSync('sh', ['-c', step], { env: { ...process.env, SSH_CLIENT: bad } });
+    assert.notEqual(refused.status, 0, `SSH_CLIENT=${bad}`);
+    assert.equal(readFileSync(join(dir, 'brilliant-local-agent.service'), 'utf8'), unit, 'left untouched when refused');
+  }
 });
 
 test('agent: a bad token or port is refused before anything runs; failures and removal are reported', async () => {
@@ -266,11 +290,18 @@ test('isOpen: tells a listening port from a closed one', async () => {
 
 // ------------------------------------------------------------------ the radio helper
 
-test('helper: status is the service running and its socket being there', async () => {
-  const socket = join(mkdtempSync(join(tmpdir(), 'sock-')), 'radio.sock');
-  assert.deepEqual(await helperStatus(async () => false, socket), { running: false, socket: false });
+test('helper: status is the service running, its socket being there, and its copy of the helper being this version\'s', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sock-'));
+  const socket = join(dir, 'radio.sock');
+  const installed = join(dir, 'installed.py');
+  const shipped = join(dir, 'shipped.py');
+  writeFileSync(shipped, 'print(1)\n');
+  assert.deepEqual(await helperStatus(async () => false, socket, installed, shipped), { running: false, socket: false, current: false });
   writeFileSync(socket, '');
-  assert.deepEqual(await helperStatus(async () => true, socket), { running: true, socket: true });
+  writeFileSync(installed, 'print(0)\n');
+  assert.deepEqual(await helperStatus(async () => true, socket, installed, shipped), { running: true, socket: true, current: false });
+  writeFileSync(installed, 'print(1)\n');
+  assert.deepEqual(await helperStatus(async () => true, socket, installed, shipped), { running: true, socket: true, current: true });
 });
 
 test('helper: the install command names the shipped script and Homebridge\'s user, safely quoted', () => {
@@ -290,17 +321,21 @@ test('helper: the install script is valid sh, refuses bad users, and asks for su
   assert.match(notRoot.stderr, /Run it with sudo/);
 });
 
-test('helper: the service file the script makes runs as the given user, with the helper from the plugin folder', () => {
-  // The script's sed lines, run on the shipped template (the rest of the script needs root).
+test('helper: the service the script writes runs a root-owned copy of the helper, as the given user, sandboxed', () => {
+  // The script's service text, filled in as the script does (the rest of the script needs root).
   const script = readFileSync(join(root, 'tools', 'install-radio-service.sh'), 'utf8');
-  const sed = /sed (-e [\s\S]+?)"\$template"/.exec(script)![1].replace(/\\\n\s*/g, ' ');
-  const helper = '/home/pi/plugins/homebridge-brilliant-local/helper/brilliant_mesh_radio.py';
-  const r = spawnSync('sh', ['-c', `user=hb; group=hbg; helper=${helper}; protect=read-only; command() { echo /usr/bin/python3; }; sed ${sed} "${join(root, 'helper', 'brilliant-mesh-radio.service')}"`], { encoding: 'utf8' });
+  const unit = /cat > "\$unit\.new" <<EOF\n([\s\S]+?)\nEOF\n/.exec(script)![1];
+  const r = spawnSync('sh', ['-c', `user=hb; group=hbg; python=/usr/bin/python3; lib=/usr/local/lib/brilliant-mesh; cat <<EOF\n${unit}\nEOF`], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^User=hb$/m);
   assert.match(r.stdout, /^Group=hbg$/m);
-  assert.match(r.stdout, new RegExp(`^ExecStart=/usr/bin/python3 ${helper.replace(/[.]/g, '\\.')} --socket /run/brilliant-mesh/radio\\.sock$`, 'm'));
-  assert.match(r.stdout, /^ProtectHome=read-only$/m);
+  assert.match(r.stdout, /^ExecStart=\/usr\/bin\/python3 \/usr\/local\/lib\/brilliant-mesh\/brilliant_mesh_radio\.py --socket \/run\/brilliant-mesh\/radio\.sock$/m);
+  for (const line of ['CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN', 'NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=yes', 'PrivateDevices=yes', 'IPAddressDeny=any', 'SystemCallFilter=@system-service', 'RestrictNamespaces=yes']) {
+    assert.match(r.stdout, new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'), line);
+  }
+  assert.doesNotMatch(r.stdout, /node_modules/, 'never runs a file from the plugin folder');
+  // The copy is root-owned and replaced in one step.
+  assert.match(script, /install -m 644 -o root -g root "\$source" "\$lib\/brilliant_mesh_radio\.py\.new"/);
 });
 
 // ------------------------------------------------------------------ the keys file

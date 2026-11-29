@@ -21,6 +21,7 @@ Python 3.9 or later (the panel's own), standard library plus the panel's own lib
 --fake-bus replaces the panel's bus with a simulated one, for tests.
 """
 import argparse
+import ipaddress
 import asyncio
 import hashlib
 import hmac
@@ -43,9 +44,10 @@ MISSED_PUSH_S = 10.0     # a change a read found, with no push this long before 
 MISSED_PUSHES = 3        # this many in a row: subscribe again; this many again after that: restart
 READ_FAIL_S = 120.0      # reads failing this long: restart (systemd starts the agent again)
 IDLE_S = 70.0            # the plugin pings every 20 s; a session silent this long is dead
-HANDSHAKE_S = 10.0
+HANDSHAKE_S = 5.0        # a login must finish this fast (the plugin's takes milliseconds)
 MAX_CLIENTS = 4          # logged-in sessions
 MAX_HANDSHAKES = 8       # connections still logging in
+MAX_HANDSHAKES_PER_IP = 2  # so one device on the network can't take every login slot
 MAX_LINE = 64 * 1024
 HEX = set('0123456789abcdef')
 
@@ -463,13 +465,27 @@ class Session:
         return body
 
 
+def same_address(addr):
+    """One spelling per address: IPv4 seen through an IPv6 socket (::ffff:a.b.c.d) as plain IPv4,
+    IPv6 in its short form, any zone (%eth0) dropped."""
+    try:
+        ip = ipaddress.ip_address(str(addr).split('%', 1)[0])
+    except ValueError:
+        return str(addr)
+    mapped = getattr(ip, 'ipv4_mapped', None)
+    return str(mapped or ip)
+
+
 class Agent:
-    def __init__(self, bus, token, fake=False):
+    def __init__(self, bus, token, fake=False, allow=None):
         self.bus = bus
         self.token = token
         self.fake = fake
+        # Addresses allowed to connect (the Homebridge computer, set at install); empty: any.
+        self.allow = {same_address(a) for a in allow or []}
         self.sessions = set()
         self.handshakes = 0
+        self.handshakes_by_ip = {}
         bus.on_change = self.changed
 
     def state_body(self):
@@ -485,17 +501,27 @@ class Agent:
 
     async def handle(self, reader, writer):
         peer = writer.get_extra_info('peername')
-        who = peer[0] if peer else '?'
+        who = same_address(peer[0]) if peer else '?'
         s = None
         try:
-            if len(self.sessions) >= MAX_CLIENTS or self.handshakes >= MAX_HANDSHAKES:
+            if self.allow and who not in self.allow:
+                throttled(logging.WARNING, 'refused:%s' % who, 'refused a connection from %s: only %s may connect (reinstall the agent if Homebridge moved)', who, ', '.join(sorted(self.allow)))
+                return
+            if len(self.sessions) >= MAX_CLIENTS or self.handshakes >= MAX_HANDSHAKES or self.handshakes_by_ip.get(who, 0) >= MAX_HANDSHAKES_PER_IP:
+                throttled(logging.WARNING, 'busy:%s' % who, 'refused a connection from %s: too many connections at once', who)
                 return
             self.handshakes += 1
+            self.handshakes_by_ip[who] = self.handshakes_by_ip.get(who, 0) + 1
             try:
                 s = Session(reader, writer, self.token)
                 await s.handshake()
             finally:
                 self.handshakes -= 1
+                left = self.handshakes_by_ip.get(who, 1) - 1
+                if left > 0:
+                    self.handshakes_by_ip[who] = left
+                else:
+                    self.handshakes_by_ip.pop(who, None)
             if len(self.sessions) >= MAX_CLIENTS:
                 return
             log.info('plugin connected from %s', who)
@@ -553,7 +579,7 @@ async def run(args):
     token = read_token(args.token_file)
     bus = FakeBus() if args.fake_bus else RealBus()
     await bus.start()
-    agent = Agent(bus, token, fake=args.fake_bus)
+    agent = Agent(bus, token, fake=args.fake_bus, allow=args.allow)
     server = await asyncio.start_server(agent.handle, args.host, args.port, limit=MAX_LINE)
     log.info('listening on port %d (%d loads)', args.port, len(bus.snapshot['loads']))
     async with server:
@@ -565,8 +591,15 @@ def main(argv=None):
     ap.add_argument('--port', type=int, default=DEFAULT_PORT)
     ap.add_argument('--host', default='0.0.0.0')
     ap.add_argument('--token-file', default='/var/brilliant-local-agent/token')
+    ap.add_argument('--allow', action='append', default=[], metavar='ADDRESS',
+                    help='only this address may connect (repeatable; the installer sets the Homebridge computer)')
     ap.add_argument('--fake-bus', action='store_true', help='a simulated panel, for tests')
     args = ap.parse_args(argv)
+    for a in args.allow:
+        try:
+            ipaddress.ip_address(a)
+        except ValueError:
+            ap.error('--allow needs an IP address, not %r' % a)
     logging.basicConfig(level=logging.INFO, format='%(name)s: %(message)s', stream=sys.stderr)
     try:
         asyncio.run(run(args))

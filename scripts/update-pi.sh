@@ -53,12 +53,13 @@ gh release download "$tag" --repo "$REPO" --pattern '*.tgz' --pattern SHA256SUMS
 tgz="$(cd "$work" && ls ./*.tgz)"
 tgz="${tgz#./}"
 
-helper="$HB_DIR/node_modules/$NAME/helper/brilliant_mesh_radio.py"
-helper_before="$(sha256sum "$helper" 2>/dev/null | cut -d' ' -f1 || true)"
 
 mkdir -p "$HB_DIR/packages"
 cp "$work/$tgz" "$HB_DIR/packages/$tgz"
-npm --prefix "$HB_DIR" install --omit=dev --no-audit --no-fund "$HB_DIR/packages/$tgz"
+# --ignore-scripts: no dependency runs code while installing (ssh2's optional native speed-up is
+# skipped; it works without it). It applies to anything else npm installs or rebuilds in this run
+# too: if another plugin stops working after this, reinstall that plugin from the Homebridge UI.
+npm --prefix "$HB_DIR" install --omit=dev --ignore-scripts --no-audit --no-fund "$HB_DIR/packages/$tgz"
 
 # Keep only the package now in use.
 find "$HB_DIR/packages" -maxdepth 1 -name "$NAME-*.tgz" ! -name "$tgz" -delete
@@ -66,7 +67,14 @@ find "$HB_DIR/packages" -maxdepth 1 -name "$NAME-*.tgz" ! -name "$tgz" -delete
 now="$(node -p "require('$HB_DIR/node_modules/$NAME/package.json').version")"
 echo "Done: $NAME $now is installed."
 echo "Restart its child bridge (or Homebridge) from the Homebridge UI to load it."
-helper_after="$(sha256sum "$helper" 2>/dev/null | cut -d' ' -f1 || true)"
-if [ -n "$helper_before" ] && [ "$helper_before" != "$helper_after" ]; then
-  echo "The radio helper changed too: sudo systemctl restart brilliant-mesh-radio"
+# The radio service runs its own root-owned copy of the helper: if this version's helper differs,
+# the service needs installing again (the settings page shows the same command).
+helper="$HB_DIR/node_modules/$NAME/helper/brilliant_mesh_radio.py"
+installed_helper=/usr/local/lib/brilliant-mesh/brilliant_mesh_radio.py
+if [ -f "$installed_helper" ] && ! cmp -s "$helper" "$installed_helper"; then
+  echo "The radio helper changed: install its service again with"
+  echo "  sudo sh '$HB_DIR/node_modules/$NAME/tools/install-radio-service.sh' $(id -un)"
+elif [ ! -f "$installed_helper" ]; then
+  echo "The radio service isn't installed yet (or is from before 0.2.0-beta.8): install it with"
+  echo "  sudo sh '$HB_DIR/node_modules/$NAME/tools/install-radio-service.sh' $(id -un)"
 fi

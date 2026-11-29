@@ -46,7 +46,7 @@ function setup(overrides: Partial<Deps> = {}) {
     },
     uninstallAgent: async () => void calls.push('uninstall'),
     isOpen: async (host, port) => host === '192.0.2.10' && port !== 22,
-    helperStatus: async () => ({ running: true, socket: false }),
+    helperStatus: async () => ({ running: true, socket: false, current: true }),
     helperCommand: () => "sudo sh '/x/tools/install-radio-service.sh' 'homebridge'",
     writeKeysFile: (dir, text) => {
       mkdirSync(join(dir, 'brilliant-local'), { recursive: true });
@@ -65,7 +65,7 @@ test('status: the radio service, each panel\'s agent and Root SSH, and the keys 
   const { routes, storagePath } = setup();
   const none = await routes.status({ panels: [{ host: '192.0.2.10' }, { host: 'bad host;' }] });
   assert.equal(none.ok, true);
-  assert.deepEqual(none.helper, { running: true, socket: false });
+  assert.deepEqual(none.helper, { running: true, socket: false, current: true });
   assert.match(String(none.helperCommand), /install-radio-service\.sh/);
   assert.deepEqual(none.panels, [{ host: '192.0.2.10', agent: true, rootSsh: false }, { host: 'bad host;', agent: false, rootSsh: false }]);
   assert.equal(none.switches, null);
@@ -147,7 +147,7 @@ test('report: versions, radio, settings and switches; never tokens, keys, passwo
   assert.equal(answer.ok, true);
   const text = String(answer.report);
   assert.match(text, /^homebridge-brilliant-local 9\.9\.9; Homebridge UI 5\.0\.0; Node\.js v/);
-  assert.match(text, /Radio service: running, socket missing/);
+  assert.match(text, /Radio service: running, socket missing, helper current/);
   assert.match(text, /"keysFile":"<Homebridge storage>\/brilliant-local\/mesh\.json"/);
   assert.match(text, /Keys file: readable, mode 600, 1 switch\(es\)\n {2}31 light Hall/);
   assert.match(text, /panel 1: agent answers on port 38765, Root SSH off; token set; motion on/);

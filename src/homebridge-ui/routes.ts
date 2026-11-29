@@ -207,7 +207,7 @@ export class SetupRoutes {
       const v = this.d.versions();
       add(`homebridge-brilliant-local ${v.plugin}; Homebridge UI ${v.ui}; Node.js ${process.version}; ${platform()} ${release()} ${arch()}`);
       const helper = await this.d.helperStatus();
-      add(`Radio service: ${helper.running ? 'running' : 'not running'}, socket ${helper.socket ? 'present' : 'missing'}`);
+      add(`Radio service: ${helper.running ? 'running' : 'not running'}, socket ${helper.socket ? 'present' : 'missing'}, helper ${helper.current ? 'current' : 'older or not installed'}`);
       const config = body?.config && typeof body.config === 'object' ? (body.config as Record<string, unknown>) : {};
       const mesh = config.mesh && typeof config.mesh === 'object' ? (config.mesh as Record<string, unknown>) : {};
       // Only the settings known to be harmless, never paths outside Homebridge's storage.

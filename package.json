@@ -29,7 +29,6 @@
   "files": [
     "dist",
     "helper/*.py",
-    "helper/*.service",
     "agent/*.py",
     "agent/*.service",
     "tools/extract-mesh.py",
