@@ -112,6 +112,7 @@ function companions(raw: unknown, errors: string[]): MeshAddress[] {
   }
   const out: MeshAddress[] = [];
   for (const a of raw) {
+    if (a === null || a === undefined) continue; // an empty row in the settings form
     if (isMeshAddress(a)) {
       if (!out.includes(a)) out.push(a);
     } else {

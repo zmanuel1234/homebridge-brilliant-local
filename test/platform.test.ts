@@ -64,7 +64,7 @@ test('settings: a companion can never be a light (it would be commanded); it can
       keysFile: '/k',
       lights: [{ address: 34, name: 'Chandelier' }, { address: 35, name: 'Chandelier (upstairs)' }],
       motionSensors: [{ address: 35, name: 'Upstairs motion' }],
-      companions: [35, 35, 'x', 0],
+      companions: [35, 35, 'x', 0, null],
     },
   });
   assert.deepEqual(settings.mesh.lights, [{ address: 34, name: 'Chandelier' }]);
