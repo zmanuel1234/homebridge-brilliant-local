@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.5 - 2026-11-29
+
+Settings page fixes from the first real setup: no more warning next to Save, and a few rough edges smoothed.
 
 - Setup card: "Found 2 panel(s), 1 not set up yet" stays up to date as panels are set up, and the panel name box is wide enough for the suggested names.
 - **Check again** for the radio service waits up to 8 seconds for it to start, instead of saying it isn't running while it's still starting.
