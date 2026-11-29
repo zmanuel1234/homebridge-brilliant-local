@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.3 - 2026-11-29
 
-The switches set themselves up from the keys file: no addresses to type.
+A guided setup in the plugin's settings, and switches that set themselves up from the keys file: no addresses to type, and no terminal apart from one command for the radio service.
 
 - `tools/extract-mesh.py` writes the keys file from one of your panels (read-only there) and now also lists every switch: its mesh address, its name in the Brilliant app, and whether it has a light or is a companion. It prints that list, never the keys.
 - With `mesh.discover` (on by default), each switch with a light becomes a dimmable light named as in the app, and companions are recognised and never sent a command. The settings still win, by address: `mesh.lights` renames a light, the new `mesh.hide` leaves a switch out, and `mesh.companions` marks one as a companion.
