@@ -88,7 +88,7 @@ function namedAddresses(raw: unknown, where: string, errors: string[]): NamedAdd
   raw.forEach((item: unknown, i) => {
     const at = `${where}[${i}]`;
     // A blank row from the settings form (nothing in it): skipped, no error.
-    if (item === null || (isObject(item) && item.address === undefined && !text(item.name))) return;
+    if (item === null || (isObject(item) && (item.address === undefined || item.address === null) && !text(item.name))) return;
     if (!isObject(item)) {
       errors.push(`${at} must be an object with an address and a name`);
       return;

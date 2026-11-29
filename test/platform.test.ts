@@ -109,7 +109,7 @@ test('settings: the plugin address, radio socket and poll interval can be change
 });
 
 test('settings: blank light and motion rows from the form are skipped without an error; a half-filled one is still reported', () => {
-  const { settings, errors } = parseSettings({ mesh: { keysFile: '/k', lights: [null, {}, { name: ' ' }, { address: 31, name: 'Hall' }], motionSensors: [{}, { address: 36 }] } });
+  const { settings, errors } = parseSettings({ mesh: { keysFile: '/k', lights: [null, {}, { address: null }, { name: ' ' }, { address: 31, name: 'Hall' }], motionSensors: [{}, { address: 36 }] } });
   assert.deepEqual(settings.mesh.lights, [{ address: 31, name: 'Hall' }]);
   assert.deepEqual(errors, ['mesh.motionSensors[1]: name is missing']);
 });
