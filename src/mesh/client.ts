@@ -93,8 +93,6 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   private readonly neverSend: ReadonlySet<number>;
   private tid = Math.floor(Math.random() * 256);
   private readonly trace?: (event: MeshTrace) => void;
-  /** The signal strength of the PDU being handled (for the trace). */
-  private rssi: number | null = null;
 
   constructor(
     private readonly creds: MeshCredentials,
@@ -240,7 +238,8 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
 
   /** A PDU heard on the air. Exposed for tests. */
   receive(pdu: Buffer, rssi?: number): void {
-    this.rssi = typeof rssi === 'number' ? rssi : null;
+    // A real signal strength is negative; 0 or 127 mean the adapter didn't give one.
+    const signal = typeof rssi === 'number' && rssi < 0 && rssi >= -127 ? rssi : null;
     const n = decodeNetworkPdu(this.creds, pdu);
     if (!n || n.src === this.address) return;
     // Relays repeat messages; keep only the first copy of each (source, sequence number).
@@ -266,10 +265,10 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
       return;
     }
     this.newest.set(m.src, { iv: n.ivIndex, seq: m.newest });
-    this.handle(m);
+    this.handle(m, signal);
   }
 
-  private handle(m: AccessMessage): void {
+  private handle(m: AccessMessage, rssi: number | null): void {
     this.emit('message', m);
     const split = splitOpcode(m.access);
     if (!split) return;
@@ -282,7 +281,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
       }
     }
     const status = msg.parseStatus(split.opcode, split.params);
-    this.trace?.({ kind: 'heard', src: m.src, dst: m.dst, rssi: this.rssi, status, access: m.access });
+    this.trace?.({ kind: 'heard', src: m.src, dst: m.dst, rssi, status, access: m.access });
     if (!status) return;
     if (status.kind === 'onoff') this.emit('onoff', m.src, status.on);
     else if (status.kind === 'level') this.emit('level', m.src, status.level);

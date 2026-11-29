@@ -444,7 +444,7 @@ function definePlatformTests(hap: Hap): void {
     const log = lines.join('\n');
     assert.match(log, /debug: \[Main Hallway\] Home asked: on\./);
     assert.match(log, /debug: Mesh timing: "Main Hallway" \(31\) on: try 1 of \d, waited \d+ ms, on air \d+ ms, no reply within \d+ ms\./);
-    await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 100 && !/\[Stairway Pendant\] On, /.test(lines.join('\n')); i++) await new Promise((r) => setTimeout(r, 20));
     assert.match(lines.join('\n'), /debug: \[Stairway Pendant\] On, \d+ ms after Home asked\./);
     assert.match(lines.join('\n'), /debug: Mesh heard: "Stairway Pendant" \(34\) → Homebridge: on, signal -?\d+ dBm\./);
     api.emit('shutdown');

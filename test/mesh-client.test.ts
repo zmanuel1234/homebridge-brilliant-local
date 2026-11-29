@@ -83,6 +83,10 @@ test('client: timing trace: each try, with its wait, air time and reply (or none
   for (const t of tries) assert.ok(t.waitedMs >= 0 && t.airMs >= 0 && t.timeoutMs === 50);
   const heard = events.filter((e) => e.kind === 'heard');
   assert.ok(heard.some((e) => e.src === 34 && e.dst === PLUGIN && e.rssi === -70 && e.status?.kind === 'level'));
+  // No signal strength from the adapter (0, or 127 for "not available"): left out, not shown as 0 dBm.
+  events.length = 0;
+  for (const rssi of [0, 127]) mesh.emit('pdu', encodeAccessMessage(mesh.creds, Buffer.from('8204016b0207', 'hex'), { seq: 5000 + rssi, src: 38, dst: 41, ttl: 4 })[0], rssi);
+  assert.deepEqual(events.filter((e) => e.kind === 'heard').map((e) => e.rssi), [null, null]);
 });
 
 test('client: a switch that never answers fails with a timeout after every attempt', async () => {
