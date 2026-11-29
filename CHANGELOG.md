@@ -4,7 +4,7 @@
 
 Examples and tests use made-up names and IDs.
 
-- The same plugin as 0.2.0-beta.8: the examples, tests and git history now use made-up room, light and device names instead of real ones, and the earlier releases were withdrawn. Nothing to do after updating.
+- The same plugin as 0.2.0-beta.8, with made-up room, light and device names in the examples and tests; the earlier releases were withdrawn. Coming from 0.2.0-beta.8: nothing to do. From an earlier version: see 0.2.0-beta.8 below (run the radio service command again and install each panel's agent again).
 
 ## 0.2.0-beta.8 - 2026-11-29
 
