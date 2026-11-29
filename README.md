@@ -18,10 +18,11 @@ experimental.
   **dimmable light**, and any switch's built-in motion sensor as a **motion sensor**. Changes at
   the wall, on a panel or in Brilliant's app show in Home as soon as they're heard on the mesh.
   Switches that only forward their touches to another switch (always-on "companions") don't drive
-  a light; list them as motion sensors only.
+  a light: list them under `companions` (so they can never be added as lights by mistake), and as
+  motion sensors if you want their motion. Only the switches you list appear in Home.
 - **Panel lights** (experimental): the lights wired to each panel appear with the names the panel
   gives them, dimmable where the panel dims them, plus optionally the panel's own motion sensor.
-  Always-on circuits are left out.
+  Always-on circuits are left out, and you can hide any light by name.
 
 ## What the plugin can change
 
@@ -156,7 +157,8 @@ Run the plugin on its own child bridge.
     "motionSensors": [
       { "address": 12, "name": "Hallway Motion" },
       { "address": 16, "name": "Stairs Upstairs Motion" }
-    ]
+    ],
+    "companions": [16]
   },
   "panels": {
     "enabled": false
@@ -171,11 +173,12 @@ Run the plugin on its own child bridge.
 | `mesh.keysFile` | — | Full path of the keys file. Required when the switches are on. |
 | `mesh.lights` | none | Switches that drive a light: mesh `address` (1–32767) and `name`. Each becomes a dimmable light. |
 | `mesh.motionSensors` | none | Switches whose motion sensor should appear in Home: `address` and `name`. |
+| `mesh.companions` | none | Addresses of companion switches (they only forward touches to another switch). They're never sent a command and can't be added as lights; list them as motion sensors to see their motion. |
 | `mesh.pollSeconds` | `300` | How often every light's state is read, as a safety net. `0` = never. |
 | `mesh.address` | `32513` (0x7F01) | Advanced: the plugin's own address on the mesh. Must not be used by any switch, panel or other tool. |
 | `mesh.radioSocket` | `/run/brilliant-mesh/radio.sock` | Advanced: where the radio helper listens. |
 | `panels.enabled` | `false` | Turns the panels on (experimental). |
-| `panels.devices` | none | Each panel: `name`, `host` (its address), `port` (default 38765), `token` (from the install script) and `motion` (show the panel's motion sensor; default off). |
+| `panels.devices` | none | Each panel: `name`, `host` (its address), `port` (default 38765), `token` (from the install script), `motion` (show the panel's motion sensor; default off) and `hide` (names of the panel's lights to leave out of Home, such as a load with nothing connected; compared without case, as the panel names them, and two lights with the same name are hidden together). |
 
 A panel entry looks like this:
 
@@ -184,7 +187,7 @@ A panel entry looks like this:
   "panels": {
     "enabled": true,
     "devices": [
-      { "name": "Living Room Panel", "host": "192.0.2.10", "port": 38765, "token": "0000000000000000000000000000000000000000000000000000000000000000", "motion": true }
+      { "name": "Living Room Panel", "host": "192.0.2.10", "port": 38765, "token": "0000000000000000000000000000000000000000000000000000000000000000", "motion": true, "hide": ["Spare Load"] }
     ]
   }
 }

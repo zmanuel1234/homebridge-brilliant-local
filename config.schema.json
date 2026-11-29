@@ -99,6 +99,17 @@
             "minimum": 0,
             "maximum": 86400,
             "default": 300
+          },
+          "companions": {
+            "title": "Companion switches",
+            "description": "Switches that only forward their touches to another switch (they don't power a light themselves). They're never sent a command, and can't be added as lights. List them as motion sensors to see their motion.",
+            "type": "array",
+            "items": {
+              "title": "Mesh address",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32767
+            }
           }
         }
       },
@@ -149,6 +160,15 @@
                   "title": "Show the panel's motion sensor",
                   "type": "boolean",
                   "default": false
+                },
+                "hide": {
+                  "title": "Hide these lights",
+                  "description": "Names of this panel's lights to leave out of Home, as the panel names them (e.g. a load with nothing connected).",
+                  "type": "array",
+                  "items": {
+                    "title": "Light name",
+                    "type": "string"
+                  }
                 }
               }
             }
@@ -199,6 +219,20 @@
             },
             "mesh.motionSensors[].name"
           ]
+        },
+        {
+          "key": "mesh.companions",
+          "type": "array",
+          "buttonText": "Add companion",
+          "condition": {
+            "functionBody": "return !!(model.mesh && model.mesh.enabled);"
+          },
+          "items": [
+            {
+              "key": "mesh.companions[]",
+              "type": "number"
+            }
+          ]
         }
       ]
     },
@@ -222,7 +256,15 @@
               "type": "number"
             },
             "panels.devices[].token",
-            "panels.devices[].motion"
+            "panels.devices[].motion",
+            {
+              "key": "panels.devices[].hide",
+              "type": "array",
+              "buttonText": "Hide a light",
+              "items": [
+                "panels.devices[].hide[]"
+              ]
+            }
           ]
         }
       ]
