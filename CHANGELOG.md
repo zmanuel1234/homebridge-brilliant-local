@@ -8,7 +8,7 @@ The switches set themselves up from the keys file: no addresses to type.
 - With `mesh.discover` (on by default), each switch with a light becomes a dimmable light named as in the app, and companions are recognised and never sent a command. The settings still win, by address: `mesh.lights` renames a light, the new `mesh.hide` leaves a switch out, and `mesh.companions` marks one as a companion.
 - New `mesh.motionAll`: a motion sensor for every switch.
 - A keys file without the list (made by hand) works as before.
-- Panel agent: no longer restarts after 15 minutes without the panel announcing a change, which happened all night in a quiet house. It now acts only on evidence: changes its 2-second reads find with no announcement make it subscribe again, then restart; reads failing for 2 minutes restart it.
+- Panel agent: no longer restarts after 15 minutes without the panel announcing a change, which happened all night in a quiet house. It now acts only on evidence: three light changes in a row that its 2-second reads find with no announcement from the panel at all make it subscribe again, three more restart it; reads failing for 2 minutes restart it.
 
 ## 0.2.0-beta.2 - 2026-11-29
 

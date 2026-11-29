@@ -1,6 +1,7 @@
 """Tests for agent/brilliant_local_agent.py, run by test/panel-agent.test.ts (npm test).
 Python 3.9 or later:  python3 -m unittest discover -s test/agent"""
 import asyncio
+import time
 import hashlib
 import hmac
 import json
@@ -302,10 +303,55 @@ class RealBusOnStandIns(unittest.IsolatedAsyncioTestCase):
         self.bus.last_push = t
         self.bus.watch(False, t + 2)
         self.assertFalse(self.bus.resubscribed)
-        self.missed_changes(t + 10, a.MISSED_PUSHES)
+        self.missed_changes(t + 30, a.MISSED_PUSHES)
         await asyncio.sleep(0.05)
         self.assertEqual(exits, [], 'subscribes again instead of restarting')
         self.assertEqual(bus_stub.STATE.subscriptions, 3)
+
+    async def test_stray_misses_weeks_apart_never_add_up(self):
+        exits = []
+        self.bus.exit = exits.append
+        t = 1000.0
+        for _ in range(4 * a.MISSED_PUSHES):
+            self.bus.last_push = t              # the stream works: other changes were announced
+            t = self.missed_changes(t + 3600, 1)
+        await asyncio.sleep(0.05)
+        self.assertEqual((exits, bus_stub.STATE.subscriptions), ([], 1))
+
+    def set_light(self, on):
+        bus_stub.STATE.device.peripherals['gangbox_peripheral_0'].variables['on'] = bus_stub.var('1' if on else '0')
+
+    async def test_regular_reads_notice_an_unannounced_light_change(self):
+        self.bus.last_push = 0.0
+        await self.bus.poll_once()
+        self.assertIsNone(self.bus.unconfirmed, 'nothing changed')
+        self.set_light(True)
+        await self.bus.poll_once()
+        self.assertIsNotNone(self.bus.unconfirmed)
+
+    async def test_motion_alone_is_not_a_change_to_account_for(self):
+        self.bus.last_push = 0.0
+        bus_stub.STATE.device.peripherals['faceplate_peripheral'].variables['movement_detected'] = bus_stub.var('1')
+        await self.bus.poll_once()
+        self.assertIsNone(self.bus.unconfirmed)
+
+    async def test_a_notification_while_the_read_was_running_accounts_for_the_change(self):
+        observer = SinglePeerProcessor.last.handler.observer
+        self.bus.last_push = 0.0
+        self.set_light(True)
+        real = self.bus._obs.get_device
+
+        async def slow(device_id):
+            # The panel announces the change while this read is still under way.
+            await observer.handle_notification(notification=NS(updated_device=NS(id='other', peripherals={})))
+            await asyncio.sleep(1.2)
+            return await real(device_id)
+
+        self.bus._obs.get_device = slow
+        await self.bus.poll_once()
+        self.bus.watch(False, time.monotonic() + a.MISSED_PUSH_S + 1)
+        self.assertIsNone(self.bus.unconfirmed)
+        self.assertEqual(self.bus.missed, 0)
 
     async def test_reads_failing_for_long_restart(self):
         exits = []

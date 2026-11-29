@@ -241,10 +241,10 @@ A panel entry looks like this:
 
 - The agent reads the panel's state on every change the panel announces, and every 2 seconds.
   The plugin keeps one connection per panel and reconnects on its own.
-- The agent looks after itself: if changes keep turning up in its regular reads without the
-  panel announcing them, it subscribes again, then restarts if that didn't help; if reading the
-  panel fails for 2 minutes, it restarts (systemd starts it again). A quiet house is never a
-  reason to restart.
+- The agent looks after itself: if three light changes in a row turn up in its regular reads
+  with no announcement from the panel at all, it subscribes again, and after three more it
+  restarts (systemd starts it again); if reading the panel fails for 2 minutes, it restarts. A
+  quiet house is never a reason to restart.
 - The plugin and each agent share a random token, made by the install script. It never crosses
   the network: each connection starts with a challenge-response in both directions, and every
   message is signed and numbered, so nothing can be forged, replayed or injected.
