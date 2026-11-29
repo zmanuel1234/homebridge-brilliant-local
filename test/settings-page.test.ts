@@ -170,7 +170,7 @@ test('status: only a full .json path is read as the keys file', async () => {
 
 interface Edits {
   DEFAULT_PORT: number;
-  freePanelName(c: Config): string;
+  freePanelName(c: Config, also?: string[]): string;
   nameTaken(c: Config, name: string, host: string): boolean;
   savePanel(c: Config, host: string, name: string, token: string, port: number): void;
   useKeysFile(c: Config, path: string): void;
@@ -250,6 +250,7 @@ test('page edits: renaming back to the app\'s name removes the entry; a motion s
 test('page edits: panel names are never used twice; an existing panel keeps its token slot and name', () => {
   const c: Config = { panels: { devices: [{ name: 'Panel 1', host: '192.0.2.10', token: TOKEN_A, port: 40000 }] } };
   assert.equal(edits.freePanelName(c), 'Panel 2');
+  assert.equal(edits.freePanelName(c, ['Panel 2']), 'Panel 3', 'not one already offered to another new panel');
   assert.equal(edits.nameTaken(c, 'panel 1', '192.0.2.11'), true);
   assert.equal(edits.nameTaken(c, 'Panel 1', '192.0.2.10'), false, 'its own name');
   edits.savePanel(c, '192.0.2.10', 'Panel 1', TOKEN_B, 38765);

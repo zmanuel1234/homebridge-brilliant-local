@@ -21,12 +21,12 @@
     return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
   }
 
-  /** "Panel 1", "Panel 2"…: the first one no panel uses yet. */
-  function freePanelName(config) {
-    var used = list(config.panels && config.panels.devices);
+  /** "Panel 1", "Panel 2"…: the first one no panel uses yet, nor any of `also` (names offered already). */
+  function freePanelName(config, also) {
+    var used = list(config.panels && config.panels.devices).map(function (d) { return d && d.name; }).concat(list(also));
     for (var n = 1; ; n++) {
       var name = 'Panel ' + n;
-      if (!used.some(function (d) { return d && sameName(d.name, name); })) return name;
+      if (!used.some(function (u) { return sameName(u, name); })) return name;
     }
   }
 

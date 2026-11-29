@@ -162,7 +162,7 @@
     // What each panel's row holds, kept when the rows are drawn again (after a save, say)
     const rows = new Map(); // host -> { name, password, read, message, ok, busy }
     const row = (host) => {
-      if (!rows.has(host)) rows.set(host, { name: '', password: '', read: null, message: '', ok: true, busy: false });
+      if (!rows.has(host)) rows.set(host, { name: '', typed: false, password: '', read: null, message: '', ok: true, busy: false });
       return rows.get(host);
     };
 
@@ -175,10 +175,11 @@
         box.append(el('p', { class: 'small text-muted mb-0', text: 'No panels yet: press Find panels.' }));
         return;
       }
-      for (const host of hosts) box.append(panelRow(host, configured.find((d) => d && d.host === host)));
+      const offered = []; // default names given to new panels in this list
+      for (const host of hosts) box.append(panelRow(host, configured.find((d) => d && d.host === host), offered));
     }
 
-    function panelRow(host, device) {
+    function panelRow(host, device, offered) {
       const r = row(host);
       const state = live.get(host);
       const other = found.find((f) => f.host === host && f.home > 1);
@@ -188,10 +189,14 @@
       if (state && state.rootSsh) facts.push('Root SSH is ON: turn it off in the Brilliant app when you\'re done');
       if (other) facts.push('belongs to another Brilliant home');
 
-      if (!r.name) r.name = device && device.name ? device.name : edits.freePanelName(config);
+      // The name follows the settings (it may be changed in the form below) until typed here.
+      if (!r.typed) {
+        r.name = device && device.name ? device.name : edits.freePanelName(config, offered);
+        if (!device) offered.push(r.name);
+      }
       if (r.read === null) r.read = !(status.switches && status.switches.length);
       const name = el('input', { type: 'text', class: 'form-control form-control-sm me-2 mb-1', style: 'max-width: 12rem', value: r.name, 'aria-label': 'Panel name' });
-      name.addEventListener('input', () => { r.name = name.value; });
+      name.addEventListener('input', () => { r.name = name.value; r.typed = true; });
       const pw = el('input', { type: 'password', class: 'form-control form-control-sm me-2 mb-1', style: 'max-width: 14rem', placeholder: 'Root SSH password', autocomplete: 'new-password', value: r.password });
       pw.addEventListener('input', () => { r.password = pw.value; });
       const read = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-read-' + host, checked: r.read });
