@@ -279,9 +279,10 @@ class Server:
                 self.log(error)
 
     def handle_client(self, client):
-        self.reply(client, {'ev': 'hello', 'version': PROTOCOL_VERSION})
+        # Listed before the hello, so nothing heard after the hello can be missed.
         with self.clients_lock:
             self.clients.append(client)
+            self.reply(client, {'ev': 'hello', 'version': PROTOCOL_VERSION})
         buf = b''
         try:
             while True:
