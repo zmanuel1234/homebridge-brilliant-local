@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Setup card: "Found 2 panel(s), 1 not set up yet" stays up to date as panels are set up, and the panel name box is wide enough for the suggested names.
 - **Check again** for the radio service waits up to 8 seconds for it to start, instead of saying it isn't running while it's still starting.
 - The settings form really saves without a warning now. The Homebridge UI validates every list with a blank row in it, and fills that row with defaults: a hidden blank panel row (only a port and motion) failed its required name, address and token, and was saved into config.json. Rows now have no defaults and no rules a blank row would fail; the plugin checks each entry itself, skips blank rows without an error, and still reports a half-filled one.
 
