@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The settings form really saves without a warning now. The Homebridge UI validates every list with a blank row in it, and fills that row with defaults: a hidden blank panel row (only a port and motion) failed its required name, address and token, and was saved into config.json. Rows now have no defaults and no rules a blank row would fail; the plugin checks each entry itself, skips blank rows without an error, and still reports a half-filled one.
+
 ## 0.2.0-beta.4 - 2026-11-29
 
 The settings page looks at home in Homebridge, names your panels, and saves without a warning.

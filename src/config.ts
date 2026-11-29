@@ -87,6 +87,8 @@ function namedAddresses(raw: unknown, where: string, errors: string[]): NamedAdd
   const seen = new Set<number>();
   raw.forEach((item: unknown, i) => {
     const at = `${where}[${i}]`;
+    // A blank row from the settings form (nothing in it): skipped, no error.
+    if (item === null || (isObject(item) && (item.address === undefined || item.address === null) && !text(item.name))) return;
     if (!isObject(item)) {
       errors.push(`${at} must be an object with an address and a name`);
       return;
@@ -149,6 +151,8 @@ function panels(raw: unknown, errors: string[]): PanelsSettings {
       const host = text(item.host);
       const token = text(item.token);
       const port = item.port ?? DEFAULT_PANEL_PORT;
+      // A blank row from the settings form (no name, address or token): nothing to set up, no error.
+      if (!name && !host && !token) return;
       if (!name || !host || !token) {
         errors.push(`${at}: name, host and token are all required`);
         return;
