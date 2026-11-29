@@ -55,6 +55,7 @@ class SshShell implements PanelShell {
         const out: Buffer[] = [];
         let errText = '';
         const timer = setTimeout(() => {
+          stream.signal('KILL');
           stream.close();
           reject(new Error(`the panel didn't finish within ${Math.round(timeoutMs / 1000)} s`));
         }, timeoutMs);

@@ -12,10 +12,14 @@ set -eu
 user="${1:-}"
 case "$user" in
   '' | *[!A-Za-z0-9_.-]*) echo "Usage: sudo sh $0 <user Homebridge runs as>" >&2; exit 1 ;;
+  root) echo "The service must not run as root: give the user Homebridge runs as." >&2; exit 1 ;;
 esac
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo: sudo sh $0 $user" >&2; exit 1; }
 id "$user" >/dev/null 2>&1 || { echo "There's no user called $user on this computer." >&2; exit 1; }
 group="$(id -gn "$user")"
+case "$group" in
+  '' | *[!A-Za-z0-9_.-]*) echo "The group $group can't be used in a service file." >&2; exit 1 ;;
+esac
 
 dir="$(cd "$(dirname "$0")/.." && pwd)"
 helper="$dir/helper/brilliant_mesh_radio.py"
@@ -23,8 +27,9 @@ template="$dir/helper/brilliant-mesh-radio.service"
 for f in "$helper" "$template"; do
   [ -f "$f" ] || { echo "$f is missing: reinstall the plugin." >&2; exit 1; }
 done
+# Only plain characters: the path goes through sed and into the service file (where % and $ expand).
 case "$dir" in
-  *'#'* | *' '*) echo "The plugin folder's path has a space or #, which a service file can't use: $dir" >&2; exit 1 ;;
+  *[!A-Za-z0-9/._@+-]*) echo "The plugin folder's path has characters a service file can't use: $dir" >&2; exit 1 ;;
 esac
 command -v python3 >/dev/null 2>&1 || { echo "python3 is missing: sudo apt install python3" >&2; exit 1; }
 
@@ -38,6 +43,10 @@ sed -e "s#^User=.*#User=$user#" \
     -e "s#^ExecStart=/usr/bin/python3 [^ ]*#ExecStart=$(command -v python3) $helper#" \
     -e "s#^ProtectHome=yes\$#ProtectHome=$protect#" \
     "$template" > "$unit.new"
+# The template must have matched: otherwise its defaults (another user, another folder) would be installed.
+for line in "User=$user" "Group=$group" "ExecStart=$(command -v python3) $helper --socket" "ProtectHome=$protect"; do
+  grep -qF "$line" "$unit.new" || { rm -f "$unit.new"; echo "The service template didn't match ($line): reinstall the plugin." >&2; exit 1; }
+done
 chmod 644 "$unit.new"
 mv "$unit.new" "$unit"
 systemctl daemon-reload

@@ -31,8 +31,11 @@ export async function readMesh(shell: PanelShell, root = pluginRoot()): Promise<
   const script = readFileSync(join(root, 'tools', 'extract-mesh.py'));
   const r = await shell.run(`${PANEL_PYTHON} -`, script, 90_000);
   if (r.code !== 0) {
-    // The extractor's own messages never contain keys.
-    const reason = r.stderr.trim().split('\n').pop() || `it ended with code ${r.code}`;
+    // The extractor's own messages are one line and never contain keys; a crash's traceback could
+    // hold saved-state data, so it isn't repeated.
+    const reason = /Traceback \(most recent call last\)/.test(r.stderr)
+      ? 'the extractor stopped with an error on this panel (please report it, with the panel\'s software version)'
+      : r.stderr.trim().split('\n').pop() || `it ended with code ${r.code}`;
     throw new Error(`reading the switches failed: ${reason}`);
   }
   const text = r.stdout.toString('utf8');
@@ -63,7 +66,7 @@ chmod 600 ${REMOTE}/token ${REMOTE}/brilliant_local_agent.py
 chmod 644 ${REMOTE}/brilliant-local-agent.service
 mv ${REMOTE}/brilliant-local-agent.service /etc/systemd/system/brilliant-local-agent.service
 systemctl daemon-reload
-systemctl enable brilliant-local-agent >/dev/null 2>&1
+systemctl enable brilliant-local-agent >/dev/null
 since=$(date '+%Y-%m-%d %H:%M:%S')
 systemctl restart brilliant-local-agent
 i=0

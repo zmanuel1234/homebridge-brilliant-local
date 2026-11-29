@@ -26,11 +26,15 @@ export interface AnnouncedService {
 }
 
 /** Listens for the panels' announcements for `ms`, then returns each panel once, sorted by address. */
-export async function discoverPanels(ms = 4000, bonjour: ServiceBrowser = new Bonjour() as unknown as ServiceBrowser): Promise<FoundPanel[]> {
+export async function discoverPanels(ms = 4000, injected?: ServiceBrowser): Promise<FoundPanel[]> {
+  // A network error (the mDNS port in use, say) must not crash the settings server: it's reported.
+  let failure: Error | null = null;
+  const bonjour = injected ?? (new Bonjour({}, (err: Error) => (failure = err)) as unknown as ServiceBrowser);
   const found = new Map<string, FoundPanel>();
   const browser = bonjour.find({ type: 'brilliant', protocol: 'tcp' }, (service) => {
     const id = typeof service.name === 'string' ? service.name.trim() : '';
-    const host = (service.addresses ?? []).find((a) => isIPv4(a)) ?? (isIPv4(service.referer?.address ?? '') ? service.referer?.address : undefined);
+    const usable = (a: string | undefined): a is string => !!a && isIPv4(a) && !a.startsWith('169.254.');
+    const host = (service.addresses ?? []).find(usable) ?? (usable(service.referer?.address) ? service.referer.address : undefined);
     if (!id || !host) return;
     const home = service.txt?.home_id;
     found.set(id, { id, host, homeId: typeof home === 'string' && home ? home : null });
@@ -41,6 +45,7 @@ export async function discoverPanels(ms = 4000, bonjour: ServiceBrowser = new Bo
     browser.stop();
     bonjour.destroy();
   }
+  if (failure && !found.size) throw new Error(`couldn't listen for the panels' announcements (${(failure as Error).message})`);
   const ip = (h: string) => h.split('.').reduce((n, x) => n * 256 + Number(x), 0);
   return [...found.values()].sort((a, b) => ip(a.host) - ip(b.host));
 }

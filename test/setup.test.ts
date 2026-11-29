@@ -44,6 +44,7 @@ test('discover: each panel once, by its announced id, with its IPv4 address and 
     { name: 'a'.repeat(32), addresses: ['192.0.2.9'], txt: { home_id: 'h1' } },
     { name: 'c'.repeat(32), addresses: [], referer: { address: '192.0.2.30' }, txt: {} },
     { name: 'd'.repeat(32), addresses: ['fd00::4'] },
+    { name: 'e'.repeat(32), addresses: ['169.254.7.7'] },
     { addresses: ['192.0.2.40'] },
   ]);
   const found = await discoverPanels(30, browser);
@@ -167,6 +168,11 @@ test('read mesh: runs the extractor with the panel\'s Python and returns the key
 test('read mesh: the extractor\'s own reason is shown when it fails', { skip: noPython }, async () => {
   const shell = localShell({ BRILLIANT_STATE_DIR: mkdtempSync(join(tmpdir(), 'empty-')) });
   await assert.rejects(readMesh(shell), /reading the switches failed: no saved state found on this panel/);
+});
+
+test('read mesh: a crash on the panel is reported without repeating its traceback', async () => {
+  const shell: PanelShell = { run: async () => ({ code: 1, stdout: Buffer.alloc(0), stderr: 'Traceback (most recent call last):\n  File "<stdin>"\nKeyError: b\'record-data\'' }), close() {} };
+  await assert.rejects(readMesh(shell), (err: Error) => /stopped with an error on this panel/.test(err.message) && !err.message.includes('record-data'));
 });
 
 test('read mesh: an answer that isn\'t a keys file is refused without repeating it', async () => {

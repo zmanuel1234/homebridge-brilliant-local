@@ -12,7 +12,7 @@ private for now: the npm and release rows are for when it goes public.
 | A GitHub release with notes for each version | Yes: each release has its notes from `CHANGELOG.md` |
 | Runs on Node.js 22, 24 and 26 | Yes: tested on each in CI |
 | Installs, and doesn't start unless configured | Yes: with no settings both parts stay off and nothing is added (`test/platform.test.ts`) |
-| No post-install scripts that change the system | Yes: no `install`/`postinstall` scripts |
+| No post-install scripts that change the system | Yes: no `install`/`postinstall` scripts in the plugin. Its `ssh2` dependency tries to build an optional native crypto module inside `node_modules` while installing (it changes nothing outside it, and works without it): on a computer without build tools this shows build messages in the install log |
 | No TTY or non-standard Homebridge start-up, setup included | Yes: setup is done in the settings page; the one system step (the radio service) is a command the user runs, shown on the settings page |
 | Homebridge Plugin Settings GUI (config schema and UI) | Yes: `config.schema.json` with every setting in the form (a test checks it), and a custom setup screen |
 | No analytics or tracking | Yes: the plugin talks only to the user's own switches, panels and radio service |

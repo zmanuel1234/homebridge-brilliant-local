@@ -31,6 +31,15 @@ export async function helperStatus(check: ActiveCheck = isActive, socket = DEFAU
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 /** The command that installs the service for the user Homebridge runs as, from where the plugin is. */
-export function installCommand(root = pluginRoot(), user = userInfo().username): string {
-  return `sudo sh ${quote(join(root, 'tools', 'install-radio-service.sh'))} ${quote(user)}`;
+export function installCommand(root = pluginRoot(), user = currentUser()): string {
+  return `sudo sh ${quote(join(root, 'tools', 'install-radio-service.sh'))} ${user === null ? '"$(id -un)"' : quote(user)}`;
+}
+
+/** The user Homebridge runs as; null when it has no name (a container started with a bare uid). */
+function currentUser(): string | null {
+  try {
+    return userInfo().username;
+  } catch {
+    return null;
+  }
 }
