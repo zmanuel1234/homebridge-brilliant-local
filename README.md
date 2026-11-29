@@ -66,48 +66,56 @@ Turning things on takes three things that need care:
 
 This repository is private for now, so the plugin isn't on npm and the Homebridge UI can't
 install or update it. Each GitHub release has the package attached, and
-[`scripts/update-pi.sh`](scripts/update-pi.sh) installs it.
+[`scripts/update-pi.sh`](scripts/update-pi.sh) installs it. One-time setup on the Homebridge
+computer, as the user Homebridge runs as (`pi` on many Raspberry Pi setups, `homebridge` on the
+Homebridge image; the owner of `/var/lib/homebridge`), in the Homebridge UI's Terminal or over SSH:
 
-One-time setup on the Homebridge computer, as the user Homebridge runs as:
-
-1. Install the GitHub CLI (`gh`).
+1. Install the GitHub CLI from GitHub's own package source (Raspberry Pi OS's own `gh` is too
+   old): follow [cli.github.com → Linux → Debian](https://github.com/cli/cli/blob/trunk/docs/install_linux.md#debian),
+   which has packages for the Pi.
 2. On GitHub, create a fine-grained personal access token with access to this repository only
    and **Contents: Read-only**, then run `gh auth login` and paste it.
-3. Copy `scripts/update-pi.sh` (and, for panels, `scripts/install-panel-agent.sh`) to the
-   computer and make them executable.
+3. Get the install script:
+
+   ```
+   gh api -H 'Accept: application/vnd.github.raw' repos/zmanuel1234/homebridge-brilliant-local/contents/scripts/update-pi.sh > update-pi.sh && chmod +x update-pi.sh
+   ```
 
 Then, to install or update:
 
 ```
-./update-pi.sh                 # the newest stable release
-./update-pi.sh v0.2.0-beta.1   # a given release: a pre-release, or an older one to roll back
+./update-pi.sh                 # the newest stable release (the newest pre-release while there's none)
+./update-pi.sh --beta          # the newest release, pre-releases included
+./update-pi.sh v0.2.0-beta.3   # a given release, or an older one to roll back
 ```
 
 It checks the package against the release's `SHA256SUMS`, installs it into Homebridge's folder
 (`/var/lib/homebridge`, or `HB_DIR`), and keeps the package in its `packages/` folder so later
-npm installs there keep working. Restart the plugin's child bridge afterwards. If the update
-changed the radio helper, the script says so: then also run
+npm installs there keep working. Then restart Homebridge (the first time) or the plugin's child
+bridge. If an update changed the radio helper, the script says so: then also run
 `sudo systemctl restart brilliant-mesh-radio`.
 
 ### The settings page does the rest
 
-Open the plugin's settings in the Homebridge UI. Its **Setup** card walks through steps 2 to 4
-below without a terminal, apart from one command to copy for the radio service:
+Open the plugin's settings in the Homebridge UI. Its **Setup** card does sections 2 to 4 below
+for you, without a terminal apart from one command to copy for the radio service:
 
-1. **Bluetooth radio:** shows whether the radio service runs; if not, the command to install it,
-   with a Copy button, for the Homebridge UI's Terminal.
-2. **Panels:** **Find panels** lists the panels on your network (by their own announcements).
-   For each one, turn on Root SSH in the Brilliant app, enter the emailed password and press
-   **Set up**: one login reads your switches and their keys (the first time) into a private keys
-   file in Homebridge's storage folder, and installs the panel agent. The panel and its token
-   are added to the settings. It says when Root SSH is still on, so you remember to turn it off.
-   **Reinstall agent** after a panel update; **Remove agent** to take it off.
+1. **Bluetooth radio** (section 2): shows whether the radio service runs; if not, the command to
+   install it, with a Copy button, for the Homebridge UI's Terminal.
+2. **Panels** (sections 3 and 4): **Find panels** lists the panels on your network (by their own
+   announcements). For each one, turn on Root SSH in the Brilliant app, enter the panel's root
+   password (the one Brilliant emails, or one you set) and press **Set up**: one login reads your
+   switches and their keys (the first time) into a private keys file in Homebridge's storage
+   folder, and installs the panel agent. The panel and its token are added to the settings. It
+   says while Root SSH is still on, so you remember to turn it off. **Reinstall agent** after a
+   panel update; **Remove agent** to take it off.
 3. **Switches:** every switch from the keys file, with its name in the Brilliant app: rename a
    light, add a switch's motion sensor, or hide a switch.
 
 Passwords are used once, for that step, and never kept or logged. Everything the card fills in is
-in the settings form below it, where you can change it; nothing is saved until you press Save.
-Steps 2 to 4 below are the same thing by hand.
+in the settings form below it, where you can change it. **Nothing is saved until you press
+Save**; then go on with section 5's last step (the child bridge). Sections 2 to 4 below are the
+same thing by hand.
 
 ### 2. Switches: the radio helper (once)
 
@@ -117,10 +125,10 @@ plugin's settings page shows this command with the right folder and user, ready 
 Homebridge UI's Terminal (or any terminal on the Homebridge computer):
 
 ```
-sudo sh /var/lib/homebridge/node_modules/homebridge-brilliant-local/tools/install-radio-service.sh homebridge
+sudo sh /var/lib/homebridge/node_modules/homebridge-brilliant-local/tools/install-radio-service.sh pi
 ```
 
-The last word is the user Homebridge runs as (`homebridge` on the Homebridge Raspberry Pi image).
+The last word is the user Homebridge runs as (the settings page fills it in).
 It writes one file, `/etc/systemd/system/brilliant-mesh-radio.service`, and starts the service:
 it runs as that user, with only the two Bluetooth permissions it needs, never sees the mesh keys,
 and systemd restarts it if it stops. Running it again is safe. Its log:
@@ -133,15 +141,15 @@ A small private JSON file kept outside the plugin, so updates never touch it. It
 keys and the list of your switches. [`tools/extract-mesh.py`](tools/extract-mesh.py), which
 comes with the plugin, writes it from one of your own panels, once:
 
-1. Turn on Root SSH on any panel (Settings → Advanced Settings → Root SSH Login, with the emailed
-   password).
+1. Turn on Root SSH on any panel (Settings → Advanced Settings → Root SSH Login).
 2. On the Homebridge computer, as Homebridge's user, with the panel's address:
 
    ```
-   (umask 077; mkdir -p ~/brilliant-mesh)
+   (umask 077; mkdir -p /var/lib/homebridge/brilliant-local)
    (umask 077; ssh root@192.0.2.10 /data/switch-embedded/env/bin/python3 - \
      < /var/lib/homebridge/node_modules/homebridge-brilliant-local/tools/extract-mesh.py \
-     > ~/brilliant-mesh/mesh.json.new) && mv ~/brilliant-mesh/mesh.json.new ~/brilliant-mesh/mesh.json
+     > /var/lib/homebridge/brilliant-local/mesh.json.new) \
+     && mv /var/lib/homebridge/brilliant-local/mesh.json.new /var/lib/homebridge/brilliant-local/mesh.json
    ```
 
    It asks for the panel's root password, changes nothing on the panel, and prints the switches it
@@ -156,7 +164,12 @@ comes with the plugin, writes it from one of your own panels, once:
 
 3. Turn Root SSH off again.
 
-Run it again after adding, removing or renaming switches in the Brilliant app. The file:
+Run it again after adding, removing or renaming switches in the Brilliant app.
+
+**Backups:** the keys file and the plugin's sequence file sit together in Homebridge's storage
+folder (`brilliant-local/`), so a Homebridge backup includes them: keep backups private. Never
+restore an **old** sequence file over a newer one: the switches ignore numbers they've already
+seen, so they would ignore the plugin until it counts past them. The file:
 
 | Field | What it is |
 | --- | --- |
@@ -187,8 +200,19 @@ services do.
 
 ### 5. Settings
 
-Set it up in the plugin's settings in the Homebridge UI, or add a platform block to config.json.
-Run the plugin on its own child bridge.
+Set it up in the plugin's settings in the Homebridge UI (the Setup card fills in most of it), or
+add a platform block to config.json. Then, the first time, put the plugin on its own child bridge
+and add that bridge to the Home app:
+
+1. In the Homebridge UI, on the plugin's card, open **Bridge Settings** (the menu with the three
+   dots), turn on its child bridge, and Save.
+2. Restart Homebridge.
+3. On the Homebridge UI's status page, the child bridge shows a QR code (or its PIN): in the Home
+   app, **+ → Add Accessory**, and scan it. The lights and motion sensors appear, ready to put in
+   rooms.
+
+Later changes in the settings only need the child bridge restarted (its menu on the plugin's
+card), not a new pairing.
 
 ```json
 {
@@ -196,7 +220,7 @@ Run the plugin on its own child bridge.
   "name": "Brilliant Local",
   "mesh": {
     "enabled": true,
-    "keysFile": "/home/pi/brilliant-mesh/mesh.json",
+    "keysFile": "/var/lib/homebridge/brilliant-local/mesh.json",
     "motionAll": true,
     "hide": [15],
     "lights": [

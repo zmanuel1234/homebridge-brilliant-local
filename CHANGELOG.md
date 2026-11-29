@@ -12,6 +12,12 @@ The switches set themselves up from the keys file: no addresses to type.
 - Every setting can be changed in the settings form: the platform's name was only in config.json (now under Advanced). A test keeps it that way.
 - Groundwork for the setup screen: finding the panels on the network (their own announcements), logging in to a panel with its Root SSH password, reading the switches, and installing the panel agent. New dependencies: `bonjour-service` and `ssh2`.
 - The radio helper's service is installed with one command, `tools/install-radio-service.sh` (shipped with the plugin): it fits the service to the user Homebridge runs as and to where the plugin is installed. The plugin itself writes nothing outside Homebridge's storage folder.
+- Home always gets an answer within 2.5 s: a light that misses a reply, or a scene with many lights, no longer makes Homebridge log "slow to respond". A command still going then finishes in the background; if it fails, the light shows No Response until it reports again.
+- With the switches on but no keys file set, their accessories stay in Home (No Response) instead of being removed.
+- The radio helper explains a Bluetooth adapter that's down or blocked instead of failing with a traceback.
+- `update-pi.sh` installs the newest pre-release while there's no stable release, and has `--beta`.
+- README: the whole setup in order for a new user, from installing `gh` and getting `update-pi.sh` to pairing the child bridge in the Home app; the keys file in Homebridge's storage folder everywhere; backups and the sequence file. SECURITY.md lists the known trade-offs.
+- Settings page: reminds you to Save and restart the child bridge; "the panel's root password" (the emailed one, or one you set); panel tokens hidden in the form.
 - Panel agent: no longer restarts after 15 minutes without the panel announcing a change, which happened all night in a quiet house. It now acts only on evidence: three light changes in a row that its 2-second reads find with no announcement from the panel at all make it subscribe again, three more restart it; reads failing for 2 minutes restart it.
 
 ## 0.2.0-beta.2 - 2026-11-29

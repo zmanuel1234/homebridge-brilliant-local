@@ -31,9 +31,9 @@
           },
           "keysFile": {
             "title": "Keys file",
-            "description": "Full path of the private JSON file with the mesh keys (see the README). Keep it readable only by the user Homebridge runs as.",
+            "description": "Full path of the private keys file. The Setup card fills it in (in Homebridge's storage folder); keep it readable only by the user Homebridge runs as.",
             "type": "string",
-            "placeholder": "/home/pi/brilliant-mesh/mesh.json"
+            "placeholder": "/var/lib/homebridge/brilliant-local/mesh.json"
           },
           "discover": {
             "title": "Add the switches listed in the keys file",
@@ -119,7 +119,7 @@
           },
           "pollSeconds": {
             "title": "Read every light's state every (seconds)",
-            "description": "Changes are normally heard on the mesh straight away; this is a safety net. 0 = never.",
+            "description": "Changes are normally heard on the mesh straight away; this is a safety net. 0 = never, otherwise 30 to 86400.",
             "type": "integer",
             "minimum": 0,
             "maximum": 86400,
@@ -176,7 +176,7 @@
                 },
                 "token": {
                   "title": "Agent token",
-                  "description": "The 64-character secret the agent was installed with (install-panel-agent.sh prints it).",
+                  "description": "The 64-character secret the agent was installed with. The Setup card fills it in.",
                   "type": "string",
                   "required": true,
                   "pattern": "^[0-9a-fA-F]{64}$"
@@ -306,7 +306,10 @@
               "key": "panels.devices[].port",
               "type": "number"
             },
-            "panels.devices[].token",
+            {
+              "key": "panels.devices[].token",
+              "type": "password"
+            },
             "panels.devices[].motion",
             {
               "key": "panels.devices[].hide",

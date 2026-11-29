@@ -17,7 +17,7 @@ sequence number, so nothing can be forged, replayed or injected.
 The default port, 38765, is above 32767: Brilliant's panel firewall lets those through
 (brilliant-mqtt's finding), so nothing on the panel's firewall has to change.
 
-Python 3.9 or later (the panel has 3.10), standard library plus the panel's own libraries.
+Python 3.9 or later (the panel's own), standard library plus the panel's own libraries.
 --fake-bus replaces the panel's bus with a simulated one, for tests.
 """
 import argparse
@@ -341,7 +341,7 @@ class RealBus:
                 self.write_timeouts += 1
                 if self.write_timeouts >= 3:
                     log.error('three bus writes in a row timed out: restarting')
-                    os._exit(4)
+                    self.exit(4)
                 raise RuntimeError('the panel did not confirm in time')
         self.refresh_soon(0.3)
 

@@ -242,8 +242,8 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
       errors.push(`mesh.address ${address} is also a switch's address; change one of them`);
     }
     if (mesh.enabled && !keysFile) {
-      errors.push('mesh.keysFile is required when the mesh is enabled; the mesh stays off');
-      mesh.enabled = false;
+      // The switches stay on (their accessories stay in Home, showing No Response) until it's set.
+      errors.push('mesh.keysFile is required when the mesh is enabled: set up a panel on the settings page, or enter the keys file');
     }
   }
 

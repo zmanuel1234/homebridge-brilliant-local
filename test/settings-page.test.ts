@@ -99,7 +99,7 @@ test('set up a panel: one login reads the switches (keys file written) and insta
   assert.ok(existsSync(String(answer.keysFile)));
   assert.equal(readFileSync(String(answer.keysFile), 'utf8'), KEYS_TEXT);
   assert.doesNotMatch(JSON.stringify(answer), /emailed-pw|1111111111|2222222222/);
-  assert.match(answer.message, /Turn Root SSH off again/);
+  assert.match(answer.message, /turn Root SSH off again in the Brilliant app, press Save below/);
   assert.deepEqual(calls, ['connect 192.0.2.10 10', 'install 64 38765']);
   assert.ok(shell.closed);
 });
