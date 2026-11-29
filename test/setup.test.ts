@@ -75,13 +75,13 @@ test('discover: each panel gets a name to suggest from its HomeKit announcement 
   const browser = fakeBrowser(
     [{ name: 'a'.repeat(32), addresses: ['192.0.2.9'], txt: { home_id: 'h1' } }, { name: 'b'.repeat(32), addresses: ['192.0.2.20'], txt: { home_id: 'h1' } }],
     [
-      { name: 'Brilliant 4G 1bca165bc8', addresses: ['192.0.2.9'], txt: { md: 'Brilliant Control' } },
+      { name: 'Brilliant 4G 0a1b2c3d4e', addresses: ['192.0.2.9'], txt: { md: 'Brilliant Control' } },
       { name: 'Living room speaker', addresses: ['192.0.2.20'], txt: { md: 'Speaker' } },
     ],
   );
   const found = await discoverPanels(30, browser);
-  assert.deepEqual(found.map((p) => p.label), ['Brilliant Control 4G (…bc8)', null]);
-  assert.equal(labelFrom({ name: 'Brilliant 3G 27ef4af2ef' }), 'Brilliant Control 3G (…2ef)');
+  assert.deepEqual(found.map((p) => p.label), ['Brilliant Control 4G (…d4e)', null]);
+  assert.equal(labelFrom({ name: 'Brilliant 3G 5f6a7b8c9d' }), 'Brilliant Control 3G (…c9d)');
 });
 
 test('panel name: read from the panel\'s Brilliant app name; any problem just means no name', async () => {

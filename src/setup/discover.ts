@@ -12,12 +12,12 @@ export interface FoundPanel {
   homeId: string | null;
   /**
    * A name to suggest before logging in, from the panel's HomeKit announcement ("Brilliant Control
-   * 4G (…bc8)"); the panel's real name from the app is read when it's set up.
+   * 4G (…d4e)"); the panel's real name from the app is read when it's set up.
    */
   label: string | null;
 }
 
-/** "Brilliant Control 4G (…bc8)" from a HomeKit announcement named "Brilliant 4G 1bca165bc8", model "Brilliant Control". */
+/** "Brilliant Control 4G (…d4e)" from a HomeKit announcement named "Brilliant 4G 0a1b2c3d4e", model "Brilliant Control". */
 export function labelFrom(service: AnnouncedService): string | null {
   const m = /^Brilliant\s+(\d+G)\s+([0-9a-f]+)$/i.exec(String(service.name ?? '').trim());
   if (!m) return null;
