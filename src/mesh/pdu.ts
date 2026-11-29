@@ -134,6 +134,8 @@ export interface AccessMessage {
   dst: number;
   /** The message's sequence number (for a segmented one, that of its first segment: SeqAuth). */
   seq: number;
+  /** The highest network sequence number among its PDUs (for replay protection: a segment resent later has a newer one). */
+  newest: number;
   ttl: number;
   access: Buffer;
   segmented: boolean;
@@ -143,6 +145,7 @@ interface Pending {
   parts: Map<number, Buffer>;
   segN: number;
   started: number;
+  newest: number;
 }
 
 /**
@@ -169,7 +172,7 @@ export class AccessDecoder {
     if (!(l[0] & 0x80)) {
       if (!akf || aid !== this.c.aid) return null;
       const access = ccmDecrypt(this.c.keys.appKey, applicationNonce(0, n.seq, n.src, n.dst, n.ivIndex), l.subarray(1), 4);
-      return access ? { src: n.src, dst: n.dst, seq: n.seq, ttl: n.ttl, access, segmented: false } : null;
+      return access ? { src: n.src, dst: n.dst, seq: n.seq, newest: n.seq, ttl: n.ttl, access, segmented: false } : null;
     }
     if (l.length < 5) return null;
     const szmic = l[1] >> 7;
@@ -184,18 +187,19 @@ export class AccessDecoder {
     if (this.done.has(key)) return null;
     let p = this.pending.get(key);
     if (!p) {
-      p = { parts: new Map(), segN, started: this.now() };
+      p = { parts: new Map(), segN, started: this.now(), newest: n.seq };
       this.pending.set(key, p);
     }
     if (p.segN !== segN) return null;
     p.parts.set(segO, l.subarray(4));
+    p.newest = Math.max(p.newest, n.seq);
     if (p.parts.size < segN + 1) return null;
     this.pending.delete(key);
     this.done.set(key, this.now());
     if (!akf || aid !== this.c.aid) return null;
     const data = Buffer.concat([...Array(segN + 1).keys()].map((i) => p.parts.get(i) as Buffer));
     const access = ccmDecrypt(this.c.keys.appKey, applicationNonce(szmic, first, n.src, n.dst, n.ivIndex), data, szmic ? 8 : 4);
-    return access ? { src: n.src, dst: n.dst, seq: first, ttl: n.ttl, access, segmented: true } : null;
+    return access ? { src: n.src, dst: n.dst, seq: first, newest: p.newest, ttl: n.ttl, access, segmented: true } : null;
   }
 
   private expire(): void {

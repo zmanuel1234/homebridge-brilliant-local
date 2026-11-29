@@ -6,6 +6,8 @@ Security hardening for the radio service and the panel agent. After updating, ru
 
 - **Radio service:** the helper runs from a root-owned copy (`/usr/local/lib/brilliant-mesh`) instead of the plugin's folder, in a tighter sandbox (only Bluetooth and its own socket, no other network, no access to home folders). The Setup tab shows **Update** when the copy is older than the plugin's helper, and the Pi update script says when to re-run the command.
 - **Panel agent:** only the Homebridge computer may connect (the address the install logged in from), at most two unfinished logins at once from one address, and logins must finish within 5 seconds. The agent's service drops the capabilities it never needs.
+- **Panel identity:** the Setup tab remembers each panel's SSH identity from the first login and checks it before sending the password. If it changes (normal after a panel software update), the page says so, and the next click accepts it.
+- **Replay protection:** a mesh message no newer than the last one from its switch (a recording played back, say) is ignored, and logged once.
 - The install scripts check the panel address before using it, and the Pi update script installs without running package scripts.
 
 ## 0.2.0-beta.7 - 2026-11-29

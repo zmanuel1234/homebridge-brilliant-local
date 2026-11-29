@@ -312,8 +312,12 @@
         const answer = await ask('/setup-panel', {
           host, port: device && device.port ? device.port : undefined, token: device ? device.token : undefined,
           password: r.password, readSwitches: r.read, installAgent: r.agent, readName: !device && r.agent,
+          acceptHostKey: r.acceptHostKey,
         });
         r.password = '';
+        // A changed panel identity: the next click (with the password again) accepts it; kept until
+        // a login works (a mistyped password doesn't ask again).
+        r.acceptHostKey = answer.hostKeyChanged || (answer.ok ? undefined : r.acceptHostKey);
         r.busy = false;
         homebridge.hideSpinner();
         // The switches read before a later step failed are still saved: the keys file exists.
@@ -344,8 +348,9 @@
           r.busy = true;
           say(true, '');
           homebridge.showSpinner();
-          const answer = await ask('/remove-agent', { host, password: r.password });
+          const answer = await ask('/remove-agent', { host, password: r.password, acceptHostKey: r.acceptHostKey });
           r.password = '';
+          r.acceptHostKey = answer.hostKeyChanged || (answer.ok ? undefined : r.acceptHostKey);
           r.busy = false;
           homebridge.hideSpinner();
           await refresh();

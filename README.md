@@ -111,7 +111,9 @@ copy for the radio service:
    switches and their keys (the first time) into a private keys file in Homebridge's storage
    folder, and installs the panel agent. The panel and its token are added to the settings. It
    says while Root SSH is still on, so you remember to turn it off. **Reinstall agent** after a
-   panel update; **Remove agent** to take it off.
+   panel update; **Remove agent** to take it off. The page remembers each panel's SSH identity
+   from its first login and checks it before sending the password; if it changes (normal after
+   a panel software update), it says so and goes on only when you click again.
 3. **Switches:** every switch from the keys file, with its name in the Brilliant app: rename a
    light, add a switch's motion sensor and name it (companions too), or hide a switch.
 
@@ -304,6 +306,10 @@ A panel entry looks like this:
 - The plugin and each agent share a random token, made by the install script. It never crosses
   the network: each connection starts with a challenge-response in both directions, and every
   message is signed and numbered, so nothing can be forged, replayed or injected.
+- Mesh messages from the switches are checked as the mesh specification asks: one that isn't
+  newer than the last from its switch (a recording played back) is ignored, and the log says so.
+  The plugin keeps that count in memory, so just after Homebridge restarts, the first old
+  message from each switch would still be taken.
 - Only the Homebridge computer may connect to an agent: the install records the address the
   panel sees the install's login from, and the agent refuses every other address (and more than
   two unfinished logins at once from one address). If Homebridge moves to another address, install
