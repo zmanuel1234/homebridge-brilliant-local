@@ -29,6 +29,8 @@ export interface PanelSettings {
   host: string;
   port: number;
   token: string;
+  /** Show the panel's own motion sensor in Home. */
+  motion: boolean;
 }
 
 export interface PanelsSettings {
@@ -123,11 +125,19 @@ function panels(raw: unknown, errors: string[]): PanelsSettings {
         errors.push(`${at}: name, host and token are all required`);
         return;
       }
+      if (!/^[0-9a-f]{64}$/i.test(token)) {
+        errors.push(`${at}: token must be the 64 hex characters the install script printed`);
+        return;
+      }
+      if (devices.some((d) => d.name === name)) {
+        errors.push(`${at}: the name ${name} is used twice`);
+        return;
+      }
       if (!Number.isInteger(port) || (port as number) < 1 || (port as number) > 65535) {
         errors.push(`${at}: port must be a whole number from 1 to 65535`);
         return;
       }
-      devices.push({ name, host, port: port as number, token });
+      devices.push({ name, host, port: port as number, token, motion: item.motion === true });
     });
   }
   return { enabled: raw.enabled === true, devices };

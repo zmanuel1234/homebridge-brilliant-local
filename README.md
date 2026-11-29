@@ -8,7 +8,8 @@ cloud in the path.
 > [Before you use it](#before-you-use-it) first.
 
 **Status:** the mesh switches work: dimmable lights and motion sensors in Home, with no panel or
-cloud in the path. The panels' own wired loads come later.
+cloud in the path. The panels' own wired lights work through an agent on each panel
+(experimental).
 
 ## What it controls
 
@@ -18,7 +19,7 @@ are off until you turn them on, and each works without the other.
 | Section | Hardware | How | Status |
 | --- | --- | --- | --- |
 | `mesh` | The Brilliant switches: dimmable lights, and the motion sensor in every switch | Bluetooth mesh, straight from this computer's Bluetooth radio | Works |
-| `panels` | Each panel's own wired loads | A small agent installed on each panel | Experimental, later |
+| `panels` | Each panel's own wired lights (switch and dim), and optionally its motion sensor | A small agent installed on each panel | Experimental |
 
 The switches that only forward their touches to another switch (always-on "companions") don't
 drive a light; list them under motion sensors only.
@@ -89,6 +90,30 @@ another user, change `User=` and `Group=` in the copied file. It gets only the t
 permissions it needs, never sees the mesh keys, and systemd restarts it if it stops. Its log:
 `journalctl -u brilliant-mesh-radio`.
 
+### The panel agent (experimental, once per panel)
+
+A panel's own wired lights aren't on the mesh, so the plugin reaches them through a small agent
+installed on the panel. It talks to the panel's internal message bus the way Brilliant's own
+services do, and may only switch and dim that panel's own lights: every other setting is refused.
+
+- **Security:** the plugin and each agent share a random token, made by the install script. It
+  never crosses the network: each connection starts with a challenge-response in both directions,
+  and every message is signed and numbered, so nothing can be forged, replayed or injected.
+- **Install:** turn on Root SSH on the panel (Settings → Advanced Settings → Root SSH Login, with
+  the emailed password), then on the Homebridge computer, as Homebridge's user:
+
+  ```
+  ./install-panel-agent.sh 192.0.2.10
+  ```
+
+  (get the script like `update-pi.sh`, from `scripts/`). It asks for the panel's root password
+  once, installs the agent as a service (capped at 15 % CPU and 64 MB), checks it answers, and
+  prints the panel's token for the settings. Then turn Root SSH off again.
+- **After a panel update** the service may be gone: run the same command again (the token stays
+  the same). `--uninstall <address>` removes it.
+- The agent also turns off the panel's Wi-Fi power saving (it drops incoming packets).
+- Each panel needs a fixed address (a DHCP reservation).
+
 ## Configuration
 
 Set it up in the plugin's settings in the Homebridge UI, or add a platform block to config.json.
@@ -127,7 +152,7 @@ Run the plugin on its own child bridge.
 | `mesh.address` | `32513` (0x7F01) | Advanced: the plugin's own address on the mesh. Must not be used by any switch, panel or other tool. |
 | `mesh.radioSocket` | `/run/brilliant-mesh/radio.sock` | Advanced: where the radio helper listens. |
 | `panels.enabled` | `false` | Turns the panels on (experimental). |
-| `panels.devices` | none | Each panel: `name`, `host` (its address), `port` (default 8765) and `token` (the agent's secret). |
+| `panels.devices` | none | Each panel: `name`, `host` (its address), `port` (default 8765), `token` (from the install script) and `motion` (show the panel's motion sensor; default off). Its lights appear with the names the panel gives them; always-on circuits are left out. |
 
 A panel entry looks like this:
 
@@ -136,7 +161,7 @@ A panel entry looks like this:
   "panels": {
     "enabled": true,
     "devices": [
-      { "name": "Living Room Panel", "host": "192.0.2.10", "port": 8765, "token": "the agent's secret" }
+      { "name": "Living Room Panel", "host": "192.0.2.10", "port": 8765, "token": "0000000000000000000000000000000000000000000000000000000000000000", "motion": true }
     ]
   }
 }

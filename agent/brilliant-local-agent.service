@@ -1,0 +1,23 @@
+# The panel agent for homebridge-brilliant-local, as a systemd service on a Brilliant panel.
+# Installed by scripts/install-panel-agent.sh; its files live under /var (kept across panel
+# updates), this unit in /etc/systemd/system (a panel update may remove it: then run the install
+# script again). Resource caps keep a bug from slowing the panel's own screen.
+[Unit]
+Description=homebridge-brilliant-local panel agent
+After=message_bus.service network-online.target
+Wants=message_bus.service
+
+[Service]
+Type=simple
+# Wi-Fi power saving drops incoming packets on these panels (brilliant-mqtt's finding): off, best effort.
+ExecStartPre=-/bin/sh -c 'iw dev wlan0 set power_save off'
+ExecStart=/data/switch-embedded/env/bin/python3 /var/brilliant-local-agent/brilliant_local_agent.py --token-file /var/brilliant-local-agent/token
+Restart=always
+RestartSec=5
+Nice=10
+MemoryMax=64M
+CPUQuota=15%
+OOMScoreAdjust=500
+
+[Install]
+WantedBy=multi-user.target

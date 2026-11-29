@@ -104,7 +104,7 @@
       },
       "panels": {
         "title": "Panels (experimental)",
-        "description": "Each panel's own wired loads, through an agent installed on the panel.",
+        "description": "Each panel's own wired lights, through an agent installed on the panel (experimental).",
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -140,9 +140,15 @@
                 },
                 "token": {
                   "title": "Agent token",
-                  "description": "The secret the agent on this panel was installed with.",
+                  "description": "The 64-character secret the agent was installed with (install-panel-agent.sh prints it).",
                   "type": "string",
-                  "required": true
+                  "required": true,
+                  "pattern": "^[0-9a-fA-F]{64}$"
+                },
+                "motion": {
+                  "title": "Show the panel's motion sensor",
+                  "type": "boolean",
+                  "default": false
                 }
               }
             }
