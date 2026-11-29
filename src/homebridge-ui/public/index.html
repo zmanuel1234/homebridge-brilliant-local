@@ -223,7 +223,12 @@
       return rows.get(host);
     };
 
+    let lastFound = 0; // panels the last search found, for its message
     function renderPanels() {
+      if (lastFound) {
+        const notSet = found.filter((f) => !devices().some((d) => d && d.host === f.host)).length;
+        message($('bl-find-result'), true, 'Found ' + lastFound + ' panel(s)' + (notSet ? ', ' + notSet + ' not set up yet.' : ', all set up.'));
+      }
       const box = $('bl-panels');
       box.replaceChildren();
       const configured = devices();
@@ -257,7 +262,7 @@
       }
       // Ticked while there's no switch list yet, unless changed in this row.
       if (!r.readTouched) r.read = !(status.switches && status.switches.length);
-      const name = el('input', { type: 'text', class: 'form-control form-control-sm', style: 'max-width: 12rem', value: r.name, 'aria-label': 'Panel name' });
+      const name = el('input', { type: 'text', class: 'form-control form-control-sm', style: 'width: 16rem; max-width: 100%', value: r.name, 'aria-label': 'Panel name' });
       name.addEventListener('input', () => { r.name = name.value; r.typed = true; });
       const pw = el('input', { type: 'password', class: 'form-control form-control-sm', style: 'max-width: 14rem', placeholder: 'Panel root password', autocomplete: 'new-password', value: r.password });
       pw.addEventListener('input', () => { r.password = pw.value; });
@@ -341,6 +346,7 @@
       if (answer.ok) found = answer.panels;
       const fresh = (answer.panels || []).filter((p) => !devices().some((d) => d.host === p.host)).length;
       message($('bl-find-result'), answer.ok && !!answer.panels.length, answer.ok ? (answer.message || ('Found ' + answer.panels.length + ' panel(s)' + (fresh ? ', ' + fresh + ' not set up yet.' : ', all set up.'))) : answer.message);
+      lastFound = answer.ok ? answer.panels.length : 0;
       renderPanels();
     });
 
