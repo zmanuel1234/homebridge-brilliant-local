@@ -146,7 +146,8 @@ export class SetupRoutes {
       const token = typeof body?.token === 'string' && /^[0-9a-f]{64}$/i.test(body.token) ? body.token.toLowerCase() : newToken();
       shell = await this.d.connect(h, pw);
       const answer: Answer = { ok: true, message: '', host: h, port: p, token };
-      answer.panelName = done.panelName = await this.d.readPanelName(shell);
+      // Only for a new panel: a reinstall keeps the name it has.
+      if (body?.readName === true) answer.panelName = done.panelName = await this.d.readPanelName(shell);
       if (body?.readSwitches === true) {
         const read = await this.d.readMesh(shell);
         answer.keysFile = done.keysFile = this.d.writeKeysFile(this.d.storagePath, read.text);

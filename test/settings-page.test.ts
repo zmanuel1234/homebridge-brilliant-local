@@ -91,7 +91,7 @@ test('discover: panels with their home told apart, never the home ids themselves
 
 test('set up a panel: one login reads the switches (keys file written) and installs the agent; nothing secret comes back', async () => {
   const { routes, calls, shell } = setup();
-  const answer = await routes.setUpPanel({ host: '192.0.2.10', password: 'emailed-pw', readSwitches: true });
+  const answer = await routes.setUpPanel({ host: '192.0.2.10', password: 'emailed-pw', readSwitches: true, readName: true });
   assert.equal(answer.ok, true, answer.message);
   assert.match(String(answer.token), /^[0-9a-f]{64}$/);
   assert.equal(answer.port, 38765);
@@ -282,4 +282,12 @@ test('settings page: wired up in the schema and the package; builds its text wit
     assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'public', 'index.html')));
     assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'public', 'edits.js')));
   }
+});
+
+test('set up a panel: the panel\'s name is read only when asked (a new panel), not on a reinstall', async () => {
+  let reads = 0;
+  const { routes } = setup({ readPanelName: async () => (reads++, 'Living Room Control') });
+  const reinstall = await routes.setUpPanel({ host: '192.0.2.10', password: 'x' });
+  assert.equal(reinstall.panelName, undefined);
+  assert.equal(reads, 0);
 });

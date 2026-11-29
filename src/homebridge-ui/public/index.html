@@ -9,8 +9,8 @@
   #bl-setup .bl-step { padding-top: 0.75rem; margin-top: 0.75rem; border-top: 1px solid rgba(128, 128, 128, 0.25); }
   #bl-setup .bl-num {
     display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
-    width: 1.5rem; height: 1.5rem; border-radius: 50%; font-size: 0.8rem; font-weight: 600;
-    background-color: var(--bs-primary, #4caf50); color: #fff;
+    width: 1.5rem; height: 1.5rem; padding: 0; border-radius: 50%; font-size: 0.8rem; font-weight: 600;
+    pointer-events: none; /* the theme colours it as a primary button (btn-primary); it isn't one */
   }
   #bl-setup .bl-row { padding: 0.5rem 0; border-bottom: 1px solid rgba(128, 128, 128, 0.25); }
   #bl-setup .bl-row:last-child { border-bottom: 0; }
@@ -32,7 +32,7 @@
     <!-- 1. The Bluetooth radio service -->
     <div class="bl-step">
       <div class="d-flex align-items-center gap-2 mb-1">
-        <span class="bl-num">1</span><h6 class="mb-0">Bluetooth radio</h6><span id="bl-badge-1" class="badge bg-secondary">Checking…</span>
+        <span class="bl-num btn-primary" aria-hidden="true">1</span><h6 class="mb-0">Bluetooth radio</h6><span id="bl-badge-1" class="badge bg-secondary">Checking…</span>
       </div>
       <p class="small mb-1" id="bl-helper-status">Checking…</p>
       <div id="bl-helper-install" style="display: none">
@@ -51,7 +51,7 @@
     <!-- 2. Panels -->
     <div class="bl-step">
       <div class="d-flex align-items-center gap-2 mb-1">
-        <span class="bl-num">2</span><h6 class="mb-0">Panels</h6><span id="bl-badge-2" class="badge bg-secondary">Checking…</span>
+        <span class="bl-num btn-primary" aria-hidden="true">2</span><h6 class="mb-0">Panels</h6><span id="bl-badge-2" class="badge bg-secondary">Checking…</span>
       </div>
       <p class="small bl-muted mb-2">For each panel: in the Brilliant app, turn on <strong>Root SSH</strong> for it (on the panel: Settings → Advanced Settings →
         Root SSH Login). Enter the panel's root password (the one Brilliant emails, or the one you set) and press <strong>Set up</strong>.
@@ -70,7 +70,7 @@
     <!-- 3. Switches -->
     <div class="bl-step">
       <div class="d-flex align-items-center gap-2 mb-1">
-        <span class="bl-num">3</span><h6 class="mb-0">Switches</h6><span id="bl-badge-3" class="badge bg-secondary">Checking…</span>
+        <span class="bl-num btn-primary" aria-hidden="true">3</span><h6 class="mb-0">Switches</h6><span id="bl-badge-3" class="badge bg-secondary">Checking…</span>
       </div>
       <div id="bl-switches" class="small">Checking…</div>
     </div>
@@ -270,7 +270,7 @@
         homebridge.showSpinner();
         const answer = await ask('/setup-panel', {
           host, port: device && device.port ? device.port : undefined, token: device ? device.token : undefined,
-          password: r.password, readSwitches: r.read, installAgent: true,
+          password: r.password, readSwitches: r.read, installAgent: true, readName: !device,
         });
         r.password = '';
         r.busy = false;
@@ -366,7 +366,8 @@
       if (m.discover === false) box.append(el('div', { class: 'alert alert-warning mb-2', text: '"Add the switches listed in the keys file" is off below: only the lights listed there by hand are added.' }));
       box.append(el('p', { class: 'bl-muted mb-1', text: 'Each switch with a light becomes a dimmable light in Home. Companions (extra switches for a light on another switch) never get a light of their own, but their motion sensor can be shown.' }));
 
-      const table = el('table', { class: 'table table-sm align-middle' });
+      const table = el('table', { class: 'table table-sm align-middle mb-0' });
+      const scroll = el('div', { class: 'table-responsive' }, table);
       table.append(el('thead', {}, el('tr', {}, ...['Address', 'Kind', 'Name in Home', 'Motion sensor', 'Hide'].map((t) => el('th', { text: t })))));
       const body = el('tbody');
       for (const s of list) {
@@ -389,7 +390,7 @@
           el('td', {}, hideBox)));
       }
       table.append(body);
-      box.append(table);
+      box.append(scroll);
       if (m.motionAll === true) box.append(el('p', { class: 'bl-muted mt-1 mb-0', text: '"A motion sensor for every switch" is on below, so every switch has one.' }));
     }
 
