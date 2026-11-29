@@ -32,6 +32,7 @@
     "helper/*.service",
     "agent/*.py",
     "agent/*.service",
+    "tools/extract-mesh.py",
     "config.schema.json",
     "README.md",
     "CHANGELOG.md",

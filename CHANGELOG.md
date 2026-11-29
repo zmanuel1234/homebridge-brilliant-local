@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+The switches set themselves up from the keys file: no addresses to type.
+
+- `tools/extract-mesh.py` writes the keys file from one of your panels (read-only there) and now also lists every switch: its mesh address, its name in the Brilliant app, and whether it has a light or is a companion. It prints that list, never the keys.
+- With `mesh.discover` (on by default), each switch with a light becomes a dimmable light named as in the app, and companions are recognised and never sent a command. The settings still win, by address: `mesh.lights` renames a light, the new `mesh.hide` leaves a switch out, and `mesh.companions` marks one as a companion.
+- New `mesh.motionAll`: a motion sensor for every switch.
+- A keys file without the list (made by hand) works as before.
+
 ## 0.2.0-beta.2 - 2026-11-29
 
 Fixes from independent reviews of 0.2.0-beta.1, and the panels' own lights (experimental).

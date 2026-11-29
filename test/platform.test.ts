@@ -20,6 +20,7 @@ import {
   parseSettings,
 } from '../src/config.js';
 import { MeshMotionSensor } from '../src/accessories.js';
+import type { DiscoveredSwitch } from '../src/mesh/devices.js';
 import { BrilliantLocalPlatform } from '../src/platform.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from '../src/settings.js';
 import { SimulatedMesh } from './helpers/simulated-mesh.js';
@@ -52,10 +53,21 @@ test('settings: a full mesh section is read as given, with defaults for the rest
       { address: 15, name: 'Stairs motion' },
     ],
     companions: [],
+    discover: true,
+    hide: [],
+    motionAll: false,
     address: DEFAULT_MESH_ADDRESS,
     radioSocket: DEFAULT_RADIO_SOCKET,
     pollSeconds: DEFAULT_POLL_SECONDS,
   });
+});
+
+test('settings: switches to hide, a motion sensor for every switch, and turning the keys file\'s list off', () => {
+  const { settings, errors } = parseSettings({ mesh: { keysFile: '/k', hide: [50, 50, null, 'x'], motionAll: true, discover: false } });
+  assert.deepEqual(settings.mesh.hide, [50]);
+  assert.equal(settings.mesh.motionAll, true);
+  assert.equal(settings.mesh.discover, false);
+  assert.deepEqual(errors, ['mesh.hide: "x" is not a mesh address (1 to 32767)']);
 });
 
 test('settings: a companion can never be a light (it would be commanded); it can be a motion sensor', () => {
@@ -182,7 +194,7 @@ function definePlatformTests(hap: Hap): void {
     ],
   };
 
-  function homebridge(config: Record<string, unknown>, options: { cached?: PlatformAccessory[]; sim?: SimulatedMesh; real?: boolean } = {}) {
+  function homebridge(config: Record<string, unknown>, options: { cached?: PlatformAccessory[]; sim?: SimulatedMesh; real?: boolean; devices?: DiscoveredSwitch[] } = {}) {
     const api = new EventEmitter() as EventEmitter & Record<string, unknown>;
     const calls = { registered: [] as PlatformAccessory[], updated: [] as PlatformAccessory[], unregistered: [] as PlatformAccessory[] };
     const lines: string[] = [];
@@ -202,7 +214,7 @@ function definePlatformTests(hap: Hap): void {
       ['info', 'warn', 'error', 'debug'].map((level) => [level, (...args: unknown[]) => lines.push(`${level}: ${args.join(' ')}`)]),
     ) as unknown as Logging;
     const sim = options.sim ?? new SimulatedMesh();
-    const overrides = options.real ? {} : { radio: sim, credentials: sim.creds, sequence: { n: 1, take(c = 1) { const f = this.n; this.n += c; return f; } }, pollGapMs: 1, replyTimeoutMs: 40, attempts: 2 };
+    const overrides = options.real ? {} : { radio: sim, credentials: sim.creds, devices: options.devices, sequence: { n: 1, take(c = 1) { const f = this.n; this.n += c; return f; } }, pollGapMs: 1, replyTimeoutMs: 40, attempts: 2 };
     started.push(api);
     const platform = new BrilliantLocalPlatform(log, { platform: PLATFORM_NAME, ...config } as PlatformConfig, api as unknown as API, overrides);
     for (const a of options.cached ?? []) platform.configureAccessory(a);
@@ -266,6 +278,49 @@ function definePlatformTests(hap: Hap): void {
     assert.equal(hall.getService(hap.Service.AccessoryInformation)?.getCharacteristic(hap.Characteristic.SerialNumber).value, 'mesh-31');
     assert.ok(accessory('Stairs Top Motion').getService(hap.Service.MotionSensor));
     api.emit('shutdown');
+  });
+
+  const FOUND: DiscoveredSwitch[] = [
+    { address: 31, name: 'Main Hallway Front', role: 'light' },
+    { address: 34, name: 'Stairs Pendant Downstairs', role: 'light' },
+    { address: 35, name: 'Stairs Pendant Upstairs', role: 'companion' },
+    { address: 50, name: null, role: 'light' },
+  ];
+
+  test('platform: the switches listed in the keys file are added, with the settings\' names, hidden ones and companions applied', async () => {
+    const sim = new SimulatedMesh();
+    const sw = Object.fromEntries([31, 34, 35, 50].map((a) => [a, sim.addSwitch(a, { on: false, level: 1000 })]));
+    const { calls, lines, accessory } = homebridge(
+      { mesh: { enabled: true, keysFile: '/k', lights: [{ address: 34, name: 'Ceiling Light' }], hide: [31], motionAll: true } },
+      { sim, devices: FOUND },
+    );
+    assert.deepEqual(calls.registered.map((a) => a.displayName).sort(), [
+      'Brilliant switch 50',
+      'Brilliant switch 50 Motion',
+      'Ceiling Light',
+      'Ceiling Light Motion',
+      'Stairs Pendant Upstairs Motion',
+    ]);
+    const log = lines.join('\n');
+    assert.match(log, /the keys file lists 4 switch\(es\): 3 with a light, 1 companion/);
+    assert.match(log, /hidden in the settings: 31/);
+    assert.match(log, /Mesh: 2 light\(s\) and 3 motion sensor\(s\)/);
+    await sleep(60);
+    assert.equal(sw[35].received.length, 0, 'the companion is never sent anything');
+    assert.equal(sw[31].received.length, 0, 'a hidden switch is never read');
+    assert.ok(sw[34].received.length > 0 && sw[50].received.length > 0, 'the lights are read');
+    assert.ok(accessory('Ceiling Light'));
+  });
+
+  test('platform: a light from the settings that the keys file calls a companion is left out', () => {
+    const { calls, lines } = homebridge({ mesh: { enabled: true, keysFile: '/k', lights: [{ address: 35, name: 'Upstairs' }], discover: true } }, { devices: FOUND });
+    assert.ok(!calls.registered.some((a) => a.displayName === 'Upstairs'));
+    assert.match(lines.join('\n'), /Upstairs \(35\) is a companion according to the keys file/);
+  });
+
+  test('platform: with discover off, only the switches in the settings are added', () => {
+    const { calls } = homebridge({ mesh: { ...MESH, discover: false } }, { devices: FOUND });
+    assert.deepEqual(calls.registered.map((a) => a.displayName).sort(), ['Main Hallway', 'Main Hallway Motion', 'Stairs Top Motion', 'Stairway Pendant']);
   });
 
   test('platform: the first poll reads every light\'s state from the switches', async () => {

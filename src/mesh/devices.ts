@@ -1,0 +1,122 @@
+// The switches listed in the keys file (written by the panel extractor), and how they combine
+// with the settings: the keys file says which switches exist, the settings rename or hide them.
+import type { MeshAddress, MeshSettings, NamedAddress } from '../config.js';
+import { isMeshAddress } from '../config.js';
+
+/** A switch with its own light ("light"), or one that only forwards its touches to another ("companion"). */
+export type SwitchRole = 'light' | 'companion';
+
+export interface DiscoveredSwitch {
+  address: MeshAddress;
+  /** Its name in the Brilliant app, if the extractor could read it. */
+  name: string | null;
+  role: SwitchRole;
+}
+
+export interface ParsedDevices {
+  devices: DiscoveredSwitch[];
+  /** Entries left out, and why (no names of keys or key values). */
+  problems: string[];
+}
+
+/** The optional `devices` list of the keys file. A file without one (made by hand) lists no switches. */
+export function parseDevices(data: Record<string, unknown>): ParsedDevices {
+  const raw = data.devices;
+  if (raw === undefined) return { devices: [], problems: [] };
+  if (!Array.isArray(raw)) return { devices: [], problems: ['devices in the keys file is not a list; no switches added from it'] };
+  const devices: DiscoveredSwitch[] = [];
+  const problems: string[] = [];
+  raw.forEach((item: unknown, i) => {
+    const at = `devices[${i}] in the keys file`;
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      problems.push(`${at} is not an object`);
+      return;
+    }
+    const d = item as Record<string, unknown>;
+    if (!isMeshAddress(d.address)) {
+      problems.push(`${at}: address must be a whole number from 1 to 32767`);
+      return;
+    }
+    if (d.role !== 'light' && d.role !== 'companion') {
+      problems.push(`${at}: role must be "light" or "companion"`);
+      return;
+    }
+    if (devices.some((x) => x.address === d.address)) {
+      problems.push(`${at}: address ${d.address} is listed twice`);
+      return;
+    }
+    const name = typeof d.name === 'string' && d.name.trim() !== '' ? d.name.trim() : null;
+    devices.push({ address: d.address, name, role: d.role });
+  });
+  return { devices, problems };
+}
+
+export interface ResolvedMesh {
+  lights: NamedAddress[];
+  motionSensors: NamedAddress[];
+  /** Never sent a command. */
+  companions: MeshAddress[];
+  /** For the log, as information: switches hidden. */
+  notes: string[];
+  /** For the log, as warnings: settings that were set aside. */
+  problems: string[];
+}
+
+const byAddress = (a: NamedAddress, b: NamedAddress) => a.address - b.address;
+
+/**
+ * The accessories to show. Switches from the keys file come first (when `discover` is on); the
+ * settings then apply by address: a light or motion sensor listed there gives its name, a hidden
+ * address shows nothing, and a companion is never a light.
+ */
+export function resolveMesh(s: MeshSettings, found: DiscoveredSwitch[]): ResolvedMesh {
+  const notes: string[] = [];
+  const problems: string[] = [];
+  // Companions in the keys file are always companions, whether or not its switches are added.
+  const companions = new Set(s.companions);
+  for (const d of found) if (d.role === 'companion') companions.add(d.address);
+  if (found.some((d) => d.address === s.address)) {
+    problems.push(`mesh.address ${s.address} is also a switch's address in the keys file; change the plugin's mesh address (that switch is left out)`);
+  }
+  const switches = s.discover ? found.filter((d) => d.address !== s.address) : [];
+  const hidden = new Set(s.hide);
+  const defaultName = (d: DiscoveredSwitch) => d.name ?? `Brilliant switch ${d.address}`;
+  const renamed = new Map(s.lights.map((l) => [l.address, l.name]));
+
+  const lights = new Map<MeshAddress, string>();
+  for (const d of switches) {
+    if (d.role !== 'light' || hidden.has(d.address)) continue;
+    if (companions.has(d.address)) continue; // listed as a companion in the settings: the user's call
+    lights.set(d.address, renamed.get(d.address) ?? defaultName(d));
+  }
+  for (const l of s.lights) {
+    if (hidden.has(l.address) || lights.has(l.address)) continue;
+    if (companions.has(l.address)) {
+      // Companions from the settings were already refused when the settings were read.
+      problems.push(`mesh.lights: ${l.name} (${l.address}) is a companion according to the keys file, so it's left out of the lights; use its load switch's address`);
+      continue;
+    }
+    lights.set(l.address, l.name);
+  }
+
+  const motion = new Map<MeshAddress, string>();
+  if (s.motionAll) {
+    for (const d of switches) {
+      if (hidden.has(d.address)) continue;
+      motion.set(d.address, `${lights.get(d.address) ?? defaultName(d)} Motion`);
+    }
+  }
+  for (const m of s.motionSensors) if (!hidden.has(m.address)) motion.set(m.address, m.name);
+
+  const shown = new Set([...lights.keys(), ...motion.keys()]);
+  const hiddenHere = [...hidden].filter((a) => !shown.has(a) && (switches.some((d) => d.address === a) || s.lights.some((l) => l.address === a) || s.motionSensors.some((m) => m.address === a)));
+  if (hiddenHere.length) notes.push(`hidden in the settings: ${hiddenHere.sort((a, b) => a - b).join(', ')}`);
+
+  return {
+    lights: [...lights].map(([address, name]) => ({ address, name })).sort(byAddress),
+    motionSensors: [...motion].map(([address, name]) => ({ address, name })).sort(byAddress),
+    companions: [...companions].sort((a, b) => a - b),
+    notes,
+    problems,
+  };
+}

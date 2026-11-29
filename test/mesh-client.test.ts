@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MeshClient, MeshTimeoutError } from '../src/mesh/client.js';
+import { MeshClient, MeshTimeoutError, RefusedTargetError } from '../src/mesh/client.js';
 import { loadKeysFile, parseKeys } from '../src/mesh/keys.js';
 import * as msg from '../src/mesh/messages.js';
 import { SequenceStore, SequenceExhaustedError, MAX_SEQ } from '../src/mesh/sequence.js';
@@ -27,6 +27,17 @@ function setup(options: { attempts?: number } = {}) {
   const client = new MeshClient(mesh.creds, mesh, seq, { address: PLUGIN, replyTimeoutMs: 50, attempts: options.attempts ?? 4 });
   return { mesh, client, seq };
 }
+
+test('client: a companion is never sent anything, whatever asks', async () => {
+  const mesh = new SimulatedMesh();
+  const seq = new Counter();
+  const client = new MeshClient(mesh.creds, mesh, seq, { address: PLUGIN, replyTimeoutMs: 50, neverSend: [35] });
+  const sw = mesh.addSwitch(35);
+  await assert.rejects(client.setOnOff(35, true), RefusedTargetError);
+  await assert.rejects(client.getLevel(35), RefusedTargetError);
+  assert.equal(sw.received.length, 0);
+  assert.equal(seq.n, 1, 'no sequence number used');
+});
 
 test('client: on/off and brightness commands reach the switch and return its new state', async () => {
   const { mesh, client } = setup();
