@@ -1,0 +1,363 @@
+<div class="card card-body mb-3" id="bl-setup">
+  <h5 class="mb-1">Setup</h5>
+  <p class="small text-muted mb-3">Three steps, in order. Nothing here is saved until you press <strong>Save</strong> at the bottom;
+    every setting it fills in is also in the form below, where you can change it.</p>
+
+  <!-- 1. The Bluetooth radio service -->
+  <h6 class="mb-1">1. Bluetooth radio</h6>
+  <p class="small mb-1" id="bl-helper-status">Checking…</p>
+  <div id="bl-helper-install" style="display: none">
+    <p class="small text-muted mb-1">The switches are reached through a small service on this computer that uses its Bluetooth.
+      Install it once: copy this command, open the Homebridge UI's <strong>Terminal</strong> (the <code>&gt;_</code> icon at the top),
+      paste it and press Enter. It asks for this computer's password. Then press <strong>Check again</strong>.</p>
+    <div class="d-flex flex-wrap align-items-center">
+      <input id="bl-helper-command" type="text" class="form-control form-control-sm me-2 mb-1" readonly style="font-family: monospace; font-size: 11px; max-width: 40rem">
+      <button id="bl-helper-copy" type="button" class="btn btn-primary btn-sm m-0 mb-1 me-2">Copy</button>
+      <button id="bl-helper-check" type="button" class="btn btn-outline-secondary btn-sm m-0 mb-1">Check again</button>
+    </div>
+  </div>
+  <div id="bl-helper-result" class="small mt-1" style="display: none"></div>
+
+  <!-- 2. Panels -->
+  <h6 class="mt-3 mb-1">2. Panels</h6>
+  <p class="small text-muted mb-1">For each panel: in the Brilliant app, turn on <strong>Root SSH</strong> for it (on the panel: Settings → Advanced Settings →
+    Root SSH Login). Brilliant emails you a password; enter it here and press <strong>Set up</strong>. The first panel you set up also
+    reads your switches. When it's done, turn Root SSH off again.</p>
+  <div class="mb-2">
+    <button id="bl-find" type="button" class="btn btn-outline-primary btn-sm m-0">Find panels</button>
+    <span class="small text-muted ms-2">or add one by address:</span>
+    <input id="bl-add-host" type="text" class="form-control form-control-sm d-inline-block ms-1" style="width: 10rem" placeholder="192.0.2.20">
+    <button id="bl-add" type="button" class="btn btn-outline-secondary btn-sm m-0 ms-1">Add</button>
+  </div>
+  <div id="bl-find-result" class="small mb-2" style="display: none"></div>
+  <div id="bl-panels"></div>
+
+  <!-- 3. Switches -->
+  <h6 class="mt-3 mb-1">3. Switches</h6>
+  <div id="bl-switches" class="small">Checking…</div>
+
+  <!-- A report for an issue -->
+  <div class="mt-3">
+    <button id="bl-report" type="button" class="btn btn-outline-secondary btn-sm m-0">Copy a report</button>
+    <span class="small text-muted ms-2">for a problem report</span>
+  </div>
+  <div id="bl-report-box" class="mt-2" style="display: none">
+    <p class="small mb-1" id="bl-report-note"></p>
+    <textarea id="bl-report-text" class="form-control" rows="8" readonly style="font-family: monospace; font-size: 11px"></textarea>
+    <p class="small text-muted mt-1 mb-0">For a <a href="https://github.com/zmanuel1234/homebridge-brilliant-local/issues/new?template=bug-report.yml"
+      target="_blank" rel="noopener">problem report on GitHub</a>: look it over, then paste it in the Report box.</p>
+  </div>
+</div>
+
+<script src="edits.js"></script>
+<script>
+  (async () => {
+    const { homebridge, BrilliantEdits: edits } = window;
+    const $ = (id) => document.getElementById(id);
+    const el = (tag, props = {}, ...children) => {
+      const e = document.createElement(tag);
+      for (const [k, v] of Object.entries(props)) {
+        if (k === 'class') e.className = v;
+        else if (k === 'text') e.textContent = v;
+        else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+        else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? '' : v);
+      }
+      for (const c of children) if (c) e.append(c);
+      return e;
+    };
+    const message = (box, ok, text) => {
+      box.className = 'small mt-1 ' + (ok ? 'text-success' : 'text-danger');
+      box.textContent = text;
+      box.style.display = text ? 'block' : 'none';
+    };
+    async function ask(path, body) {
+      try {
+        return await homebridge.request(path, body || {});
+      } catch (e) {
+        return { ok: false, message: 'The settings server didn\'t answer: ' + (e && e.message ? e.message : e) };
+      }
+    }
+
+    // ---------------------------------------------------------------- the settings being edited
+
+    let config = {};
+    try {
+      const blocks = await homebridge.getPluginConfig();
+      if (!blocks.length) {
+        // A new install has no settings block yet, and the form only shows an existing one
+        config = { name: 'Brilliant Local' };
+        await homebridge.updatePluginConfig([config]);
+      } else {
+        config = blocks[0];
+      }
+    } catch (e) { /* the form shows what the UI has */ }
+    homebridge.addEventListener('configChanged', (event) => {
+      config = (event.data && event.data[0]) || {};
+      renderPanels();
+      renderSwitches();
+    });
+    async function save(change) {
+      change(config);
+      await homebridge.updatePluginConfig([config]);
+      renderPanels();
+      renderSwitches();
+    }
+    const mesh = () => (config.mesh = config.mesh || {});
+    const panelsCfg = () => (config.panels = config.panels || {});
+    const devices = () => (panelsCfg().devices = Array.isArray(panelsCfg().devices) ? panelsCfg().devices : []);
+
+    // ---------------------------------------------------------------- status
+
+    let status = { helper: null, panels: [], switches: null, keysProblem: '' };
+    const live = new Map(); // host -> { agent, rootSsh }
+    async function refresh() {
+      const answer = await ask('/status', {
+        panels: devices().map((d) => ({ host: d.host, port: d.port })),
+        keysFile: mesh().keysFile,
+      });
+      if (!answer.ok) {
+        $('bl-helper-status').textContent = answer.message;
+        return;
+      }
+      status = answer;
+      for (const p of answer.panels) live.set(p.host, p);
+      renderHelper();
+      renderPanels();
+      renderSwitches();
+    }
+
+    function renderHelper() {
+      const h = status.helper;
+      const box = $('bl-helper-status');
+      if (h && h.running && h.socket) {
+        box.className = 'small mb-1 text-success';
+        box.textContent = 'The Bluetooth radio service is running.';
+        $('bl-helper-install').style.display = 'none';
+      } else {
+        box.className = 'small mb-1 text-warning';
+        box.textContent = h && h.running ? 'The Bluetooth radio service is running but not ready yet.' : 'The Bluetooth radio service isn\'t installed (or isn\'t running).';
+        $('bl-helper-command').value = status.helperCommand || '';
+        $('bl-helper-install').style.display = 'block';
+      }
+    }
+
+    $('bl-helper-copy').addEventListener('click', async () => {
+      const box = $('bl-helper-command');
+      let copied = false;
+      try { await navigator.clipboard.writeText(box.value); copied = true; } catch (e) { /* not allowed here: select it instead */ }
+      if (!copied) { box.focus(); box.select(); }
+      message($('bl-helper-result'), true, copied ? 'Copied.' : 'Selected: press Ctrl+C (Cmd+C on a Mac) to copy.');
+    });
+    $('bl-helper-check').addEventListener('click', async () => {
+      homebridge.showSpinner();
+      await refresh();
+      homebridge.hideSpinner();
+      const h = status.helper;
+      message($('bl-helper-result'), !!(h && h.running && h.socket), h && h.running && h.socket ? '' : 'Not running yet. If the command printed an error, it says what to do.');
+    });
+
+    // ---------------------------------------------------------------- panels
+
+    let found = []; // hosts announced on the network, not yet in the settings
+    // What each panel's row holds, kept when the rows are drawn again (after a save, say)
+    const rows = new Map(); // host -> { name, password, read, message, ok, busy }
+    const row = (host) => {
+      if (!rows.has(host)) rows.set(host, { name: '', typed: false, password: '', read: null, message: '', ok: true, busy: false });
+      return rows.get(host);
+    };
+
+    function renderPanels() {
+      const box = $('bl-panels');
+      box.replaceChildren();
+      const configured = devices();
+      const hosts = [...configured.map((d) => d && d.host).filter(Boolean), ...found.filter((f) => !configured.some((d) => d && d.host === f.host)).map((f) => f.host)];
+      if (!hosts.length) {
+        box.append(el('p', { class: 'small text-muted mb-0', text: 'No panels yet: press Find panels.' }));
+        return;
+      }
+      const offered = []; // default names given to new panels in this list
+      for (const host of hosts) box.append(panelRow(host, configured.find((d) => d && d.host === host), offered));
+    }
+
+    function panelRow(host, device, offered) {
+      const r = row(host);
+      const state = live.get(host);
+      const other = found.find((f) => f.host === host && f.home > 1);
+      const facts = [];
+      if (device) facts.push(state ? (state.agent ? 'agent running' : 'agent not answering') : 'checking…');
+      else facts.push('not set up');
+      if (state && state.rootSsh) facts.push('Root SSH is ON: turn it off in the Brilliant app when you\'re done');
+      if (other) facts.push('belongs to another Brilliant home');
+
+      // The name follows the settings (it may be changed in the form below) until typed here.
+      if (!r.typed) {
+        r.name = device && device.name ? device.name : edits.freePanelName(config, offered);
+        if (!device) offered.push(r.name);
+      }
+      if (r.read === null) r.read = !(status.switches && status.switches.length);
+      const name = el('input', { type: 'text', class: 'form-control form-control-sm me-2 mb-1', style: 'max-width: 12rem', value: r.name, 'aria-label': 'Panel name' });
+      name.addEventListener('input', () => { r.name = name.value; r.typed = true; });
+      const pw = el('input', { type: 'password', class: 'form-control form-control-sm me-2 mb-1', style: 'max-width: 14rem', placeholder: 'Root SSH password', autocomplete: 'new-password', value: r.password });
+      pw.addEventListener('input', () => { r.password = pw.value; });
+      const read = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-read-' + host, checked: r.read });
+      read.addEventListener('change', () => { r.read = read.checked; });
+      const result = el('div', { class: 'small ' + (r.ok ? 'text-success' : 'text-danger'), text: r.message, style: r.message ? '' : 'display: none' });
+      const go = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0 mb-1 me-2', text: device ? 'Reinstall agent' : 'Set up', disabled: r.busy });
+      const remove = device ? el('button', { type: 'button', class: 'btn btn-outline-danger btn-sm m-0 mb-1', text: 'Remove agent', disabled: r.busy }) : null;
+      const say = (ok, text) => { r.ok = ok; r.message = text; renderPanels(); };
+
+      go.addEventListener('click', async () => {
+        const panelName = r.name.trim() || host;
+        if (edits.nameTaken(config, panelName, host)) {
+          say(false, 'Another panel is already called "' + panelName + '": choose another name.');
+          return;
+        }
+        r.busy = true;
+        say(true, '');
+        homebridge.showSpinner();
+        const answer = await ask('/setup-panel', {
+          host, port: device && device.port ? device.port : undefined, token: device ? device.token : undefined,
+          password: r.password, readSwitches: r.read, installAgent: true,
+        });
+        r.password = '';
+        r.busy = false;
+        homebridge.hideSpinner();
+        // The switches read before a later step failed are still saved: the keys file exists.
+        if (answer.keysFile) await save((c) => edits.useKeysFile(c, answer.keysFile));
+        if (answer.switches) {
+          status.switches = answer.switches;
+          r.read = false;
+        }
+        if (answer.ok) {
+          await save((c) => edits.savePanel(c, host, panelName, answer.token, answer.port));
+          found = found.filter((f) => f.host !== host);
+          await refresh();
+        }
+        let text = answer.message;
+        if (answer.ok && answer.agent === false && answer.agentLog) text += ' The agent\'s last lines on the panel: ' + answer.agentLog;
+        if (!answer.ok && answer.keysFile) text += ' Your switches were read and saved, though: see step 3.';
+        say(answer.ok, text);
+      });
+
+      if (remove) {
+        remove.addEventListener('click', async () => {
+          if (!r.password) {
+            say(false, 'Enter the panel\'s Root SSH password first.');
+            return;
+          }
+          r.busy = true;
+          say(true, '');
+          homebridge.showSpinner();
+          const answer = await ask('/remove-agent', { host, password: r.password });
+          r.password = '';
+          r.busy = false;
+          homebridge.hideSpinner();
+          await refresh();
+          say(answer.ok, answer.ok ? answer.message + ' Remove the panel from the settings below too, if you like.' : answer.message);
+        });
+      }
+
+      return el('div', { class: 'border rounded p-2 mb-2' },
+        el('div', { class: 'mb-1' }, el('strong', { text: host }), el('span', { class: 'small text-muted ms-2', text: facts.join(' · ') })),
+        el('div', { class: 'd-flex flex-wrap align-items-center' }, name, pw, go, remove),
+        el('div', { class: 'form-check small' }, read, el('label', { class: 'form-check-label', for: 'bl-read-' + host, text: 'Read my switches from this panel (needed once; again after adding or renaming switches in the Brilliant app)' })),
+        result);
+    }
+
+    $('bl-find').addEventListener('click', async () => {
+      $('bl-find').disabled = true;
+      homebridge.showSpinner();
+      const answer = await ask('/discover');
+      homebridge.hideSpinner();
+      $('bl-find').disabled = false;
+      if (answer.ok) found = answer.panels;
+      const fresh = (answer.panels || []).filter((p) => !devices().some((d) => d.host === p.host)).length;
+      message($('bl-find-result'), answer.ok && !!answer.panels.length, answer.ok ? (answer.message || ('Found ' + answer.panels.length + ' panel(s)' + (fresh ? ', ' + fresh + ' not set up yet.' : ', all set up.'))) : answer.message);
+      renderPanels();
+    });
+
+    $('bl-add').addEventListener('click', () => {
+      const host = $('bl-add-host').value.trim();
+      if (!host) return;
+      if (!found.some((f) => f.host === host) && !devices().some((d) => d.host === host)) found.push({ host, home: 0 });
+      $('bl-add-host').value = '';
+      renderPanels();
+    });
+
+    // ---------------------------------------------------------------- switches
+
+    function renderSwitches() {
+      const box = $('bl-switches');
+      box.replaceChildren();
+      const list = status.switches;
+      if (!list || !list.length) {
+        box.append(el('p', { class: 'text-muted mb-0', text: status.keysProblem === 'no keys file yet' || !list
+          ? 'Your switches appear here once a panel has been set up with "Read my switches" ticked.'
+          : 'The keys file lists no switches: set up a panel again with "Read my switches" ticked.' }));
+        return;
+      }
+      const m = mesh();
+      const hidden = new Set(Array.isArray(m.hide) ? m.hide : []);
+      const renamed = new Map((Array.isArray(m.lights) ? m.lights : []).filter((l) => l && l.address).map((l) => [l.address, l.name]));
+      const motion = new Map((Array.isArray(m.motionSensors) ? m.motionSensors : []).filter((s) => s && s.address).map((s) => [s.address, s.name]));
+      if (m.enabled !== true || !m.keysFile) box.append(el('p', { class: 'text-warning mb-1', text: 'The switches are found but not turned on yet: set up a panel with "Read my switches" ticked, or turn on "Enable the mesh switches" below and set the keys file.' }));
+      if (m.discover === false) box.append(el('p', { class: 'text-warning mb-1', text: '"Add the switches listed in the keys file" is off below: only the lights listed there by hand are added.' }));
+      box.append(el('p', { class: 'text-muted mb-1', text: 'Each switch with a light becomes a dimmable light in Home. Companions (extra switches for a light on another switch) never get a light of their own, but their motion sensor can be shown.' }));
+
+      const table = el('table', { class: 'table table-sm mb-0' });
+      table.append(el('thead', {}, el('tr', {}, ...['Address', 'Kind', 'Name in Home', 'Motion sensor', 'Hide'].map((t) => el('th', { text: t })))));
+      const body = el('tbody');
+      for (const s of list) {
+        const isLight = s.role === 'light';
+        const appName = s.name || 'Brilliant switch ' + s.address;
+        const lightName = renamed.get(s.address) || appName;
+        const nameBox = isLight
+          ? el('input', { type: 'text', class: 'form-control form-control-sm', value: lightName, 'aria-label': 'Name for ' + appName })
+          : el('span', { class: 'text-muted', text: appName });
+        if (isLight) nameBox.addEventListener('change', () => save((c) => edits.renameLight(c, s.address, appName, nameBox.value)));
+        const motionBox = el('input', { type: 'checkbox', class: 'form-check-input', checked: m.motionAll === true || motion.has(s.address), disabled: m.motionAll === true, 'aria-label': 'Motion sensor for ' + appName });
+        motionBox.addEventListener('change', () => save((c) => edits.setMotion(c, s.address, motionBox.checked, lightName)));
+        const hideBox = el('input', { type: 'checkbox', class: 'form-check-input', checked: hidden.has(s.address), 'aria-label': 'Hide ' + appName });
+        hideBox.addEventListener('change', () => save((c) => edits.setHidden(c, s.address, hideBox.checked)));
+        body.append(el('tr', { class: hidden.has(s.address) ? 'text-muted' : '' },
+          el('td', { text: String(s.address) }),
+          el('td', { text: isLight ? 'light' : 'companion' }),
+          el('td', {}, nameBox),
+          el('td', {}, motionBox),
+          el('td', {}, hideBox)));
+      }
+      table.append(body);
+      box.append(table);
+      if (m.motionAll === true) box.append(el('p', { class: 'text-muted mt-1 mb-0', text: '"A motion sensor for every switch" is on below, so every switch has one.' }));
+    }
+
+    $('bl-report').addEventListener('click', async () => {
+      const button = $('bl-report');
+      button.disabled = true;
+      homebridge.showSpinner();
+      const answer = await ask('/report', { config });
+      homebridge.hideSpinner();
+      button.disabled = false;
+      const note = $('bl-report-note');
+      if (!answer.ok) {
+        message(note, false, answer.message);
+        $('bl-report-box').style.display = 'block';
+        return;
+      }
+      const text = $('bl-report-text');
+      text.value = answer.report;
+      $('bl-report-box').style.display = 'block';
+      let copied = false;
+      try { await navigator.clipboard.writeText(answer.report); copied = true; } catch (e) { /* not allowed here: select it instead */ }
+      if (!copied) { text.focus(); text.select(); }
+      note.className = 'small mb-1';
+      note.textContent = answer.message + (copied ? ' Copied.' : ' Selected: press Ctrl+C (Cmd+C on a Mac) to copy.');
+    });
+
+    homebridge.showSchemaForm();
+    renderPanels();
+    renderSwitches();
+    homebridge.hideSpinner();
+    await refresh();
+  })();
+</script>

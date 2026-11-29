@@ -1,0 +1,283 @@
+// The settings page's server (src/homebridge-ui): the answers it gives the page, with fake panels,
+// network and radio. Passwords and keys must never come back in an answer.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { runInNewContext } from 'node:vm';
+
+import { parseSettings } from '../src/config.js';
+import { SetupRoutes, type Deps } from '../src/homebridge-ui/routes.js';
+import type { PanelShell } from '../src/setup/shell.js';
+
+const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+const KEYS_TEXT = JSON.stringify({ net_key: '11'.repeat(16), app_key: '22'.repeat(16), iv_index: 0, devices: [{ address: 31, name: 'Hall', role: 'light' }] });
+
+function setup(overrides: Partial<Deps> = {}) {
+  const storagePath = mkdtempSync(join(tmpdir(), 'hb-'));
+  const calls: string[] = [];
+  const shell: PanelShell & { closed: boolean } = {
+    closed: false,
+    run: async () => ({ code: 0, stdout: Buffer.alloc(0), stderr: '' }),
+    close() {
+      this.closed = true;
+    },
+  };
+  const deps: Deps = {
+    storagePath,
+    discover: async () => [
+      { id: 'a', host: '192.0.2.10', homeId: 'home-secret-1' },
+      { id: 'b', host: '192.0.2.11', homeId: 'home-secret-1' },
+      { id: 'c', host: '192.0.2.50', homeId: 'neighbour' },
+    ],
+    connect: async (host, password) => {
+      calls.push(`connect ${host} ${password.length}`);
+      if (password === 'wrong') throw new Error('the panel refused the password');
+      return shell;
+    },
+    readMesh: async () => ({ text: KEYS_TEXT, devices: [{ address: 31, name: 'Hall', role: 'light' }] }),
+    installAgent: async (_s, token, port) => {
+      calls.push(`install ${token.length} ${port}`);
+      return { active: true, log: 'listening on port 38765 (2 loads)' };
+    },
+    uninstallAgent: async () => void calls.push('uninstall'),
+    isOpen: async (host, port) => host === '192.0.2.10' && port !== 22,
+    helperStatus: async () => ({ running: true, socket: false }),
+    helperCommand: () => "sudo sh '/x/tools/install-radio-service.sh' 'homebridge'",
+    writeKeysFile: (dir, text) => {
+      mkdirSync(join(dir, 'brilliant-local'), { recursive: true });
+      const path = join(dir, 'brilliant-local', 'mesh.json');
+      writeFileSync(path, text);
+      return path;
+    },
+    versions: () => ({ plugin: '9.9.9', ui: '5.0.0' }),
+    ...overrides,
+  };
+  return { routes: new SetupRoutes(deps), calls, shell, storagePath };
+}
+
+test('status: the radio service, each panel\'s agent and Root SSH, and the keys file\'s switches (never its keys)', async () => {
+  const { routes, storagePath } = setup();
+  const none = await routes.status({ panels: [{ host: '192.0.2.10' }, { host: 'bad host;' }] });
+  assert.equal(none.ok, true);
+  assert.deepEqual(none.helper, { running: true, socket: false });
+  assert.match(String(none.helperCommand), /install-radio-service\.sh/);
+  assert.deepEqual(none.panels, [{ host: '192.0.2.10', agent: true, rootSsh: false }, { host: 'bad host;', agent: false, rootSsh: false }]);
+  assert.equal(none.switches, null);
+  assert.equal(none.keysProblem, 'no keys file yet');
+  mkdirSync(join(storagePath, 'brilliant-local'));
+  writeFileSync(join(storagePath, 'brilliant-local', 'mesh.json'), KEYS_TEXT);
+  const some = await routes.status({});
+  assert.deepEqual(some.switches, [{ address: 31, name: 'Hall', role: 'light' }]);
+  assert.doesNotMatch(JSON.stringify(some), /1111111111/);
+});
+
+test('discover: panels with their home told apart, never the home ids themselves', async () => {
+  const { routes } = setup();
+  const answer = await routes.discover();
+  assert.deepEqual(answer.panels, [
+    { host: '192.0.2.10', home: 1 },
+    { host: '192.0.2.11', home: 1 },
+    { host: '192.0.2.50', home: 2 },
+  ]);
+  assert.doesNotMatch(JSON.stringify(answer), /secret|neighbour/);
+  const empty = await setup({ discover: async () => [] }).routes.discover();
+  assert.match(empty.message, /No panels found/);
+});
+
+test('set up a panel: one login reads the switches (keys file written) and installs the agent; nothing secret comes back', async () => {
+  const { routes, calls, shell } = setup();
+  const answer = await routes.setUpPanel({ host: '192.0.2.10', password: 'emailed-pw', readSwitches: true });
+  assert.equal(answer.ok, true, answer.message);
+  assert.match(String(answer.token), /^[0-9a-f]{64}$/);
+  assert.equal(answer.port, 38765);
+  assert.equal(answer.agent, true);
+  assert.deepEqual(answer.switches, [{ address: 31, name: 'Hall', role: 'light' }]);
+  assert.ok(existsSync(String(answer.keysFile)));
+  assert.equal(readFileSync(String(answer.keysFile), 'utf8'), KEYS_TEXT);
+  assert.doesNotMatch(JSON.stringify(answer), /emailed-pw|1111111111|2222222222/);
+  assert.match(answer.message, /Turn Root SSH off again/);
+  assert.deepEqual(calls, ['connect 192.0.2.10 10', 'install 64 38765']);
+  assert.ok(shell.closed);
+});
+
+test('set up a panel: the token in the settings is kept; a port is honoured; reading the switches is optional', async () => {
+  const { routes, calls } = setup();
+  const token = 'AB'.repeat(32);
+  const answer = await routes.setUpPanel({ host: '192.0.2.11', password: 'x', token, port: 40000 });
+  assert.equal(answer.token, token.toLowerCase());
+  assert.equal(answer.switches, undefined);
+  assert.deepEqual(calls.slice(-1), ['install 64 40000']);
+});
+
+test('set up a panel: bad input is refused before logging in; a failed login still closes nothing open and says why', async () => {
+  const { routes, calls, shell } = setup();
+  for (const body of [{ host: '192.0.2.10; reboot', password: 'x' }, { host: '', password: 'x' }, { host: '192.0.2.10', password: '' }, { host: '192.0.2.10', password: 'x', port: 70000 }]) {
+    const answer = await routes.setUpPanel(body);
+    assert.equal(answer.ok, false);
+  }
+  assert.deepEqual(calls, []);
+  const wrong = await routes.setUpPanel({ host: '192.0.2.10', password: 'wrong' });
+  assert.deepEqual([wrong.ok, wrong.message], [false, 'the panel refused the password']);
+  const failing = setup({ installAgent: async () => Promise.reject(new Error('installing the agent failed: no space')) });
+  const answer = await failing.routes.setUpPanel({ host: '192.0.2.10', password: 'x' });
+  assert.equal(answer.message, 'installing the agent failed: no space');
+  assert.ok(failing.shell.closed, 'the login is closed after a failure too');
+  assert.equal(shell.closed, false);
+});
+
+test('report: versions, radio, settings and switches; never tokens, keys, passwords or addresses', async () => {
+  const { routes, storagePath } = setup();
+  mkdirSync(join(storagePath, 'brilliant-local'));
+  const keysFile = join(storagePath, 'brilliant-local', 'mesh.json');
+  writeFileSync(keysFile, KEYS_TEXT, { mode: 0o600 });
+  const token = 'cd'.repeat(32);
+  const answer = await routes.report({
+    config: {
+      mesh: { enabled: true, keysFile, hide: [50] },
+      panels: { enabled: true, devices: [{ name: 'Panel 1', host: '192.0.2.10', token, motion: true }, { name: 'Panel 2', host: 'not valid!', token: 'x' }] },
+    },
+  });
+  assert.equal(answer.ok, true);
+  const text = String(answer.report);
+  assert.match(text, /^homebridge-brilliant-local 9\.9\.9; Homebridge UI 5\.0\.0; Node\.js v/);
+  assert.match(text, /Radio service: running, socket missing/);
+  assert.match(text, /"keysFile":"<Homebridge storage>\/brilliant-local\/mesh\.json"/);
+  assert.match(text, /Keys file: readable, mode 600, 1 switch\(es\)\n {2}31 light Hall/);
+  assert.match(text, /panel 1: agent answers on port 38765, Root SSH off; token set; motion on/);
+  assert.match(text, /panel 2: address not valid; token missing or not valid/);
+  for (const secret of [token, '192.0.2.10', '1111111111', '2222222222', storagePath]) assert.ok(!text.includes(secret), `no ${secret}`);
+});
+
+test('set up a panel: when the agent fails after the switches were read, the keys file is still returned to be saved', async () => {
+  const { routes } = setup({ installAgent: async () => Promise.reject(new Error('installing the agent failed: disk full')) });
+  const answer = await routes.setUpPanel({ host: '192.0.2.10', password: 'x', readSwitches: true });
+  assert.equal(answer.ok, false);
+  assert.ok(existsSync(String(answer.keysFile)));
+  assert.deepEqual(answer.switches, [{ address: 31, name: 'Hall', role: 'light' }]);
+});
+
+test('status: only a full .json path is read as the keys file', async () => {
+  const { routes } = setup();
+  const answer = await routes.status({ keysFile: '/etc/shadow' });
+  assert.match(String(answer.keysFile), /brilliant-local\/mesh\.json$/);
+});
+
+// ------------------------------------------------------------------ the page's settings edits
+
+interface Edits {
+  DEFAULT_PORT: number;
+  freePanelName(c: Config, also?: string[]): string;
+  nameTaken(c: Config, name: string, host: string): boolean;
+  savePanel(c: Config, host: string, name: string, token: string, port: number): void;
+  useKeysFile(c: Config, path: string): void;
+  renameLight(c: Config, address: number, appName: string, value: string): void;
+  setMotion(c: Config, address: number, on: boolean, lightName: string): void;
+  setHidden(c: Config, address: number, hidden: boolean): void;
+}
+type Config = Record<string, unknown>;
+/** A value inside the settings, by a dotted path ("panels.devices.0.port"). */
+const at = (c: unknown, path: string): unknown => path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), c);
+
+const edits = (() => {
+  const sandbox: { BrilliantEdits?: Edits } = {};
+  runInNewContext(readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'edits.js'), 'utf8'), sandbox);
+  return sandbox.BrilliantEdits!;
+})();
+const TOKEN_A = 'ab'.repeat(32);
+const TOKEN_B = 'cd'.repeat(32);
+const clean = (c: Config) => parseSettings(JSON.parse(JSON.stringify(c)) as Record<string, unknown>);
+
+test('page edits: a fresh install set up from the card gives settings the plugin accepts without a single error', () => {
+  const c: Config = { name: 'Brilliant Local' };
+  edits.useKeysFile(c, '/var/lib/homebridge/brilliant-local/mesh.json');
+  edits.savePanel(c, '192.0.2.10', edits.freePanelName(c), TOKEN_A, edits.DEFAULT_PORT);
+  edits.savePanel(c, '192.0.2.11', edits.freePanelName(c), TOKEN_B, 40000);
+  edits.renameLight(c, 31, 'Main Hallway Front', 'Hall');
+  edits.setMotion(c, 31, true, 'Hall');
+  edits.setMotion(c, 35, true, 'Stairs Top');
+  edits.setHidden(c, 50, true);
+  const { settings, errors } = clean(c);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(settings.panels.devices.map((d) => [d.name, d.port]), [['Panel 1', 38765], ['Panel 2', 40000]]);
+  assert.equal(at(c, 'panels.devices.0.port'), undefined, 'the default port isn\'t written');
+  assert.deepEqual(settings.mesh.lights, [{ address: 31, name: 'Hall' }]);
+  assert.deepEqual(settings.mesh.motionSensors, [{ address: 31, name: 'Hall Motion' }, { address: 35, name: 'Stairs Top Motion' }]);
+  assert.deepEqual(settings.mesh.hide, [50]);
+  assert.equal(settings.mesh.enabled, true);
+});
+
+test('page edits: everything else is kept: other panels, other entries, empty form rows, unknown fields', () => {
+  const c: Config = {
+    name: 'B', _bridge: { username: 'x' }, future: 1,
+    mesh: { enabled: true, keysFile: '/k.json', lights: [{ address: 34, name: 'Ceiling Light', extra: true }, null], motionSensors: [{ address: 36, name: 'Stairs' }], hide: [60], companions: [35], pollSeconds: 60 },
+    panels: { enabled: true, devices: [{ name: 'Family', host: '192.0.2.10', token: TOKEN_A, motion: true, hide: ['Spare'] }] },
+  };
+  const before = JSON.parse(JSON.stringify(c)) as Config;
+  edits.savePanel(c, '192.0.2.11', 'Kitchen', TOKEN_B, 38765);
+  edits.renameLight(c, 31, 'Hall', 'Hallway');
+  edits.setMotion(c, 31, true, 'Hallway');
+  edits.setHidden(c, 50, true);
+  assert.deepEqual(at(c, '_bridge'), at(before, '_bridge'));
+  assert.equal(at(c, 'future'), 1);
+  assert.deepEqual(at(c, 'panels.devices.0'), at(before, 'panels.devices.0'));
+  assert.deepEqual((at(c, 'mesh.lights') as unknown[]).slice(0, 2), at(before, 'mesh.lights'));
+  assert.deepEqual(at(c, 'mesh.motionSensors.0'), at(before, 'mesh.motionSensors.0'));
+  assert.deepEqual(at(c, 'mesh.hide'), [50, 60]);
+  assert.deepEqual(at(c, 'mesh.companions'), [35]);
+  assert.equal(at(c, 'mesh.pollSeconds'), 60);
+});
+
+test('page edits: renaming back to the app\'s name removes the entry; a motion sensor named after the light follows it; extra fields stay', () => {
+  const c: Config = { mesh: { lights: [{ address: 31, name: 'Hall', extra: 1 }], motionSensors: [{ address: 31, name: 'Hall Motion' }, { address: 36, name: 'Custom' }] } };
+  edits.renameLight(c, 31, 'Main Hallway Front', 'Hallway');
+  assert.deepEqual(at(c, 'mesh.lights'), [{ address: 31, name: 'Hallway', extra: 1 }]);
+  assert.equal(at(c, 'mesh.motionSensors.0.name'), 'Hallway Motion');
+  edits.renameLight(c, 31, 'Main Hallway Front', ' Main Hallway Front ');
+  assert.equal(at(c, 'mesh.lights'), undefined);
+  assert.equal(at(c, 'mesh.motionSensors.0.name'), 'Main Hallway Front Motion');
+  edits.setMotion(c, 31, false, 'x');
+  edits.setMotion(c, 36, false, 'x');
+  assert.equal(at(c, 'mesh.motionSensors'), undefined);
+  edits.setHidden(c, 5, true);
+  edits.setHidden(c, 5, false);
+  assert.equal(at(c, 'mesh.hide'), undefined);
+});
+
+test('page edits: panel names are never used twice; an existing panel keeps its token slot and name', () => {
+  const c: Config = { panels: { devices: [{ name: 'Panel 1', host: '192.0.2.10', token: TOKEN_A, port: 40000 }] } };
+  assert.equal(edits.freePanelName(c), 'Panel 2');
+  assert.equal(edits.freePanelName(c, ['Panel 2']), 'Panel 3', 'not one already offered to another new panel');
+  assert.equal(edits.nameTaken(c, 'panel 1', '192.0.2.11'), true);
+  assert.equal(edits.nameTaken(c, 'Panel 1', '192.0.2.10'), false, 'its own name');
+  edits.savePanel(c, '192.0.2.10', 'Panel 1', TOKEN_B, 38765);
+  assert.deepEqual(at(c, 'panels.devices'), [{ name: 'Panel 1', host: '192.0.2.10', token: TOKEN_B }]);
+});
+
+test('remove an agent: logs in and removes it', async () => {
+  const { routes, calls } = setup();
+  const answer = await routes.removeAgent({ host: '192.0.2.10', password: 'x' });
+  assert.equal(answer.ok, true);
+  assert.deepEqual(calls, ['connect 192.0.2.10 1', 'uninstall']);
+});
+
+test('settings page: wired up in the schema and the package; builds its text with textContent, keeps nothing in the browser', () => {
+  const schema = JSON.parse(readFileSync(join(root, 'config.schema.json'), 'utf8')) as { customUi?: boolean; customUiPath?: string };
+  assert.equal(schema.customUi, true);
+  assert.equal(schema.customUiPath, './dist/homebridge-ui');
+  const page = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8');
+  // Names come from the panel and the user: never parsed as HTML.
+  assert.doesNotMatch(page, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+  assert.doesNotMatch(page, /localStorage|sessionStorage|document\.cookie/);
+  assert.match(page, /homebridge\.showSchemaForm\(\)/, 'the full settings form stays below the setup');
+  assert.match(page, /<script src="edits\.js"><\/script>/);
+  for (const id of [...page.matchAll(/\$\('([a-z-]+)'\)/g)].map((m) => m[1])) assert.match(page, new RegExp(`id="${id}"`), `#${id} exists`);
+  if (existsSync(join(root, 'dist'))) {
+    assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'server.js')));
+    assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'public', 'index.html')));
+    assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'public', 'edits.js')));
+  }
+});

@@ -89,6 +89,26 @@ npm installs there keep working. Restart the plugin's child bridge afterwards. I
 changed the radio helper, the script says so: then also run
 `sudo systemctl restart brilliant-mesh-radio`.
 
+### The settings page does the rest
+
+Open the plugin's settings in the Homebridge UI. Its **Setup** card walks through steps 2 to 4
+below without a terminal, apart from one command to copy for the radio service:
+
+1. **Bluetooth radio:** shows whether the radio service runs; if not, the command to install it,
+   with a Copy button, for the Homebridge UI's Terminal.
+2. **Panels:** **Find panels** lists the panels on your network (by their own announcements).
+   For each one, turn on Root SSH in the Brilliant app, enter the emailed password and press
+   **Set up**: one login reads your switches and their keys (the first time) into a private keys
+   file in Homebridge's storage folder, and installs the panel agent. The panel and its token
+   are added to the settings. It says when Root SSH is still on, so you remember to turn it off.
+   **Reinstall agent** after a panel update; **Remove agent** to take it off.
+3. **Switches:** every switch from the keys file, with its name in the Brilliant app: rename a
+   light, add a switch's motion sensor, or hide a switch.
+
+Passwords are used once, for that step, and never kept or logged. Everything the card fills in is
+in the settings form below it, where you can change it; nothing is saved until you press Save.
+Steps 2 to 4 below are the same thing by hand.
+
 ### 2. Switches: the radio helper (once)
 
 The plugin talks to the switches through a small service, `brilliant-mesh-radio`, that owns the

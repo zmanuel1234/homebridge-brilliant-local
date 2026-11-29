@@ -40,7 +40,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node -e \"require('fs').cpSync('src/homebridge-ui/public','dist/homebridge-ui/public',{recursive:true})\"",
     "check": "tsc -p .",
     "lint": "oxlint",
     "test": "node --import tsx --test test/*.test.ts",
@@ -81,6 +81,7 @@
     }
   },
   "dependencies": {
+    "@homebridge/plugin-ui-utils": "^2.3.1",
     "bonjour-service": "^1.4.4",
     "ssh2": "^1.17.0"
   }
