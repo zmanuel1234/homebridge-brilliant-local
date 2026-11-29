@@ -7,8 +7,8 @@ cloud in the path.
 > their trademark, used here only to say what the plugin works with. Read
 > [Before you use it](#before-you-use-it) first.
 
-**Status: 0.1.0 is the skeleton.** It reads and checks its settings and reports what it would
-control. It doesn't control any hardware yet; the mesh switches come next, then the panels.
+**Status:** the mesh switches work: dimmable lights and motion sensors in Home, with no panel or
+cloud in the path. The panels' own wired loads come later.
 
 ## What it controls
 
@@ -17,7 +17,7 @@ are off until you turn them on, and each works without the other.
 
 | Section | Hardware | How | Status |
 | --- | --- | --- | --- |
-| `mesh` | The Brilliant switches: dimmable lights, and the motion sensor in every switch | Bluetooth mesh, straight from this computer's Bluetooth radio | Next version |
+| `mesh` | The Brilliant switches: dimmable lights, and the motion sensor in every switch | Bluetooth mesh, straight from this computer's Bluetooth radio | Works |
 | `panels` | Each panel's own wired loads | A small agent installed on each panel | Experimental, later |
 
 The switches that only forward their touches to another switch (always-on "companions") don't
@@ -41,8 +41,9 @@ drive a light; list them under motion sensors only.
 ## Requirements
 
 - Homebridge 2 (2.0.0 or later), on Node.js 22, 24 or 26.
-- For the mesh switches: Linux with a Bluetooth 4.2 or later radio that Homebridge's computer can
-  use (a Raspberry Pi 4's built-in one works), within range of at least one switch.
+- For the mesh switches: Linux with Python 3.9 or later and a Bluetooth 4.2 or later radio (a
+  Raspberry Pi 4's built-in one works), within range of at least one switch. Nothing else on the
+  computer should be using Bluetooth advertising.
 - For the panels: the agent installed on each panel (comes with a later version).
 
 ## Installation
@@ -67,7 +68,26 @@ Then, to install or update:
 
 It checks the package against the release's `SHA256SUMS`, installs it into Homebridge's folder
 (`/var/lib/homebridge`, or `HB_DIR`), and keeps the package in its `packages/` folder so later
-npm installs there keep working. Restart the plugin's child bridge afterwards.
+npm installs there keep working. Restart the plugin's child bridge afterwards. If the update
+changed the radio helper, the script says so: then also run
+`sudo systemctl restart brilliant-mesh-radio`.
+
+### The radio helper (once)
+
+The plugin talks to the switches through a small service, `brilliant-mesh-radio`, that owns the
+Bluetooth adapter. It comes with the plugin; install its service once, after the plugin:
+
+```
+sudo cp /var/lib/homebridge/node_modules/homebridge-brilliant-local/helper/brilliant-mesh-radio.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now brilliant-mesh-radio
+systemctl status brilliant-mesh-radio      # "active (running)"
+```
+
+It runs as `pi` (Homebridge's user on the Homebridge Raspberry Pi image); if Homebridge runs as
+another user, change `User=` and `Group=` in the copied file. It gets only the two Bluetooth
+permissions it needs, never sees the mesh keys, and systemd restarts it if it stops. Its log:
+`journalctl -u brilliant-mesh-radio`.
 
 ## Configuration
 
@@ -103,6 +123,9 @@ Run the plugin on its own child bridge.
 | `mesh.keysFile` | — | Full path of the keys file (below). Required when the mesh is on. |
 | `mesh.lights` | none | Switches that drive a light: mesh `address` (1–32767) and `name`. Each becomes a dimmable light. |
 | `mesh.motionSensors` | none | Switches whose motion sensor should appear in Home: `address` and `name`. |
+| `mesh.pollSeconds` | `300` | How often every light's state is read. Changes at the wall, on a panel or in Brilliant's app are normally heard at once; this is a safety net. `0` = never. |
+| `mesh.address` | `32513` (0x7F01) | Advanced: the plugin's own address on the mesh. Must not be used by any switch, panel or other tool. |
+| `mesh.radioSocket` | `/run/brilliant-mesh/radio.sock` | Advanced: where the radio helper listens. |
 | `panels.enabled` | `false` | Turns the panels on (experimental). |
 | `panels.devices` | none | Each panel: `name`, `host` (its address), `port` (default 8765) and `token` (the agent's secret). |
 
@@ -131,6 +154,32 @@ A small JSON file kept outside the plugin, so updates never touch it:
 
 The values come from your own panel's saved state, with Root SSH. This repository doesn't include
 a tool for that.
+
+## How it works
+
+- The panels keep working as before. The plugin is one more controller on the same mesh, at its own
+  address, so the switches answer it like they answer a panel.
+- Commands (on/off, brightness) are sent until the switch confirms, up to 4 times. If a switch never
+  answers, that light shows **No Response** for that command; nothing else is affected.
+- State comes from everything the switches say on the mesh, including their answers to the panels.
+  So a change at the wall, on a panel or in Brilliant's app shows in Home as soon as it's heard.
+- Motion is each switch's own broadcast; it ends about 11 seconds after motion stops.
+- Brightness: Home's 1–100 % is Brilliant's level 10–1000. Setting 0 % turns the light off.
+- The panels also publish these lights to Apple Home. Hide one of the two copies (in the Home
+  app, put it in a room you don't use, or remove it there) so each light appears once.
+- The plugin's sequence number is kept in Homebridge's storage folder
+  (`brilliant-local/sequence-<address>.json`). Don't delete it, or the switches ignore the plugin
+  until it catches up. If you must, change `mesh.address` instead.
+
+## Troubleshooting
+
+| What you see | Check |
+| --- | --- |
+| Every light is **No Response** | `systemctl status brilliant-mesh-radio`; the Homebridge log says "radio helper unavailable" with the reason |
+| "the keys file … doesn't exist" or "can't read" | `mesh.keysFile` is the full path, readable by Homebridge's user |
+| One light: "switch N didn't answer" | Range: the computer must hear at least one switch; other switches relay |
+| Lights work but never update from the wall | The helper hears nothing: `journalctl -u brilliant-mesh-radio`; another program may be using the adapter |
+| Debug detail | Homebridge debug mode logs every mesh message the plugin reads |
 
 ## Development
 

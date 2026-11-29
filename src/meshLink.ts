@@ -1,0 +1,105 @@
+// Everything the mesh accessories share: the radio helper connection, the mesh client, the
+// keys, the sequence number and the regular state reads.
+import type { Logging } from 'homebridge';
+import { join } from 'node:path';
+
+import type { MeshSettings } from './config.js';
+import { MeshClient } from './mesh/client.js';
+import { loadKeysFile } from './mesh/keys.js';
+import { MeshCredentials } from './mesh/pdu.js';
+import { HelperRadio, type Radio } from './mesh/radio.js';
+import { SequenceStore, type SequenceSource } from './mesh/sequence.js';
+
+export interface MeshLinkOptions {
+  settings: MeshSettings;
+  log: Logging;
+  /** Homebridge's storage folder (the sequence number is kept there). */
+  storagePath: string;
+  /** For tests: a radio and keys instead of the helper and the keys file. */
+  radio?: Radio;
+  credentials?: MeshCredentials;
+  sequence?: SequenceSource;
+  /** Pause between the reads of a poll, so the radio isn't flooded. */
+  pollGapMs?: number;
+  /** For tests: shorter reply timeouts. */
+  replyTimeoutMs?: number;
+  attempts?: number;
+}
+
+export class MeshLink {
+  readonly client: MeshClient;
+  readonly radio: Radio;
+  private pollTimer: NodeJS.Timeout | null = null;
+  private polling = false;
+  private stopped = false;
+  private readonly pollGapMs: number;
+
+  /** Throws (with a message fit for the log) when the keys file can't be used. */
+  constructor(private readonly o: MeshLinkOptions) {
+    const s = o.settings;
+    let credentials = o.credentials;
+    if (!credentials) {
+      const loaded = loadKeysFile(s.keysFile);
+      if (loaded.warning) o.log.warn(`Mesh: ${loaded.warning}`);
+      credentials = new MeshCredentials(loaded.keys);
+    }
+    this.radio = o.radio ?? new HelperRadio(s.radioSocket);
+    const sequence = o.sequence ?? new SequenceStore(join(o.storagePath, 'brilliant-local', `sequence-${s.address}.json`));
+    this.client = new MeshClient(credentials, this.radio, sequence, { address: s.address, replyTimeoutMs: o.replyTimeoutMs, attempts: o.attempts });
+    this.pollGapMs = o.pollGapMs ?? 300;
+
+    this.radio.on('up', () => {
+      o.log.info('Mesh: connected to the radio helper.');
+      void this.poll();
+    });
+    this.radio.on('down', (reason) => {
+      if (this.stopped) return;
+      o.log.warn(`Mesh: radio helper unavailable (${reason}); the switches show as not responding until it's back. Is the brilliant-mesh-radio service running?`);
+    });
+    this.radio.on('problem', (message) => o.log.warn(`Mesh: ${message}`));
+    this.client.on('message', (m) => o.log.debug(`Mesh: ${m.src} → ${m.dst}: ${m.access.toString('hex')}`));
+  }
+
+  get isUp(): boolean {
+    return this.radio.isUp;
+  }
+
+  start(): void {
+    if (this.radio instanceof HelperRadio) this.radio.start();
+    else if (this.radio.isUp) void this.poll();
+    if (this.o.settings.pollSeconds > 0) {
+      this.pollTimer = setInterval(() => void this.poll(), this.o.settings.pollSeconds * 1000);
+    }
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.radio.close();
+  }
+
+  /** Reads every light's on/off state and brightness; the answers arrive as client events. */
+  async poll(): Promise<void> {
+    if (this.polling || !this.radio.isUp) return;
+    this.polling = true;
+    try {
+      for (const light of this.o.settings.lights) {
+        if (this.stopped || !this.radio.isUp) return;
+        try {
+          await this.client.getOnOff(light.address);
+          await this.pause();
+          await this.client.getLevel(light.address);
+        } catch (err) {
+          this.o.log.debug(`Mesh: reading ${light.name} (${light.address}) failed: ${(err as Error).message}`);
+        }
+        await this.pause();
+      }
+    } finally {
+      this.polling = false;
+    }
+  }
+
+  private pause(): Promise<void> {
+    return new Promise((r) => setTimeout(r, this.pollGapMs));
+  }
+}

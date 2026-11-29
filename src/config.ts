@@ -16,6 +16,12 @@ export interface MeshSettings {
   keysFile: string;
   lights: NamedAddress[];
   motionSensors: NamedAddress[];
+  /** The plugin's own address on the mesh: must not be used by any other node. */
+  address: MeshAddress;
+  /** The radio helper's unix socket. */
+  radioSocket: string;
+  /** How often every light's state is read, besides what's heard on the mesh (0 = never). */
+  pollSeconds: number;
 }
 
 export interface PanelSettings {
@@ -44,6 +50,10 @@ export interface ParsedSettings {
 
 export const DEFAULT_NAME = 'Brilliant Local';
 export const DEFAULT_PANEL_PORT = 8765;
+/** 0x7F01: far above the addresses Brilliant hands out (from 1 upwards), and not 0x7F00, which the author's test scripts used. */
+export const DEFAULT_MESH_ADDRESS = 0x7f01;
+export const DEFAULT_RADIO_SOCKET = '/run/brilliant-mesh/radio.sock';
+export const DEFAULT_POLL_SECONDS = 300;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -127,18 +137,43 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
   const errors: string[] = [];
   const name = text(raw.name) ?? DEFAULT_NAME;
 
-  let mesh: MeshSettings = { enabled: false, keysFile: '', lights: [], motionSensors: [] };
+  let mesh: MeshSettings = {
+    enabled: false,
+    keysFile: '',
+    lights: [],
+    motionSensors: [],
+    address: DEFAULT_MESH_ADDRESS,
+    radioSocket: DEFAULT_RADIO_SOCKET,
+    pollSeconds: DEFAULT_POLL_SECONDS,
+  };
   if (raw.mesh !== undefined && !isObject(raw.mesh)) {
     errors.push('mesh must be an object');
   } else if (isObject(raw.mesh)) {
     const m = raw.mesh;
     const keysFile = text(m.keysFile) ?? '';
+    let address = DEFAULT_MESH_ADDRESS;
+    if (m.address !== undefined) {
+      if (isMeshAddress(m.address)) address = m.address;
+      else errors.push(`mesh.address must be a whole number from 1 to 32767; using ${DEFAULT_MESH_ADDRESS}`);
+    }
+    let pollSeconds = DEFAULT_POLL_SECONDS;
+    if (m.pollSeconds !== undefined) {
+      if (Number.isInteger(m.pollSeconds) && ((m.pollSeconds as number) === 0 || ((m.pollSeconds as number) >= 30 && (m.pollSeconds as number) <= 86400))) {
+        pollSeconds = m.pollSeconds as number;
+      } else errors.push(`mesh.pollSeconds must be 0 (never) or 30 to 86400; using ${DEFAULT_POLL_SECONDS}`);
+    }
     mesh = {
       enabled: m.enabled === true,
       keysFile,
       lights: namedAddresses(m.lights, 'mesh.lights', errors),
       motionSensors: namedAddresses(m.motionSensors, 'mesh.motionSensors', errors),
+      address,
+      radioSocket: text(m.radioSocket) ?? DEFAULT_RADIO_SOCKET,
+      pollSeconds,
     };
+    for (const list of [mesh.lights, mesh.motionSensors]) {
+      if (list.some((x) => x.address === address)) errors.push(`mesh.address ${address} is also a switch's address; change one of them`);
+    }
     if (mesh.enabled && !keysFile) {
       errors.push('mesh.keysFile is required when the mesh is enabled; the mesh stays off');
       mesh.enabled = false;

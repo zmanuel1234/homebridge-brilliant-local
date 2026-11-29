@@ -12,7 +12,6 @@ import { EventEmitter } from 'node:events';
 import { createConnection, type Socket } from 'node:net';
 
 export const RADIO_PROTOCOL_VERSION = 1;
-export const DEFAULT_RADIO_SOCKET = '/run/brilliant-mesh/radio.sock';
 
 export interface RadioEvents {
   pdu: [pdu: Buffer, rssi: number];
@@ -49,7 +48,7 @@ export class HelperRadio extends EventEmitter<RadioEvents> implements Radio {
   private reportedDown = false;
 
   constructor(
-    private readonly path: string = DEFAULT_RADIO_SOCKET,
+    private readonly path: string,
     private readonly sendTimeoutMs = 5000,
   ) {
     super();
