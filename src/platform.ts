@@ -198,6 +198,13 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         added.push(accessory);
       }
       light.update(load);
+      // Keep the cached name current, so the start-up hide check uses the panel's name of today.
+      const accessory = this.accessories.get(uuid);
+      const ctx = accessory?.context as PanelAccessoryContext | undefined;
+      if (accessory && ctx && ctx.name !== load.name) {
+        ctx.name = load.name;
+        this.api.updatePlatformAccessories([accessory]);
+      }
     }
     if (panel.motion && state.motion !== null) {
       const uuid = this.panelUuid('panel-motion', panel.name, '');

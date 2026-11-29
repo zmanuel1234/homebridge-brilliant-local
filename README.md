@@ -178,7 +178,7 @@ Run the plugin on its own child bridge.
 | `mesh.address` | `32513` (0x7F01) | Advanced: the plugin's own address on the mesh. Must not be used by any switch, panel or other tool. |
 | `mesh.radioSocket` | `/run/brilliant-mesh/radio.sock` | Advanced: where the radio helper listens. |
 | `panels.enabled` | `false` | Turns the panels on (experimental). |
-| `panels.devices` | none | Each panel: `name`, `host` (its address), `port` (default 38765), `token` (from the install script), `motion` (show the panel's motion sensor; default off) and `hide` (names of the panel's lights to leave out of Home, such as a load with nothing connected). |
+| `panels.devices` | none | Each panel: `name`, `host` (its address), `port` (default 38765), `token` (from the install script), `motion` (show the panel's motion sensor; default off) and `hide` (names of the panel's lights to leave out of Home, such as a load with nothing connected; compared without case, as the panel names them, and two lights with the same name are hidden together). |
 
 A panel entry looks like this:
 

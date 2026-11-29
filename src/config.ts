@@ -158,12 +158,19 @@ function panels(raw: unknown, errors: string[]): PanelsSettings {
         errors.push(`${at}: port must be a whole number from 1 to 65535`);
         return;
       }
-      let hide: string[] = [];
+      const hide: string[] = [];
       if (item.hide !== undefined) {
-        if (Array.isArray(item.hide) && item.hide.every((h) => typeof h === 'string')) {
-          hide = (item.hide as string[]).map((h) => h.trim()).filter((h) => h !== '');
-        } else {
+        if (!Array.isArray(item.hide)) {
           errors.push(`${at}: hide must be a list of light names`);
+        } else {
+          // One bad entry (an empty row in the settings form, say) is skipped, not the whole list.
+          for (const h of item.hide as unknown[]) {
+            if (typeof h === 'string') {
+              if (h.trim() !== '') hide.push(h.trim());
+            } else if (h !== null && h !== undefined) {
+              errors.push(`${at}: hide: ${JSON.stringify(h)} is not a light name`);
+            }
+          }
         }
       }
       devices.push({ name, host, port: port as number, token, motion: item.motion === true, hide });

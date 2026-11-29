@@ -213,6 +213,12 @@ test('agent: a light hidden in the settings never appears in Home, and is remove
     client.emit('state', { ...(client.state as PanelState), motion: null });
     await assert.rejects(detected.handleGetRequest(), (err: unknown) => err === h.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
     assert.equal(unregistered.length, 1);
+
+    // A light renamed on the panel: its cached name follows, so the start-up hide check is current.
+    const state = client.state as PanelState;
+    client.emit('state', { ...state, loads: state.loads.map((l) => (l.name === 'Test Lamp' ? { ...l, name: 'Reading Lamp' } : l)) });
+    const lamp = registered.find((a) => a.displayName === 'Test Lamp') as PlatformAccessory;
+    assert.equal((lamp.context as { name: string }).name, 'Reading Lamp');
   } finally {
     api.emit('shutdown');
     agent.kill();

@@ -79,6 +79,10 @@ test('settings: a panel\'s hide list', () => {
   assert.deepEqual(ok.settings.panels.devices[0].hide, ['Master Hallway Legacy']);
   const bad = parseSettings({ panels: { devices: [{ name: 'P', host: 'h', token: 'ab'.repeat(32), hide: 'x' }] } });
   assert.match(bad.errors.join('\n'), /hide must be a list/);
+  // One bad entry (an empty row from the settings form, a number) doesn't lose the others.
+  const mixed = parseSettings({ panels: { devices: [{ name: 'P', host: 'h', token: 'ab'.repeat(32), hide: ['Master Hallway Legacy', null, '', 7] }] } });
+  assert.deepEqual(mixed.settings.panels.devices[0].hide, ['Master Hallway Legacy']);
+  assert.equal(mixed.errors.length, 1, 'only the number is reported');
 }); 
 
 test('settings: the plugin address, radio socket and poll interval can be changed, within limits', () => {
