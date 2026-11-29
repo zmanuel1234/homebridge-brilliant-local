@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.6 - 2026-11-29
+
+The Setup card covers the rest of what the first real setup asked for: switches without panels, motion sensor names, and each panel's own lights.
 
 - **Switches only:** each panel row on the Setup card has an "Install the agent" tick. Untick it and the panel login only reads your switches: nothing is installed on the panel.
 - **Motion sensor names** in the Setup card's switch table, companions included: tick Motion sensor and a name box appears.
