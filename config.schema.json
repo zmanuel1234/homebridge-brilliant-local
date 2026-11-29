@@ -6,7 +6,9 @@
   "headerDisplay": "Unofficial local control of Brilliant switches and panels. Not affiliated with Brilliant NextGen. Read the README's warnings before turning anything on.",
   "schema": {
     "type": "object",
-    "required": ["name"],
+    "required": [
+      "name"
+    ],
     "additionalProperties": false,
     "properties": {
       "name": {
@@ -76,6 +78,27 @@
                 }
               }
             }
+          },
+          "address": {
+            "title": "Plugin's mesh address (advanced)",
+            "description": "The plugin's own address on the mesh. Must not be used by anything else. Leave as is unless told otherwise.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32767,
+            "default": 32513
+          },
+          "radioSocket": {
+            "title": "Radio helper socket (advanced)",
+            "type": "string",
+            "default": "/run/brilliant-mesh/radio.sock"
+          },
+          "pollSeconds": {
+            "title": "Read every light's state every (seconds)",
+            "description": "Changes are normally heard on the mesh straight away; this is a safety net. 0 = never.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400,
+            "default": 300
           }
         }
       },
