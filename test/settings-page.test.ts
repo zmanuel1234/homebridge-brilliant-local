@@ -54,6 +54,7 @@ function setup(overrides: Partial<Deps> = {}) {
       writeFileSync(path, text);
       return path;
     },
+    panelLights: async () => ['Dining Wall Light', 'Master Hallway Legacy'],
     versions: () => ({ plugin: '9.9.9', ui: '5.0.0' }),
     ...overrides,
   };
@@ -179,6 +180,8 @@ interface Edits {
   renameLight(c: Config, address: number, appName: string, value: string): void;
   setMotion(c: Config, address: number, on: boolean, lightName: string): void;
   setHidden(c: Config, address: number, hidden: boolean): void;
+  renameMotion(c: Config, address: number, value: string, fallback: string): void;
+  setPanelLightHidden(c: Config, host: string, light: string, hidden: boolean): void;
 }
 type Config = Record<string, unknown>;
 /** A value inside the settings, by a dotted path ("panels.devices.0.port"). */
@@ -257,6 +260,50 @@ test('page edits: panel names are never used twice; an existing panel keeps its 
   assert.equal(edits.nameTaken(c, 'Panel 1', '192.0.2.10'), false, 'its own name');
   edits.savePanel(c, '192.0.2.10', 'Panel 1', TOKEN_B, 38765);
   assert.deepEqual(at(c, 'panels.devices'), [{ name: 'Panel 1', host: '192.0.2.10', token: TOKEN_B }]);
+});
+
+test('page edits: a motion sensor (a companion\'s too) is renamed or added by address; an empty name falls back', () => {
+  const c: Config = { mesh: { motionSensors: [{ address: 31, name: 'Hall Motion' }] } };
+  edits.renameMotion(c, 31, ' Hallway Motion ', 'Hall Motion');
+  edits.renameMotion(c, 35, 'Upstairs Motion', 'Stairs Chandelier Upstairs Motion');
+  edits.renameMotion(c, 37, '  ', 'Stairs Light Upstairs Motion');
+  // (objects made inside edits.js come from another realm: compare their JSON)
+  assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'mesh.motionSensors'))), [
+    { address: 31, name: 'Hallway Motion' },
+    { address: 35, name: 'Upstairs Motion' },
+    { address: 37, name: 'Stairs Light Upstairs Motion' },
+  ]);
+  assert.deepEqual(clean(c).errors.filter((e) => !e.includes('keysFile')), []);
+});
+
+test('page edits: a panel\'s own light is hidden and shown again by name, case ignored; other panels untouched', () => {
+  const c: Config = { panels: { devices: [{ name: 'A', host: '192.0.2.10', token: TOKEN_A, hide: ['Spare'] }, { name: 'B', host: '192.0.2.11', token: TOKEN_B }] } };
+  edits.setPanelLightHidden(c, '192.0.2.10', 'Master Hallway Legacy', true);
+  edits.setPanelLightHidden(c, '192.0.2.10', 'spare', false);
+  assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'panels.devices.0.hide'))), ['Master Hallway Legacy']);
+  edits.setPanelLightHidden(c, '192.0.2.10', 'MASTER HALLWAY LEGACY', false);
+  assert.equal(at(c, 'panels.devices.0.hide'), undefined);
+  assert.equal(at(c, 'panels.devices.1.hide'), undefined);
+  edits.setPanelLightHidden(c, '192.0.2.99', 'X', true);
+  assert.equal((at(c, 'panels.devices') as unknown[]).length, 2, 'an unknown panel is left alone');
+});
+
+test('panel lights: listed from the panel\'s agent with the token in the settings; no token or a bad address is refused', async () => {
+  const { routes } = setup();
+  const answer = await routes.panelLights({ host: '192.0.2.10', token: 'ab'.repeat(32) });
+  assert.deepEqual(answer.lights, ['Dining Wall Light', 'Master Hallway Legacy']);
+  assert.match((await routes.panelLights({ host: '192.0.2.10' })).message, /no agent token yet/);
+  assert.equal((await routes.panelLights({ host: 'x;y', token: 'ab'.repeat(32) })).ok, false);
+});
+
+test('set up a panel: switches only (no agent) reads the switches and installs nothing', async () => {
+  const { routes, calls } = setup();
+  const answer = await routes.setUpPanel({ host: '192.0.2.10', password: 'x', readSwitches: true, installAgent: false });
+  assert.equal(answer.ok, true);
+  assert.equal(answer.agent, undefined);
+  assert.ok(answer.keysFile);
+  assert.deepEqual(calls, ['connect 192.0.2.10 1']);
+  assert.match(answer.message, /^Done: found 1 switches\./);
 });
 
 test('remove an agent: logs in and removes it', async () => {

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Switches only:** each panel row on the Setup card has an "Install the agent" tick. Untick it and the panel login only reads your switches: nothing is installed on the panel.
+- **Motion sensor names** in the Setup card's switch table, companions included: tick Motion sensor and a name box appears.
+- **A panel's own lights** are listed under it on the Setup card (read from its agent), each with a tick to show or hide it in Home.
+- The **Light names** and **Motion sensors** lists in the settings form take one line per entry (address and name side by side), with shorter descriptions.
+
 ## 0.2.0-beta.5 - 2026-11-29
 
 Settings page fixes from the first real setup: no more warning next to Save, and a few rough edges smoothed.

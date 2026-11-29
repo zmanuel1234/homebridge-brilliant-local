@@ -219,7 +219,7 @@
     // What each panel's row holds, kept when the rows are drawn again (after a save, say)
     const rows = new Map(); // host -> { name, password, read, message, ok, busy }
     const row = (host) => {
-      if (!rows.has(host)) rows.set(host, { name: '', typed: false, password: '', read: true, readTouched: false, message: '', ok: true, busy: false });
+      if (!rows.has(host)) rows.set(host, { name: '', typed: false, password: '', read: true, readTouched: false, agent: true, message: '', ok: true, busy: false, lights: null, lightsAsked: false });
       return rows.get(host);
     };
 
@@ -269,13 +269,20 @@
       const read = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-read-' + host, checked: r.read });
       read.addEventListener('change', () => { r.read = read.checked; r.readTouched = true; });
       const result = el('div', { class: 'small alert ' + (r.ok ? 'alert-success' : 'alert-danger'), text: r.message, style: r.message ? '' : 'display: none' });
-      const go = el('button', { type: 'button', class: 'btn ' + (device ? 'btn-elegant' : 'btn-primary') + ' btn-sm m-0', text: device ? 'Reinstall agent' : 'Set up', disabled: r.busy });
+      // Without the agent, the login only reads the switches: nothing is installed on the panel.
+      const agentBox = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-agent-' + host, checked: r.agent });
+      agentBox.addEventListener('change', () => { r.agent = agentBox.checked; renderPanels(); });
+      const go = el('button', { type: 'button', class: 'btn ' + (device ? 'btn-elegant' : 'btn-primary') + ' btn-sm m-0', text: !r.agent ? 'Read switches' : device ? 'Reinstall agent' : 'Set up', disabled: r.busy });
       const remove = device ? el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Remove agent', disabled: r.busy }) : null;
       const say = (ok, text) => { r.ok = ok; r.message = text; renderPanels(); };
 
       go.addEventListener('click', async () => {
         const panelName = r.name.trim() || host;
-        if (edits.nameTaken(config, panelName, host)) {
+        if (!r.agent && !r.read) {
+          say(false, 'Tick "Read my switches", "Install the agent", or both.');
+          return;
+        }
+        if (r.agent && edits.nameTaken(config, panelName, host)) {
           say(false, 'Another panel is already called "' + panelName + '": choose another name.');
           return;
         }
@@ -284,7 +291,7 @@
         homebridge.showSpinner();
         const answer = await ask('/setup-panel', {
           host, port: device && device.port ? device.port : undefined, token: device ? device.token : undefined,
-          password: r.password, readSwitches: r.read, installAgent: true, readName: !device,
+          password: r.password, readSwitches: r.read, installAgent: r.agent, readName: !device && r.agent,
         });
         r.password = '';
         r.busy = false;
@@ -292,7 +299,7 @@
         // The switches read before a later step failed are still saved: the keys file exists.
         if (answer.keysFile) await save((c) => edits.useKeysFile(c, answer.keysFile));
         if (answer.switches) status.switches = answer.switches;
-        if (answer.ok) {
+        if (answer.ok && r.agent) {
           // A new panel takes its name from the Brilliant app, unless one was typed here.
           let finalName = panelName;
           if (!device && !r.typed && answer.panelName && !edits.nameTaken(config, answer.panelName, host)) finalName = answer.panelName;
@@ -334,7 +341,33 @@
           el('span', { class: 'small bl-muted', text: facts.slice(1).join(' · ') })),
         el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, name, pw, go, remove),
         el('div', { class: 'form-check small mt-1' }, read, el('label', { class: 'form-check-label', for: 'bl-read-' + host, text: 'Read my switches from this panel (needed once; again after adding or renaming switches in the Brilliant app)' })),
+        el('div', { class: 'form-check small' }, agentBox, el('label', { class: 'form-check-label', for: 'bl-agent-' + host, text: 'Install the agent, for this panel\'s own lights (untick to only read the switches: nothing is installed)' })),
+        device && state && state.agent ? panelLights(host, device, r) : null,
         result);
+    }
+
+    // A set-up panel's own lights, from its agent, each with Hide (rename them in the Home app).
+    function panelLights(host, device, r) {
+      const box = el('div', { class: 'small mt-1' });
+      if (!r.lightsAsked) {
+        r.lightsAsked = true;
+        ask('/panel-lights', { host, port: device.port, token: device.token }).then((answer) => {
+          r.lights = answer.ok ? answer.lights : [];
+          r.lightsProblem = answer.ok ? '' : answer.message;
+          renderPanels();
+        });
+      }
+      if (r.lights === null) return el('div', { class: 'small bl-muted mt-1', text: 'Reading this panel\'s lights…' });
+      if (!r.lights.length) return el('div', { class: 'small bl-muted mt-1', text: r.lightsProblem || 'This panel has no lights of its own.' });
+      const hidden = Array.isArray(device.hide) ? device.hide.map((n) => String(n).trim().toLowerCase()) : [];
+      box.append(el('span', { class: 'bl-muted me-2', text: 'Shown in Home (untick to hide; rename them in the Home app):' }));
+      for (const light of r.lights) {
+        const id = 'bl-pl-' + host + '-' + light;
+        const hide = el('input', { type: 'checkbox', class: 'form-check-input', id, checked: !hidden.includes(light.trim().toLowerCase()) });
+        hide.addEventListener('change', () => save((c) => edits.setPanelLightHidden(c, host, light, !hide.checked)));
+        box.append(el('span', { class: 'form-check form-check-inline' }, hide, el('label', { class: 'form-check-label', for: id, text: light })));
+      }
+      return box;
     }
 
     $('bl-find').addEventListener('click', async () => {
@@ -393,15 +426,21 @@
           ? el('input', { type: 'text', class: 'form-control form-control-sm', value: lightName, 'aria-label': 'Name for ' + appName })
           : el('span', { class: 'bl-muted', text: appName });
         if (isLight) nameBox.addEventListener('change', () => save((c) => edits.renameLight(c, s.address, appName, nameBox.value)));
-        const motionBox = el('input', { type: 'checkbox', class: 'form-check-input', checked: m.motionAll === true || motion.has(s.address), disabled: m.motionAll === true, 'aria-label': 'Motion sensor for ' + appName });
+        const motionOn = m.motionAll === true || motion.has(s.address);
+        const motionBox = el('input', { type: 'checkbox', class: 'form-check-input', checked: motionOn, disabled: m.motionAll === true, 'aria-label': 'Motion sensor for ' + appName });
         motionBox.addEventListener('change', () => save((c) => edits.setMotion(c, s.address, motionBox.checked, lightName)));
+        // Its name, companions included, once it's shown
+        const motionName = motionOn
+          ? el('input', { type: 'text', class: 'form-control form-control-sm mt-1', value: motion.get(s.address) || lightName + ' Motion', 'aria-label': 'Motion sensor name for ' + appName })
+          : null;
+        if (motionName) motionName.addEventListener('change', () => save((c) => edits.renameMotion(c, s.address, motionName.value, lightName + ' Motion')));
         const hideBox = el('input', { type: 'checkbox', class: 'form-check-input', checked: hidden.has(s.address), 'aria-label': 'Hide ' + appName });
         hideBox.addEventListener('change', () => save((c) => edits.setHidden(c, s.address, hideBox.checked)));
         body.append(el('tr', { class: hidden.has(s.address) ? 'bl-muted' : '' },
           el('td', { text: String(s.address) }),
           el('td', { text: isLight ? 'light' : 'companion' }),
           el('td', {}, nameBox),
-          el('td', {}, motionBox),
+          el('td', {}, motionBox, motionName),
           el('td', {}, hideBox)));
       }
       table.append(body);

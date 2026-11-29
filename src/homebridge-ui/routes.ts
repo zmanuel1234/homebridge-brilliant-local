@@ -12,7 +12,26 @@ import { discoverPanels, type FoundPanel } from '../setup/discover.js';
 import { writeKeysFile } from '../setup/files.js';
 import { helperStatus, installCommand, type HelperStatus } from '../setup/helper.js';
 import { installAgent, isOpen, newToken, pluginRoot, readMesh, readPanelName, uninstallAgent, type AgentInstall, type MeshRead } from '../setup/panel.js';
+import { PanelClient } from '../panels/client.js';
 import { connectPanel, type PanelShell } from '../setup/shell.js';
+
+/** A panel's own lights, as its agent reports them (names only: for the Setup card's list). */
+export async function readPanelLights(host: string, port: number, token: string, timeoutMs = 8000): Promise<string[]> {
+  const client = new PanelClient({ host, port, token });
+  try {
+    const state = await new Promise<{ loads: { name: string; kind: string }[] }>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("the panel's agent didn't answer")), timeoutMs);
+      client.once('state', (s) => {
+        clearTimeout(timer);
+        resolve(s);
+      });
+      client.start();
+    });
+    return state.loads.filter((l) => l.kind === 'light' && typeof l.name === 'string').map((l) => l.name);
+  } finally {
+    client.close();
+  }
+}
 
 export interface Deps {
   storagePath: string;
@@ -27,6 +46,7 @@ export interface Deps {
   /** The command that installs the radio service, for the page to show. */
   helperCommand: () => string;
   writeKeysFile: (storagePath: string, text: string) => string;
+  panelLights: (host: string, port: number, token: string) => Promise<string[]>;
   /** For the report: this plugin's and the Homebridge UI's versions. */
   versions: () => { plugin: string; ui: string };
 }
@@ -43,6 +63,7 @@ export const realDeps = (storagePath: string): Deps => ({
   helperStatus: () => helperStatus(),
   helperCommand: () => installCommand(),
   writeKeysFile,
+  panelLights: (host, port, token) => readPanelLights(host, port, token),
   versions: () => ({ plugin: (JSON.parse(readFileSync(join(pluginRoot(), 'package.json'), 'utf8')) as { version: string }).version, ui: 'unknown' }),
 });
 
@@ -224,6 +245,18 @@ export class SetupRoutes {
       return { ok: true, message: 'Report ready. Tokens, keys, passwords and network addresses are left out; your lights\' names are in it.', report: lines.join('\n') };
     } catch (err) {
       return fail(`couldn't make the report: ${(err as Error).message}`);
+    }
+  }
+
+  /** A set-up panel's own lights, from its agent (with the token in the settings), for Hide. */
+  async panelLights(body: Body): Promise<Answer> {
+    try {
+      const token = typeof body?.token === 'string' && /^[0-9a-f]{64}$/i.test(body.token) ? body.token : '';
+      if (!token) throw new Error('this panel has no agent token yet: set it up first');
+      const lights = await this.d.panelLights(host(body), port(body), token);
+      return { ok: true, message: '', lights };
+    } catch (err) {
+      return fail(err);
     }
   }
 
