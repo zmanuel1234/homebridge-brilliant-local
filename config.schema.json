@@ -56,7 +56,8 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 32767
-            }
+            },
+            "default": []
           },
           "lights": {
             "title": "Light names and extra lights",
@@ -79,7 +80,8 @@
                   "required": true
                 }
               }
-            }
+            },
+            "default": []
           },
           "motionSensors": {
             "title": "Motion sensors",
@@ -102,7 +104,8 @@
                   "required": true
                 }
               }
-            }
+            },
+            "default": []
           },
           "address": {
             "title": "Plugin's mesh address (advanced)",
@@ -134,7 +137,8 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 32767
-            }
+            },
+            "default": []
           }
         }
       },
@@ -193,10 +197,12 @@
                   "items": {
                     "title": "Light name",
                     "type": "string"
-                  }
+                  },
+                  "default": []
                 }
               }
-            }
+            },
+            "default": []
           }
         }
       }
@@ -239,7 +245,8 @@
               "key": "mesh.hide[]",
               "type": "number"
             }
-          ]
+          ],
+          "listItems": 0
         },
         {
           "key": "mesh.lights",
@@ -254,7 +261,8 @@
               "type": "number"
             },
             "mesh.lights[].name"
-          ]
+          ],
+          "listItems": 0
         },
         {
           "key": "mesh.motionSensors",
@@ -269,7 +277,8 @@
               "type": "number"
             },
             "mesh.motionSensors[].name"
-          ]
+          ],
+          "listItems": 0
         },
         {
           "key": "mesh.companions",
@@ -283,7 +292,8 @@
               "key": "mesh.companions[]",
               "type": "number"
             }
-          ]
+          ],
+          "listItems": 0
         }
       ]
     },
@@ -317,9 +327,11 @@
               "buttonText": "Hide a light",
               "items": [
                 "panels.devices[].hide[]"
-              ]
+              ],
+              "listItems": 0
             }
-          ]
+          ],
+          "listItems": 0
         }
       ]
     },
