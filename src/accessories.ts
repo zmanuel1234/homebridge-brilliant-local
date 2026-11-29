@@ -3,6 +3,7 @@
 // (to the plugin or to the panels); reads in Home never wait for the radio.
 import type { API, CharacteristicValue, Logging, PlatformAccessory, Service } from 'homebridge';
 
+import { answerSoon } from './answerSoon.js';
 import type { NamedAddress } from './config.js';
 import { levelToPercent, percentToLevel } from './mesh/messages.js';
 import type { MeshLink } from './meshLink.js';
@@ -70,21 +71,32 @@ export class MeshLight {
     return this.brightness;
   }
 
-  private async setOn(value: CharacteristicValue): Promise<void> {
+  /** A command that fails after Home got its answer: No Response until the switch reports again. */
+  private late(characteristic: 'On' | 'Brightness'): (err: unknown) => void {
+    return (err) => this.service.updateCharacteristic(this.api.hap.Characteristic[characteristic], err as Error);
+  }
+
+  private setOn(value: CharacteristicValue): Promise<void> {
     const want = value === true || value === 1;
-    try {
-      this.on = await this.link.client.setOnOff(this.light.address, want);
-      this.log.debug(`[${this.light.name}] ${this.on ? 'On' : 'Off'}.`);
-    } catch (err) {
-      this.log.warn(`[${this.light.name}] Couldn't turn ${want ? 'on' : 'off'}: ${(err as Error).message}.`);
-      throw this.unavailable();
-    }
+    if (!this.link.isUp) return Promise.reject(this.unavailable());
+    const work = this.link.client.setOnOff(this.light.address, want).then(
+      (on) => {
+        this.on = on;
+        this.log.debug(`[${this.light.name}] ${on ? 'On' : 'Off'}.`);
+      },
+      (err: Error) => {
+        this.log.warn(`[${this.light.name}] Couldn't turn ${want ? 'on' : 'off'}: ${err.message}.`);
+        throw this.unavailable();
+      },
+    );
+    return answerSoon(work, this.late('On'));
   }
 
   /** Home sends many values while a slider moves: only the last one, once it rests, is sent. */
   private setBrightness(value: CharacteristicValue): Promise<void> {
     const percent = Math.max(0, Math.min(100, Number(value)));
-    return new Promise<void>((resolve, reject) => {
+    if (!this.link.isUp) return Promise.reject(this.unavailable());
+    const work = new Promise<void>((resolve, reject) => {
       const done = (err?: Error) => (err ? reject(err) : resolve());
       if (this.pendingBrightness) {
         this.pendingBrightness.value = percent;
@@ -95,6 +107,7 @@ export class MeshLight {
       if (this.brightnessTimer) clearTimeout(this.brightnessTimer);
       this.brightnessTimer = setTimeout(() => void this.sendBrightness(), this.brightnessDelayMs);
     });
+    return answerSoon(work, this.late('Brightness'));
   }
 
   private async sendBrightness(): Promise<void> {

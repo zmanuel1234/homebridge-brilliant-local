@@ -2,7 +2,8 @@
 # Installs or updates homebridge-brilliant-local on the Homebridge computer, from a release of
 # this (private) GitHub repository. The plugin isn't on npm, so the Homebridge UI can't do it.
 #
-#   update-pi.sh              the newest stable release
+#   update-pi.sh                 the newest stable release (the newest pre-release while there's none)
+#   update-pi.sh --beta          the newest release, pre-releases included
 #   update-pi.sh v0.2.0-beta.1   a given release (a pre-release, or an older one to roll back)
 #
 # Needs: the GitHub CLI (gh), logged in with a token that can read this repository (a
@@ -29,10 +30,18 @@ if [ "$(id -un)" != "$owner" ]; then
 fi
 gh auth status >/dev/null 2>&1 || { echo "gh isn't logged in: run gh auth login with a read-only token for $REPO." >&2; exit 1; }
 
-if [ -z "$tag" ]; then
-  tag="$(gh release view --repo "$REPO" --json tagName --jq .tagName)" \
-    || { echo "No stable release of $REPO yet; give a tag to install a pre-release." >&2; exit 1; }
+newest_any() {
+  gh release list --repo "$REPO" --limit 1 --exclude-drafts --json tagName --jq '.[0].tagName // empty'
+}
+if [ "$tag" = "--beta" ]; then
+  tag="$(newest_any)"
+elif [ -z "$tag" ]; then
+  if ! tag="$(gh release view --repo "$REPO" --json tagName --jq .tagName 2>/dev/null)"; then
+    tag="$(newest_any)"
+    [ -n "$tag" ] && echo "No stable release yet: installing the newest pre-release."
+  fi
 fi
+[ -n "$tag" ] || { echo "No release of $REPO found (is gh logged in with access to it?)." >&2; exit 1; }
 version="${tag#v}"
 installed="$(node -p "try { require('$HB_DIR/node_modules/$NAME/package.json').version } catch { '' }")"
 echo "Installed: ${installed:-none}. Installing: $version ($tag)."

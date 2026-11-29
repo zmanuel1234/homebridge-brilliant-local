@@ -4,7 +4,7 @@
 //
 // Numbers are reserved in blocks: the end of the block is written to disk *before* any number
 // in it is used, and a restart continues from the saved end. A crash wastes the rest of a block
-// (harmless: 2^24 numbers last decades at this rate) but never reuses one.
+// (harmless: 2^24 numbers last about 9 years at the default poll rate, longer with fewer reads) but never reuses one.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 

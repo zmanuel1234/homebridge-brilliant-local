@@ -20,7 +20,7 @@ export class PanelLoginError extends Error {}
 export function loginMessage(err: Error & { code?: string; level?: string }): string {
   if (err.code === 'ECONNREFUSED') return "Root SSH is off on this panel: turn it on in the Brilliant app (Settings → Advanced Settings → Root SSH Login), then try again";
   if (err.code === 'ETIMEDOUT' || err.code === 'EHOSTUNREACH' || /timed out/i.test(err.message)) return "the panel didn't answer: check its address, and that it's on";
-  if (err.level === 'client-authentication') return 'the panel refused the password: use the one Brilliant emailed when Root SSH was turned on (each time it is turned on, a new one is sent)';
+  if (err.level === 'client-authentication') return "the panel refused the password: use the panel's root password (the one Brilliant emailed when Root SSH was turned on, or the one you set)";
   return `couldn't connect to the panel (${err.code ?? err.message})`;
 }
 

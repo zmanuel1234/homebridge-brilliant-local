@@ -25,3 +25,14 @@ Releases are built by this repository's GitHub workflow (`.github/workflows/publ
 attaches the package and its `SHA256SUMS` to the GitHub release; `scripts/update-pi.sh` checks that
 checksum before installing. Once the repository is public, the same workflow also publishes to npm
 with npm trusted publishing: no npm token is stored anywhere.
+
+## Known trade-offs
+
+- **The settings page's panel login doesn't check the panel's SSH key.** A panel's key changes
+  with its software updates and there's nothing to pin it to, so the one-off setup login trusts
+  the panel at the address you set up. Someone else on your home network pretending to be the
+  panel could see its root password during that login. Do the setup on your own network, and
+  turn Root SSH off afterwards (which also changes nothing for the plugin: it doesn't need it).
+- **The panel agent's port is reachable on your home network.** Every connection must prove it
+  holds the panel's token before anything is accepted, but a device on the network can keep the
+  agent busy with unfinished logins for a few seconds at a time.

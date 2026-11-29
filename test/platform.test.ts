@@ -108,9 +108,10 @@ test('settings: the plugin address, radio socket and poll interval can be change
   assert.match(clash.errors.join('\n'), /also a switch's address/);
 });
 
-test('settings: the mesh stays off without a keys file', () => {
+test('settings: without a keys file the switches stay on (their accessories show No Response) and it is reported', () => {
   const { settings, errors } = parseSettings({ mesh: { enabled: true } });
-  assert.equal(settings.mesh.enabled, false);
+  assert.equal(settings.mesh.enabled, true);
+  assert.equal(settings.mesh.keysFile, '');
   assert.match(errors.join('\n'), /keysFile is required/);
 });
 
@@ -256,6 +257,17 @@ function definePlatformTests(hap: Hap): void {
     (cached as unknown as HapAccessory).addService(hap.Service.Lightbulb, 'Master Hallway');
     const { calls } = homebridge({ mesh: MESH }, { real: true, cached: [cached] });
     assert.deepEqual(calls.unregistered, [], 'kept');
+    const on = (cached as unknown as HapAccessory).getService(hap.Service.Lightbulb)!.getCharacteristic(hap.Characteristic.On);
+    await assert.rejects(on.handleGetRequest(), noResponse);
+  });
+
+  test('platform: with the keys file emptied in the settings, cached switches stay (No Response) instead of being removed', async () => {
+    const uuid = hap.uuid.generate(`${PLUGIN_NAME}:mesh-light:31`);
+    const cached = Object.assign(new hap.Accessory('Master Hallway', uuid), { context: { kind: 'light', address: 31, name: 'Master Hallway' } }) as unknown as PlatformAccessory;
+    (cached as unknown as HapAccessory).addService(hap.Service.Lightbulb, 'Master Hallway');
+    const { calls, lines } = homebridge({ mesh: { enabled: true, keysFile: '' } }, { real: true, cached: [cached] });
+    assert.deepEqual(calls.unregistered, []);
+    assert.match(lines.join('\n'), /Mesh: no keys file is set: set up a panel on the settings page/);
     const on = (cached as unknown as HapAccessory).getService(hap.Service.Lightbulb)!.getCharacteristic(hap.Characteristic.On);
     await assert.rejects(on.handleGetRequest(), noResponse);
   });
