@@ -42,6 +42,8 @@ export class HelperRadio extends EventEmitter<RadioEvents> implements Radio {
   private retryTimer: NodeJS.Timeout | null = null;
   private closed = false;
   private up = false;
+  /** The previous send: each waits for it (see send). */
+  private queue: Promise<void> = Promise.resolve();
   /** Why the last connection attempt failed, for the "down" message. */
   private lastError = '';
   /** "down" was already reported for this outage (it's reported once, not on every retry). */
@@ -62,7 +64,17 @@ export class HelperRadio extends EventEmitter<RadioEvents> implements Radio {
     this.connect();
   }
 
+  /**
+   * Sends go to the helper one at a time: it advertises each for about 300 ms, so with several
+   * outstanding, the later ones would time out while still queued there (and be sent twice).
+   */
   send(pdu: Buffer): Promise<void> {
+    const mine = this.queue.then(() => this.sendNow(pdu));
+    this.queue = mine.catch(() => {});
+    return mine;
+  }
+
+  private sendNow(pdu: Buffer): Promise<void> {
     if (!this.up || !this.socket) return Promise.reject(new Error('the radio helper is not connected'));
     const id = this.nextId++;
     const socket = this.socket;

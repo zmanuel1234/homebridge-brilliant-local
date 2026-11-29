@@ -34,6 +34,7 @@ OGF_LE = 0x08
 OCF_SET_ADV_PARAMS, OCF_SET_ADV_DATA, OCF_SET_ADV_ENABLE = 0x0006, 0x0008, 0x000A
 OCF_SET_SCAN_PARAMS, OCF_SET_SCAN_ENABLE = 0x000B, 0x000C
 ADV_NONCONN_IND = 0x03
+HCI_RESET = (0x03 << 10) | 0x0003  # opcode 0x0C03
 FALLBACK_INTERVAL = 0x00A0  # 100 ms: what the proven test scripts used
 
 
@@ -156,7 +157,10 @@ class Radio:
         self.results = queue.Queue()
         self.on_pdu = lambda pdu, rssi: None
         self.last_report = time.monotonic()
-        self.lock = threading.Lock()
+        self.lock = threading.Lock()  # one HCI command at a time
+        # A whole send, or a whole re-setup, at a time: re-applying the settings turns advertising
+        # off, so it must never land inside a send's advertising window.
+        self.op_lock = threading.Lock()
 
     def reader(self):
         while True:
@@ -165,11 +169,15 @@ class Radio:
             except socket.timeout:
                 continue
             except OSError as e:
-                self.log('the Bluetooth adapter stopped answering: %s' % e)
-                os._exit(3)  # systemd restarts the service
+                self.fatal('the Bluetooth adapter stopped answering: %s' % e)
+                return
             if not p:
                 continue
             r = command_result(p)
+            if r and r[0] == HCI_RESET:
+                # Another program reset the adapter: every setting is gone. Restart and apply them again.
+                self.fatal('the Bluetooth adapter was reset')
+                return
             if r:
                 self.results.put(r)
             elif is_advertising_report(p):
@@ -197,6 +205,10 @@ class Radio:
                     return status
 
     def start_scanning(self):
+        with self.op_lock:
+            self._start_scanning()
+
+    def _start_scanning(self):
         self.command(OCF_SET_SCAN_ENABLE, b'\x00\x00')
         self.command(OCF_SET_ADV_ENABLE, b'\x00')
         params = self.command(OCF_SET_SCAN_PARAMS, scan_params())
@@ -216,11 +228,25 @@ class Radio:
         while True:
             time.sleep(quiet_s / 2)
             if time.monotonic() - self.last_report > quiet_s:
-                self.command(OCF_SET_SCAN_ENABLE, b'\x01\x00')
+                try:
+                    # All the settings again, not just "scan on": the adapter may have been reset.
+                    self.start_scanning()
+                except OSError as e:
+                    self.fatal('the Bluetooth adapter stopped answering: %s' % e)
                 self.last_report = time.monotonic()
+
+    def fatal(self, why):
+        """The adapter is gone or was reset (its scan and advertising settings with it): exit, so
+        systemd restarts the helper and everything is set up again. Replaced in tests."""
+        self.log(why)
+        os._exit(3)
 
     def send(self, pdu):
         """Advertises one PDU for advertise_ms; returns an error message or None."""
+        with self.op_lock:
+            return self._send(pdu)
+
+    def _send(self, pdu):
         status = self.command(OCF_SET_ADV_DATA, adv_data(pdu))
         if status != 0:
             return 'set advertising data failed (status %s)' % status
@@ -273,7 +299,16 @@ class Server:
     def sender(self):
         while True:
             client, req_id, pdu = self.jobs.get()
-            error = self.radio.send(pdu)
+            try:
+                error = self.radio.send(pdu)
+            except OSError as e:
+                # The adapter went away (powered off, reset, bluetoothd restarted): a restart is
+                # the only way to get it back in a known state.
+                self.reply(client, {'ev': 'sent', 'id': req_id, 'ok': False, 'error': 'the Bluetooth adapter failed'})
+                self.radio.fatal('sending failed, the Bluetooth adapter stopped answering: %s' % e)
+                continue
+            except Exception as e:  # never let the sender thread die: nothing would be sent again
+                error = 'unexpected error: %s' % e
             self.reply(client, {'ev': 'sent', 'id': req_id, 'ok': error is None, **({'error': error} if error else {})})
             if error:
                 self.log(error)

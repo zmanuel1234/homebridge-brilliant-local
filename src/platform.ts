@@ -48,7 +48,16 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       try {
         this.mesh = new MeshLink({ settings: mesh, log: this.log, storagePath: this.api.user.storagePath(), ...this.overrides });
       } catch (err) {
-        this.log.error(`Mesh: ${(err as Error).message}. The mesh switches stay off.`);
+        this.log.error(`Mesh: ${(err as Error).message}. The switches show as not responding until this is fixed.`);
+        // Keep their accessories: removing them from Home would lose their rooms, scenes and
+        // automations over a problem that's usually fixed in a minute (a moved or unreadable file).
+        for (const accessory of this.accessories.values()) {
+          const kind = (accessory.context as Partial<MeshAccessoryContext>).kind;
+          if (kind === 'light' || kind === 'motion') {
+            wanted.add(accessory.UUID);
+            this.markUnavailable(accessory);
+          }
+        }
       }
     } else {
       this.log.info('Mesh: off.');
@@ -88,6 +97,17 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       }
       this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, stale);
     }
+  }
+
+  /** A cached accessory with nothing behind it: every read in Home answers "No Response". */
+  private markUnavailable(accessory: PlatformAccessory): void {
+    const { Service, Characteristic, HapStatusError, HAPStatus } = this.api.hap;
+    const fail = () => {
+      throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    };
+    accessory.getService(Service.Lightbulb)?.getCharacteristic(Characteristic.On).onGet(fail).onSet(fail);
+    accessory.getService(Service.Lightbulb)?.getCharacteristic(Characteristic.Brightness).onGet(fail).onSet(fail);
+    accessory.getService(Service.MotionSensor)?.getCharacteristic(Characteristic.MotionDetected).onGet(fail);
   }
 
   /** The cached accessory for this device, or a new one (added to `added`, to be registered). */

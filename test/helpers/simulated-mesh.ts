@@ -26,6 +26,9 @@ export class SimulatedMesh extends EventEmitter<RadioEvents> implements Radio {
   readonly switches = new Map<number, SimSwitch>();
   readonly sent: Buffer[] = [];
   isUp = true;
+  /** How long each send takes, like the helper advertising each PDU for 300 ms one at a time. */
+  sendDelayMs = 0;
+  private sending: Promise<void> = Promise.resolve();
   private switchSeq = 1000;
   private readonly decoder = new AccessDecoder(this.creds);
 
@@ -37,6 +40,16 @@ export class SimulatedMesh extends EventEmitter<RadioEvents> implements Radio {
 
   send(pdu: Buffer): Promise<void> {
     if (!this.isUp) return Promise.reject(new Error('the radio helper is not connected'));
+    if (this.sendDelayMs > 0) {
+      // One at a time, like the real helper.
+      const done = this.sending.then(() => new Promise<void>((r) => setTimeout(r, this.sendDelayMs))).then(() => this.deliver(pdu));
+      this.sending = done;
+      return done;
+    }
+    return this.deliver(pdu);
+  }
+
+  private deliver(pdu: Buffer): Promise<void> {
     this.sent.push(pdu);
     const n = decodeNetworkPdu(this.creds, pdu);
     const m = n && this.decoder.decode(n);

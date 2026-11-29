@@ -44,6 +44,8 @@ export class MeshLink {
       credentials = new MeshCredentials(loaded.keys);
     }
     this.radio = o.radio ?? new HelperRadio(s.radioSocket);
+    // One listener per accessory: many accessories are normal, not a leak.
+    this.radio.setMaxListeners(0);
     const sequence = o.sequence ?? new SequenceStore(join(o.storagePath, 'brilliant-local', `sequence-${s.address}.json`));
     this.client = new MeshClient(credentials, this.radio, sequence, { address: s.address, replyTimeoutMs: o.replyTimeoutMs, attempts: o.attempts });
     this.pollGapMs = o.pollGapMs ?? 300;

@@ -23,8 +23,8 @@ test('helper: its Python tests pass', { skip }, () => {
   assert.equal(run.status, 0, `${pythonVersion.stdout.trim()}\n${run.stderr}`);
 });
 
-function startHelper(socketPath: string): ChildProcess {
-  return spawn(PYTHON, [helper, '--fake-controller', '--socket', socketPath, '--advertise-ms', '20'], { stdio: ['ignore', 'ignore', 'pipe'] });
+function startHelper(socketPath: string, advertiseMs = 20): ChildProcess {
+  return spawn(PYTHON, [helper, '--fake-controller', '--socket', socketPath, '--advertise-ms', String(advertiseMs)], { stdio: ['ignore', 'ignore', 'pipe'] });
 }
 
 test('helper: the plugin\'s radio client sends and hears through the real helper, and reconnects', { skip, timeout: 30_000 }, async () => {
@@ -51,6 +51,21 @@ test('helper: the plugin\'s radio client sends and hears through the real helper
     child = startHelper(socketPath);
     await once(radio, 'up');
     await radio.send(PDU);
+  } finally {
+    radio.close();
+    child.kill();
+  }
+});
+
+test('helper: a burst of sends longer than the send timeout all go through, one at a time', { skip, timeout: 60_000 }, async () => {
+  const socketPath = join(mkdtempSync(join(tmpdir(), 'radio-')), 'radio.sock');
+  const child = startHelper(socketPath, 250); // 25 × 250 ms ≈ 6 s, more than the 5 s send timeout
+  const radio = new HelperRadio(socketPath, 5000);
+  try {
+    radio.start();
+    await once(radio, 'up');
+    const results = await Promise.allSettled(Array.from({ length: 25 }, () => radio.send(PDU)));
+    assert.deepEqual(results.filter((r) => r.status === 'rejected'), [], 'none timed out while queued');
   } finally {
     radio.close();
     child.kill();
