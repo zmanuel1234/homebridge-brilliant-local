@@ -104,15 +104,16 @@ test('settings: panels need a name, host and token; the port has a default', () 
     panels: {
       enabled: true,
       devices: [
-        { name: 'Living room', host: '192.0.2.10', token: 'secret' },
+        { name: 'Living room', host: '192.0.2.10', token: 'ab'.repeat(32) },
         { name: 'No token', host: '192.0.2.11' },
-        { name: 'Bad port', host: '192.0.2.12', token: 'x', port: 70000 },
+        { name: 'Bad port', host: '192.0.2.12', token: 'ab'.repeat(32), port: 70000 },
+        { name: 'Short token', host: '192.0.2.13', token: 'x' },
       ],
     },
   });
   assert.equal(settings.panels.enabled, true);
-  assert.deepEqual(settings.panels.devices, [{ name: 'Living room', host: '192.0.2.10', port: DEFAULT_PANEL_PORT, token: 'secret' }]);
-  assert.equal(errors.length, 2);
+  assert.deepEqual(settings.panels.devices, [{ name: 'Living room', host: '192.0.2.10', port: DEFAULT_PANEL_PORT, token: 'ab'.repeat(32), motion: false }]);
+  assert.equal(errors.length, 3);
 });
 
 type Hap = typeof HapNodejs;
@@ -194,12 +195,12 @@ function definePlatformTests(hap: Hap): void {
 
   test('platform: reports what is configured, and never logs a panel token', () => {
     const { lines } = homebridge({
-      panels: { enabled: true, devices: [{ name: 'Living room', host: '192.0.2.10', token: 'very-secret-token' }] },
+      panels: { enabled: true, devices: [{ name: 'Living room', host: '192.0.2.10', token: 'fe'.repeat(32) }] },
     });
     const log = lines.join('\n');
     assert.match(log, /Mesh: off/);
     assert.match(log, /Panels \(experimental\): 1 configured \(Living room\)/);
-    assert.doesNotMatch(log, /very-secret-token/);
+    assert.doesNotMatch(log, /fefefefe/);
   });
 
   test('platform: a missing keys file is an error in the log, and the mesh stays off', () => {
@@ -319,7 +320,7 @@ function definePlatformTests(hap: Hap): void {
     const { accessory, api, lines } = homebridge({ mesh: MESH }, { sim });
     const on = char(accessory('Master Hallway'), hap.Service.Lightbulb, hap.Characteristic.On);
     await assert.rejects(on.handleSetRequest(true), noResponse);
-    assert.match(lines.join('\n'), /Master Hallway: couldn't turn on: switch 31 didn't answer/);
+    assert.match(lines.join('\n'), /\[Master Hallway\] Couldn't turn on: switch 31 didn't answer/);
     await char(accessory('Stairway Chandelier'), hap.Service.Lightbulb, hap.Characteristic.On).handleSetRequest(true);
     api.emit('shutdown');
   });

@@ -1,0 +1,265 @@
+// The connection to the agent on one Brilliant panel (agent/brilliant_local_agent.py).
+//
+// Each connection starts with a challenge-response in both directions on the shared token (the
+// token itself never crosses the network); then every message is a JSON line
+// {"n": <sequence>, "b": "<json body>", "mac": "<HMAC-SHA256>"} under a per-connection key,
+// so nothing can be forged, replayed, reordered or injected.
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { createConnection, type Socket } from 'node:net';
+
+export const AGENT_PROTOCOL_VERSION = 1;
+
+export interface PanelLoad {
+  id: string;
+  name: string;
+  kind: 'light' | 'always_on';
+  on: boolean | null;
+  level: number | null;
+  max: number;
+  dimmable: boolean;
+  online: boolean;
+}
+
+export interface PanelState {
+  /** A stable, anonymous id of the panel (a hash of its device id). */
+  panel: string;
+  loads: PanelLoad[];
+  motion: boolean | null;
+}
+
+export interface PanelClientEvents {
+  state: [state: PanelState];
+  up: [];
+  down: [reason: string];
+}
+
+export interface PanelClientOptions {
+  host: string;
+  port: number;
+  /** 64 hex characters, the same as in the agent's token file. */
+  token: string;
+  /** How long a command may take before it fails. */
+  commandTimeoutMs?: number;
+  /** A keepalive is sent this often; silence for 2.5× this long drops the connection. */
+  pingMs?: number;
+}
+
+const hmac = (key: Buffer, text: string) => createHmac('sha256', key).update(text).digest('hex');
+const sameHex = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+interface Waiting {
+  resolve: () => void;
+  reject: (err: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+export class PanelClient extends EventEmitter<PanelClientEvents> {
+  private socket: Socket | null = null;
+  private buffer = '';
+  private phase: 'hello' | 'auth' | 'live' = 'hello';
+  private clientNonce = '';
+  private serverNonce = '';
+  private key: Buffer | null = null;
+  private outN = 0;
+  private inN = 0;
+  private nextId = 1;
+  private readonly waiting = new Map<number, Waiting>();
+  private retryMs = 2000;
+  private retryTimer: NodeJS.Timeout | null = null;
+  private pingTimer: NodeJS.Timeout | null = null;
+  private lastHeard = 0;
+  private closed = false;
+  private up = false;
+  private lastReason = '';
+  /** "down" was already reported for this outage (once, not on every retry). */
+  private reportedDown = false;
+  private readonly token: Buffer;
+  private readonly commandTimeoutMs: number;
+  private readonly pingMs: number;
+  state: PanelState | null = null;
+
+  constructor(private readonly o: PanelClientOptions) {
+    super();
+    if (!/^[0-9a-f]{64}$/i.test(o.token)) throw new Error('the token must be 64 hex characters');
+    this.token = Buffer.from(o.token, 'hex');
+    this.commandTimeoutMs = o.commandTimeoutMs ?? 8000;
+    this.pingMs = o.pingMs ?? 20_000;
+  }
+
+  get isUp(): boolean {
+    return this.up;
+  }
+
+  start(): void {
+    this.connect();
+  }
+
+  close(): void {
+    this.closed = true;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.socket?.destroy();
+    this.markDown('closed');
+  }
+
+  /** Switches or dims one of the panel's lights; resolves once the panel confirms. */
+  set(load: string, change: { on?: boolean; level?: number }): Promise<void> {
+    if (!this.up) return Promise.reject(new Error('the panel agent is not connected'));
+    const id = this.nextId++;
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiting.delete(id);
+        reject(new Error('the panel did not answer'));
+      }, this.commandTimeoutMs);
+      this.waiting.set(id, { resolve, reject, timer });
+      this.send({ op: 'set', id, load, ...change });
+    });
+  }
+
+  private connect(): void {
+    if (this.closed) return;
+    this.phase = 'hello';
+    this.buffer = '';
+    this.key = null;
+    this.outN = 0;
+    this.inN = 0;
+    const socket = createConnection({ host: this.o.host, port: this.o.port });
+    this.socket = socket;
+    socket.setEncoding('utf8');
+    socket.setTimeout(15_000, () => socket.destroy(new Error('connection timed out')));
+    socket.on('data', (chunk: string) => this.receive(chunk));
+    socket.on('error', (err: NodeJS.ErrnoException) => {
+      this.lastReason = err.code === 'ECONNREFUSED' ? 'nothing is listening (is the agent installed and running?)' : err.message;
+    });
+    socket.on('close', () => {
+      if (this.socket === socket) this.socket = null;
+      this.markDown(this.lastReason || 'the connection closed');
+      this.scheduleRetry();
+    });
+  }
+
+  private scheduleRetry(): void {
+    if (this.closed || this.retryTimer) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      this.connect();
+    }, this.retryMs);
+    this.retryMs = Math.min(this.retryMs * 2, 60_000);
+  }
+
+  private markDown(reason: string): void {
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.pingTimer = null;
+    for (const [, w] of this.waiting) {
+      clearTimeout(w.timer);
+      w.reject(new Error(reason));
+    }
+    this.waiting.clear();
+    if (this.up || !this.reportedDown) {
+      this.up = false;
+      this.reportedDown = true;
+      this.emit('down', reason);
+    }
+  }
+
+  private fail(reason: string): void {
+    this.lastReason = reason;
+    this.socket?.destroy();
+  }
+
+  private writeRaw(obj: unknown): void {
+    this.socket?.write(`${JSON.stringify(obj)}\n`);
+  }
+
+  private send(body: unknown): void {
+    if (!this.key) return;
+    this.outN++;
+    const b = JSON.stringify(body);
+    this.writeRaw({ n: this.outN, b, mac: hmac(this.key, `p|${this.outN}|${b}`) });
+  }
+
+  private receive(chunk: string): void {
+    this.buffer += chunk;
+    if (this.buffer.length > 1_000_000) return this.fail('the panel sent too much without a line break');
+    let nl: number;
+    while ((nl = this.buffer.indexOf('\n')) >= 0) {
+      const line = this.buffer.slice(0, nl).trim();
+      this.buffer = this.buffer.slice(nl + 1);
+      if (!line) continue;
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(line) as Record<string, unknown>;
+      } catch {
+        return this.fail('the panel sent something that is not JSON');
+      }
+      this.lastHeard = Date.now();
+      this.handle(msg);
+      if (!this.socket) return;
+    }
+  }
+
+  private handle(msg: Record<string, unknown>): void {
+    if (this.phase === 'hello') {
+      if (msg.hello !== 'brilliant-local-agent' || typeof msg.nonce !== 'string') return this.fail('that is not a Brilliant Local agent');
+      if (msg.version !== AGENT_PROTOCOL_VERSION) return this.fail(`the agent speaks protocol ${String(msg.version)}, the plugin ${AGENT_PROTOCOL_VERSION}: update the agent`);
+      this.serverNonce = msg.nonce;
+      this.clientNonce = randomBytes(16).toString('hex');
+      this.writeRaw({ nonce: this.clientNonce, auth: hmac(this.token, `client|${this.serverNonce}|${this.clientNonce}`) });
+      this.phase = 'auth';
+      return;
+    }
+    if (this.phase === 'auth') {
+      if (msg.error === 'auth') return this.fail('the panel refused the token (check panels.devices[].token)');
+      if (typeof msg.auth !== 'string' || !sameHex(msg.auth, hmac(this.token, `server|${this.clientNonce}|${this.serverNonce}`))) {
+        return this.fail("the panel couldn't prove it knows the token");
+      }
+      this.key = createHmac('sha256', this.token).update(`session|${this.serverNonce}|${this.clientNonce}`).digest();
+      this.phase = 'live';
+      this.socket?.setTimeout(0);
+      this.up = true;
+      this.reportedDown = false;
+      this.lastReason = '';
+      this.retryMs = 2000;
+      this.pingTimer = setInterval(() => this.keepalive(), this.pingMs);
+      this.emit('up');
+      return;
+    }
+    const { n, b, mac } = msg;
+    if (!this.key || typeof n !== 'number' || typeof b !== 'string' || typeof mac !== 'string') return this.fail('a malformed message');
+    if (n !== this.inN + 1 || !sameHex(mac, hmac(this.key, `a|${n}|${b}`))) return this.fail('a message failed its check');
+    this.inN = n;
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(b) as Record<string, unknown>;
+    } catch {
+      return this.fail('a malformed message');
+    }
+    this.body(body);
+  }
+
+  private body(body: Record<string, unknown>): void {
+    switch (body.ev) {
+      case 'state':
+        if (typeof body.panel !== 'string' || !Array.isArray(body.loads)) return;
+        this.state = { panel: body.panel, loads: body.loads as PanelLoad[], motion: typeof body.motion === 'boolean' ? body.motion : null };
+        this.emit('state', this.state);
+        return;
+      case 'result': {
+        const w = typeof body.id === 'number' ? this.waiting.get(body.id) : undefined;
+        if (!w) return;
+        this.waiting.delete(body.id as number);
+        clearTimeout(w.timer);
+        if (body.ok === true) w.resolve();
+        else w.reject(new Error(`the panel refused: ${typeof body.error === 'string' ? body.error : 'unknown error'}`));
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  private keepalive(): void {
+    if (Date.now() - this.lastHeard > this.pingMs * 2.5) return this.fail('the panel stopped answering');
+    this.send({ op: 'ping' });
+  }
+}

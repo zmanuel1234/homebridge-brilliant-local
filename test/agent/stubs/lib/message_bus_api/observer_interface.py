@@ -1,0 +1,58 @@
+import asyncio
+from types import SimpleNamespace as NS
+
+
+def var(value):
+    return NS(value=value, externally_settable=True)
+
+
+def periph(ptype, status=1, **variables):
+    return NS(peripheral_type=ptype, status=status, variables={k: var(v) for k, v in variables.items()})
+
+
+def full_device():
+    return NS(id='own-device', peripherals={
+        'faceplate_peripheral': periph(5, movement_detected='0'),
+        'gangbox_peripheral_0': periph(27, display_name='Light 0', on='0', intensity='1000', max_intensity_value='1000', dimmable='1'),
+        'gangbox_peripheral_1': periph(27, display_name='Light 1', on='1', intensity='500', max_intensity_value='1000', dimmable='1'),
+    })
+
+
+class State:
+    def __init__(self):
+        self.device = full_device()
+        self.subscriptions = 0
+        self.writes = []
+        self.write_delay = 0.0
+        self.in_flight = 0
+        self.max_in_flight = 0
+
+
+STATE = State()
+
+
+class RPCObserver:
+    def __init__(self, loop):
+        self.loop = loop
+
+    async def start(self, processor, virtual_device_id=None):
+        self.processor = processor
+
+    def get_owning_device_id(self):
+        return 'own-device'
+
+    async def get_device(self, device_id):
+        return STATE.device
+
+    async def subscribe(self, request, callback_func=None, forward_to_message_bus=True):
+        STATE.subscriptions += 1
+
+    async def request_set_variables_in_peripheral(self, peripheral_id, variable_dict, device_id=None, last_set_timestamps=None):
+        STATE.in_flight += 1
+        STATE.max_in_flight = max(STATE.max_in_flight, STATE.in_flight)
+        try:
+            await asyncio.sleep(STATE.write_delay)
+            STATE.writes.append((peripheral_id, dict(variable_dict), device_id))
+            return 'SetVariableResponse()'
+        finally:
+            STATE.in_flight -= 1

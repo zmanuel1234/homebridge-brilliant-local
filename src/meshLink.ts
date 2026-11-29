@@ -92,7 +92,7 @@ export class MeshLink {
           await this.pause();
           await this.client.getLevel(light.address);
         } catch (err) {
-          this.o.log.debug(`Mesh: reading ${light.name} (${light.address}) failed: ${(err as Error).message}`);
+          this.o.log.debug(`[${light.name}] Reading the switch (${light.address}) failed: ${(err as Error).message}.`);
         }
         await this.pause();
       }

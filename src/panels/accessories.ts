@@ -1,0 +1,154 @@
+// HomeKit accessories for a panel's own wired lights and its motion sensor, kept up to date from
+// the panel agent's state. Reads in Home never wait for the network.
+import type { API, CharacteristicValue, Logging, PlatformAccessory, Service } from 'homebridge';
+
+import type { PanelClient, PanelLoad } from './client.js';
+
+export interface PanelAccessoryContext {
+  kind: 'panel-light' | 'panel-motion';
+  /** The panel's name in the settings. */
+  panel: string;
+  /** The load's id on the panel (gangbox_peripheral_N); empty for the motion sensor. */
+  load: string;
+  name: string;
+}
+
+function information(api: API, accessory: PlatformAccessory, model: string, serial: string): void {
+  const { Service, Characteristic } = api.hap;
+  (accessory.getService(Service.AccessoryInformation) ?? accessory.addService(Service.AccessoryInformation))
+    .setCharacteristic(Characteristic.Manufacturer, 'Brilliant')
+    .setCharacteristic(Characteristic.Model, model)
+    .setCharacteristic(Characteristic.SerialNumber, serial);
+}
+
+export class PanelLight {
+  private readonly service: Service;
+  private load: PanelLoad;
+  private brightnessTimer: NodeJS.Timeout | null = null;
+  private pending: { value: number; done: Array<(err?: Error) => void> } | null = null;
+
+  constructor(
+    private readonly api: API,
+    private readonly log: Logging,
+    private readonly client: PanelClient,
+    readonly accessory: PlatformAccessory,
+    load: PanelLoad,
+    private readonly brightnessDelayMs = 250,
+  ) {
+    const { Service, Characteristic } = api.hap;
+    this.load = load;
+    information(api, accessory, 'Control panel light', `${accessory.context.panel}-${load.id}`);
+    this.service = accessory.getService(Service.Lightbulb) ?? accessory.addService(Service.Lightbulb, load.name);
+    this.service.setCharacteristic(Characteristic.Name, load.name);
+    this.service.getCharacteristic(Characteristic.On).onGet(() => this.get(() => this.load.on === true)).onSet((v) => this.setOn(v));
+    if (load.dimmable) {
+      this.service
+        .getCharacteristic(Characteristic.Brightness)
+        .onGet(() => this.get(() => this.percent()))
+        .onSet((v) => this.setBrightness(v));
+    } else {
+      const b = this.service.characteristics.find((c) => c.UUID === Characteristic.Brightness.UUID);
+      if (b) this.service.removeCharacteristic(b);
+    }
+  }
+
+  get id(): string {
+    return this.load.id;
+  }
+
+  /** The panel's latest state doesn't have this light: "No Response" until it's back. */
+  markMissing(): void {
+    this.load = { ...this.load, online: false };
+  }
+
+  /** New state from the panel. */
+  update(load: PanelLoad): void {
+    this.load = load;
+    const { Characteristic } = this.api.hap;
+    if (load.on !== null) this.service.updateCharacteristic(Characteristic.On, load.on);
+    if (load.dimmable && load.level !== null && load.level > 0) this.service.updateCharacteristic(Characteristic.Brightness, this.percent());
+  }
+
+  private percent(): number {
+    const level = this.load.level ?? this.load.max;
+    return Math.max(1, Math.min(100, Math.round((level / (this.load.max || 1000)) * 100)));
+  }
+
+  private unavailable(): Error {
+    return new this.api.hap.HapStatusError(this.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+  }
+
+  private get(value: () => CharacteristicValue): CharacteristicValue {
+    if (!this.client.isUp || !this.load.online) throw this.unavailable();
+    return value();
+  }
+
+  private async setOn(value: CharacteristicValue): Promise<void> {
+    const on = value === true || value === 1;
+    try {
+      await this.client.set(this.load.id, { on });
+    } catch (err) {
+      this.log.warn(`[${this.load.name}] Couldn't turn ${on ? 'on' : 'off'}: ${(err as Error).message}.`);
+      throw this.unavailable();
+    }
+  }
+
+  /** Only the value a moving slider rests on is sent. */
+  private setBrightness(value: CharacteristicValue): Promise<void> {
+    const percent = Math.max(0, Math.min(100, Number(value)));
+    return new Promise<void>((resolve, reject) => {
+      const done = (err?: Error) => (err ? reject(err) : resolve());
+      if (this.pending) {
+        this.pending.value = percent;
+        this.pending.done.push(done);
+      } else {
+        this.pending = { value: percent, done: [done] };
+      }
+      if (this.brightnessTimer) clearTimeout(this.brightnessTimer);
+      this.brightnessTimer = setTimeout(() => void this.sendBrightness(), this.brightnessDelayMs);
+    });
+  }
+
+  private async sendBrightness(): Promise<void> {
+    const pending = this.pending;
+    this.pending = null;
+    this.brightnessTimer = null;
+    if (!pending) return;
+    let error: Error | undefined;
+    try {
+      if (pending.value === 0) await this.client.set(this.load.id, { on: false });
+      else await this.client.set(this.load.id, { level: Math.max(1, Math.round((pending.value / 100) * this.load.max)) });
+    } catch (err) {
+      this.log.warn(`[${this.load.name}] Couldn't set the brightness to ${pending.value} %: ${(err as Error).message}.`);
+      error = this.unavailable();
+    }
+    for (const done of pending.done) done(error);
+  }
+}
+
+export class PanelMotion {
+  private readonly service: Service;
+  private detected = false;
+
+  constructor(
+    private readonly api: API,
+    private readonly client: PanelClient,
+    readonly accessory: PlatformAccessory,
+    name: string,
+  ) {
+    const { Service, Characteristic } = api.hap;
+    information(api, accessory, 'Control panel motion', `${accessory.context.panel}-motion`);
+    this.service = accessory.getService(Service.MotionSensor) ?? accessory.addService(Service.MotionSensor, name);
+    this.service.setCharacteristic(Characteristic.Name, name);
+    this.service.getCharacteristic(Characteristic.MotionDetected).onGet(() => {
+      if (!this.client.isUp) throw new api.hap.HapStatusError(api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+      return this.detected;
+    });
+  }
+
+  update(detected: boolean | null): void {
+    if (detected === null) return;
+    this.detected = detected;
+    this.service.updateCharacteristic(this.api.hap.Characteristic.MotionDetected, detected);
+  }
+}
