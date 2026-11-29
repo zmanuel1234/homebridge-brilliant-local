@@ -11,10 +11,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ssh2 from 'ssh2';
 
-import { discoverPanels, type AnnouncedService, type ServiceBrowser } from '../src/setup/discover.js';
+import { discoverPanels, labelFrom, type AnnouncedService, type ServiceBrowser } from '../src/setup/discover.js';
 import { writeKeysFile } from '../src/setup/files.js';
 import { helperStatus, installCommand } from '../src/setup/helper.js';
-import { installAgent, isOpen, newToken, PANEL_PYTHON, readMesh, uninstallAgent } from '../src/setup/panel.js';
+import { installAgent, isOpen, newToken, PANEL_PYTHON, readMesh, readPanelName, uninstallAgent } from '../src/setup/panel.js';
 import { connectPanel, PanelLoginError, type PanelShell, type RunResult } from '../src/setup/shell.js';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
@@ -23,13 +23,13 @@ const noPython = spawnSync(PYTHON, ['--version']).status === 0 ? false : `${PYTH
 
 // ------------------------------------------------------------------ discovery
 
-function fakeBrowser(services: AnnouncedService[]): ServiceBrowser & { stopped: boolean; destroyed: boolean } {
+function fakeBrowser(services: AnnouncedService[], homekit: AnnouncedService[] = []): ServiceBrowser & { stopped: boolean; destroyed: boolean } {
   const b = {
     stopped: false,
     destroyed: false,
     find(options: { type: string }, onUp: (s: AnnouncedService) => void) {
-      assert.equal(options.type, 'brilliant');
-      setTimeout(() => services.forEach(onUp), 5);
+      assert.ok(options.type === 'brilliant' || options.type === 'hap');
+      setTimeout(() => (options.type === 'hap' ? homekit : services).forEach(onUp), 5);
       return { stop: () => (b.stopped = true) };
     },
     destroy: () => (b.destroyed = true),
@@ -49,9 +49,9 @@ test('discover: each panel once, by its announced id, with its IPv4 address and 
   ]);
   const found = await discoverPanels(30, browser);
   assert.deepEqual(found, [
-    { id: 'a'.repeat(32), host: '192.0.2.9', homeId: 'h1' },
-    { id: 'b'.repeat(32), host: '192.0.2.20', homeId: 'h1' },
-    { id: 'c'.repeat(32), host: '192.0.2.30', homeId: null },
+    { id: 'a'.repeat(32), host: '192.0.2.9', homeId: 'h1', label: null },
+    { id: 'b'.repeat(32), host: '192.0.2.20', homeId: 'h1', label: null },
+    { id: 'c'.repeat(32), host: '192.0.2.30', homeId: null, label: null },
   ]);
   assert.ok(browser.stopped && browser.destroyed);
 });
@@ -69,6 +69,28 @@ test('discover: the mDNS port being unavailable is an error to show, not a crash
   } finally {
     if (bound) holder.close();
   }
+});
+
+test('discover: each panel gets a name to suggest from its HomeKit announcement (model, generation, id ending)', async () => {
+  const browser = fakeBrowser(
+    [{ name: 'a'.repeat(32), addresses: ['192.0.2.9'], txt: { home_id: 'h1' } }, { name: 'b'.repeat(32), addresses: ['192.0.2.20'], txt: { home_id: 'h1' } }],
+    [
+      { name: 'Brilliant 4G 1bca165bc8', addresses: ['192.0.2.9'], txt: { md: 'Brilliant Control' } },
+      { name: 'Living room speaker', addresses: ['192.0.2.20'], txt: { md: 'Speaker' } },
+    ],
+  );
+  const found = await discoverPanels(30, browser);
+  assert.deepEqual(found.map((p) => p.label), ['Brilliant Control 4G (…bc8)', null]);
+  assert.equal(labelFrom({ name: 'Brilliant 3G 27ef4af2ef' }), 'Brilliant Control 3G (…2ef)');
+});
+
+test('panel name: read from the panel\'s Brilliant app name; any problem just means no name', async () => {
+  const answering: PanelShell = { run: async () => ({ code: 0, stdout: Buffer.from('{"name": " Living Room Control "}\n'), stderr: '' }), close() {} };
+  assert.equal(await readPanelName(answering), 'Living Room Control');
+  for (const r of [{ code: 1, stdout: Buffer.alloc(0), stderr: 'x' }, { code: 0, stdout: Buffer.from('not json'), stderr: '' }, { code: 0, stdout: Buffer.from('{"name": null}'), stderr: '' }]) {
+    assert.equal(await readPanelName({ run: async () => r, close() {} }), null);
+  }
+  assert.equal(await readPanelName({ run: async () => Promise.reject(new Error('gone')), close() {} }), null);
 });
 
 // ------------------------------------------------------------------ SSH
@@ -291,4 +313,9 @@ test('keys file: written private (600, in a 700 folder) and replaced in one step
   assert.equal(statSync(join(storage, 'brilliant-local')).mode & 0o777, 0o700);
   writeKeysFile(storage, '{"a":2}');
   assert.equal(readFileSync(path, 'utf8'), '{"a":2}');
+});
+
+test('panel name: the script reads the name on the panel stand-ins and prints it as JSON', { skip: noPython }, async () => {
+  const shell = localShell({ PYTHONPATH: join(root, 'test', 'agent', 'stubs') });
+  assert.equal(await readPanelName(shell), 'Living Room Control');
 });
