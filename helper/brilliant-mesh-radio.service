@@ -1,0 +1,29 @@
+# The radio helper for homebridge-brilliant-local, as a systemd service. Install once (see the
+# README): it runs the helper shipped inside the installed plugin, as Homebridge's own user,
+# with only the two Bluetooth permissions it needs, and restarts it if it ever stops.
+[Unit]
+Description=Bluetooth mesh radio for homebridge-brilliant-local
+After=bluetooth.service
+Wants=bluetooth.service
+
+[Service]
+# The user Homebridge runs as (it owns /var/lib/homebridge and connects to the socket).
+User=pi
+Group=pi
+ExecStart=/usr/bin/python3 /var/lib/homebridge/node_modules/homebridge-brilliant-local/helper/brilliant_mesh_radio.py --socket /run/brilliant-mesh/radio.sock
+RuntimeDirectory=brilliant-mesh
+RuntimeDirectoryMode=0750
+Restart=always
+RestartSec=5
+
+# Raw Bluetooth (HCI) access, and nothing else.
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_BLUETOOTH
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -28,6 +28,8 @@
   "main": "dist/index.js",
   "files": [
     "dist",
+    "helper/*.py",
+    "helper/*.service",
     "config.schema.json",
     "README.md",
     "CHANGELOG.md",
