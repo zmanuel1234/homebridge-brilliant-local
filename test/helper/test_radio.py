@@ -142,6 +142,11 @@ class EndToEnd(unittest.TestCase):
         self.radio.send = failing_send
         self.client.sendall(json.dumps({'op': 'send', 'id': 3, 'pdu': PDU.hex()}).encode() + b'\n')
         self.assertEqual(self.line(), {'ev': 'sent', 'id': 3, 'ok': False, 'error': 'the Bluetooth adapter failed'})
+        # The reply goes out first (in real life the exit ends the process), so wait for the exit.
+        for _ in range(50):
+            if exits:
+                break
+            time.sleep(0.02)
         self.assertEqual(len(exits), 1, 'the helper exits so systemd restarts it')
         self.client.sendall(json.dumps({'op': 'send', 'id': 4, 'pdu': PDU.hex()}).encode() + b'\n')
         got = [self.line(), self.line()]
