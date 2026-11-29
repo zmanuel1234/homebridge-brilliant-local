@@ -171,6 +171,13 @@ a tool for that.
   (`brilliant-local/sequence-<address>.json`). Don't delete it, or the switches ignore the plugin
   until it catches up. If you must, change `mesh.address` instead.
 
+### Limits
+
+- One network key and one application key, as Brilliant homes use; the IV index is read from the
+  keys file. If Brilliant ever updates it (not seen so far), the switches stop answering: update
+  `iv_index` in the keys file and restart.
+- The plugin only ever sends on/off, brightness and reads. It never changes a switch's settings.
+
 ## Troubleshooting
 
 | What you see | Check |

@@ -171,8 +171,8 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
       radioSocket: text(m.radioSocket) ?? DEFAULT_RADIO_SOCKET,
       pollSeconds,
     };
-    for (const list of [mesh.lights, mesh.motionSensors]) {
-      if (list.some((x) => x.address === address)) errors.push(`mesh.address ${address} is also a switch's address; change one of them`);
+    if ([...mesh.lights, ...mesh.motionSensors].some((x) => x.address === address)) {
+      errors.push(`mesh.address ${address} is also a switch's address; change one of them`);
     }
     if (mesh.enabled && !keysFile) {
       errors.push('mesh.keysFile is required when the mesh is enabled; the mesh stays off');
