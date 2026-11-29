@@ -21,13 +21,25 @@
   body.dark-mode #bl-setup .form-control { background-color: #242424; border-color: #242424; color: #fff; }
   body.dark-mode #bl-setup .form-control::placeholder { color: #999; }
   body.dark-mode #bl-setup .table { --bs-table-color: #eee; --bs-table-border-color: rgba(255, 255, 255, 0.12); }
+  /* Tabs as in Homebridge's own plugin window (and the user's other plugins): no borders, the active tab filled. */
+  .nav-tabs { --bs-nav-tabs-border-width: 0; gap: 0.25rem; }
+  .nav-tabs .nav-link { color: inherit; border-radius: 0.375rem; }
+  .nav-tabs .nav-link:not(.active) { opacity: 0.75; }
+  .nav-tabs .nav-link.active { background-color: #efefef; color: inherit; }
+  body.dark-mode .nav-tabs .nav-link.active { background-color: #2b2b2b; color: #fff; }
 </style>
+
+<!-- Two tabs: Setup (the guided steps, no settings form) and Settings (every setting, in the form) -->
+<ul class="nav nav-tabs mb-3" role="tablist">
+  <li class="nav-item"><button type="button" class="nav-link active" id="tabSetup">Setup</button></li>
+  <li class="nav-item"><button type="button" class="nav-link" id="tabSettings">Settings</button></li>
+</ul>
 
 <div class="card mb-3" id="bl-setup">
   <div class="card-body">
     <h5 class="card-title mb-1">Setup</h5>
     <p class="small bl-muted mb-0">Three steps, in order. Nothing here is saved until you press <strong>Save</strong> at the bottom;
-      every setting it fills in is also in the form below, where you can change it.</p>
+      every setting it fills in is also on the <strong>Settings</strong> tab, where you can change it.</p>
 
     <!-- 1. The Bluetooth radio service -->
     <div class="bl-step">
@@ -255,7 +267,7 @@
       if (state && state.rootSsh) facts.push('Root SSH is ON: turn it off in the Brilliant app when you\'re done');
       if (other) facts.push('belongs to another Brilliant home');
 
-      // The name follows the settings (it may be changed in the form below) until typed here.
+      // The name follows the settings (it may be changed on the Settings tab) until typed here.
       if (!r.typed) {
         const announced = found.find((f) => f.host === host);
         r.name = device && device.name ? device.name : (announced && announced.label) || edits.freePanelName(config, offered);
@@ -330,7 +342,7 @@
           r.busy = false;
           homebridge.hideSpinner();
           await refresh();
-          say(answer.ok, answer.ok ? answer.message + ' Remove the panel from the settings below too, if you like.' : answer.message);
+          say(answer.ok, answer.ok ? answer.message + ' Remove the panel on the Settings tab too, if you like.' : answer.message);
         });
       }
 
@@ -417,8 +429,8 @@
       const motion = new Map((Array.isArray(m.motionSensors) ? m.motionSensors : []).filter((s) => s && s.address).map((s) => [s.address, s.name]));
       const visible = list.filter((x) => !hidden.has(x.address)).length;
       badge(3, m.enabled === true && m.keysFile ? 'ok' : 'todo', list.length + ' found' + (visible < list.length ? ', ' + (list.length - visible) + ' hidden' : ''));
-      if (m.enabled !== true || !m.keysFile) box.append(el('div', { class: 'alert alert-warning mb-2', text: 'The switches are found but not turned on yet: set up a panel with "Read my switches" ticked, or turn on "Enable the mesh switches" below and set the keys file.' }));
-      if (m.discover === false) box.append(el('div', { class: 'alert alert-warning mb-2', text: '"Add the switches listed in the keys file" is off below: only the lights listed there by hand are added.' }));
+      if (m.enabled !== true || !m.keysFile) box.append(el('div', { class: 'alert alert-warning mb-2', text: 'The switches are found but not turned on yet: set up a panel with "Read my switches" ticked, or turn on "Enable the mesh switches" on the Settings tab and set the keys file.' }));
+      if (m.discover === false) box.append(el('div', { class: 'alert alert-warning mb-2', text: '"Add the switches listed in the keys file" is off on the Settings tab: only the lights listed there by hand are added.' }));
       box.append(el('p', { class: 'bl-muted mb-1', text: 'Each switch with a light becomes a dimmable light in Home. Companions (extra switches for a light on another switch) never get a light of their own, but their motion sensor can be shown.' }));
 
       const table = el('table', { class: 'table table-sm align-middle mb-0' });
@@ -452,7 +464,7 @@
       }
       table.append(body);
       box.append(scroll);
-      if (m.motionAll === true) box.append(el('p', { class: 'bl-muted mt-1 mb-0', text: '"A motion sensor for every switch" is on below, so every switch has one.' }));
+      if (m.motionAll === true) box.append(el('p', { class: 'bl-muted mt-1 mb-0', text: '"A motion sensor for every switch" is on (Settings tab), so every switch has one.' }));
     }
 
     $('bl-report').addEventListener('click', async () => {
@@ -478,7 +490,23 @@
       note.textContent = answer.message + (copied ? ' Copied.' : ' Selected: press Ctrl+C (Cmd+C on a Mac) to copy.');
     });
 
-    homebridge.showSchemaForm();
+    // Tabs: Setup (the card alone, so the page stays short) and Settings (the settings form alone).
+    // The form shows the settings as the card left them, saved or not.
+    let tab = 'setup';
+    function showTab(which) {
+      tab = which;
+      $('tabSetup').classList.toggle('active', which === 'setup');
+      $('tabSettings').classList.toggle('active', which === 'settings');
+      $('bl-setup').classList.toggle('d-none', which !== 'setup');
+      if (which === 'settings') homebridge.showSchemaForm();
+      else homebridge.hideSchemaForm();
+    }
+    $('tabSetup').addEventListener('click', () => showTab('setup'));
+    $('tabSettings').addEventListener('click', () => showTab('settings'));
+    // Applied again when Homebridge reports the page ready (harmless if it already took effect).
+    homebridge.addEventListener('ready', () => showTab(tab));
+    // Already set up (the switches or a panel on): open on Settings; otherwise on Setup.
+    showTab((config.mesh && config.mesh.enabled) || (config.panels && config.panels.enabled) ? 'settings' : 'setup');
     renderPanels();
     renderSwitches();
     homebridge.hideSpinner();

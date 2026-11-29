@@ -186,7 +186,7 @@ export class SetupRoutes {
         answer.agentLog = agent.log;
       }
       const parts = [answer.switches ? `found ${(answer.switches as unknown[]).length} switches` : '', answer.agent === true ? 'the agent is running' : answer.agent === false ? "the agent was installed but isn't running yet" : ''].filter(Boolean);
-      answer.message = `Done: ${parts.join(', ')}. Now turn Root SSH off again in the Brilliant app, press Save below, and restart the plugin's child bridge.`;
+      answer.message = `Done: ${parts.join(', ')}. Now turn Root SSH off again in the Brilliant app, press Save at the bottom, and restart the plugin's child bridge.`;
       return answer;
     } catch (err) {
       return { ...fail(err), ...done };

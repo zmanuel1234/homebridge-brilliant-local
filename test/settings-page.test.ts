@@ -102,7 +102,7 @@ test('set up a panel: one login reads the switches (keys file written) and insta
   assert.ok(existsSync(String(answer.keysFile)));
   assert.equal(readFileSync(String(answer.keysFile), 'utf8'), KEYS_TEXT);
   assert.doesNotMatch(JSON.stringify(answer), /emailed-pw|1111111111|2222222222/);
-  assert.match(answer.message, /turn Root SSH off again in the Brilliant app, press Save below/);
+  assert.match(answer.message, /turn Root SSH off again in the Brilliant app, press Save at the bottom/);
   assert.deepEqual(calls, ['connect 192.0.2.10 10', 'install 64 38765']);
   assert.ok(shell.closed);
 });
@@ -324,7 +324,8 @@ test('settings page: wired up in the schema and the package; builds its text wit
   // Names come from the panel and the user: never parsed as HTML.
   assert.doesNotMatch(page, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
   assert.doesNotMatch(page, /localStorage|sessionStorage|document\.cookie/);
-  assert.match(page, /homebridge\.showSchemaForm\(\)/, 'the full settings form stays below the setup');
+  assert.match(page, /homebridge\.showSchemaForm\(\)/, 'the Settings tab shows the full settings form');
+  assert.match(page, /homebridge\.hideSchemaForm\(\)/, 'the Setup tab hides it');
   assert.match(page, /<script src="edits\.js"><\/script>/);
   for (const id of [...page.matchAll(/\$\('([a-z-]+)'\)/g)].map((m) => m[1])) assert.match(page, new RegExp(`id="${id}"`), `#${id} exists`);
   if (existsSync(join(root, 'dist'))) {
