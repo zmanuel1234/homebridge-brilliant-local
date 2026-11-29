@@ -78,6 +78,8 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
   private lastReason = '';
   /** "down" was already reported for this outage (once, not on every retry). */
   private reportedDown = false;
+  /** The reason last reported with 'down': a new one is reported too while still down (once each). */
+  private reportedReason = '';
   private readonly token: Buffer;
   private readonly commandTimeoutMs: number;
   private readonly pingMs: number;
@@ -122,6 +124,7 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
 
   private connect(): void {
     if (this.closed) return;
+    this.lastReason = '';
     this.phase = 'hello';
     this.buffer = '';
     this.key = null;
@@ -163,9 +166,10 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
       w.reject(new Error(reason));
     }
     this.waiting.clear();
-    if (this.up || !this.reportedDown) {
+    if (this.up || !this.reportedDown || reason !== this.reportedReason) {
       this.up = false;
       this.reportedDown = true;
+      this.reportedReason = reason;
       this.emit('down', reason);
     }
   }
