@@ -13,9 +13,9 @@ body:
     id: solution
     attributes:
       label: How it could work
-      description: "Which accessory or setting, and what you'd expect to see in the Home app."
+      description: "Which Brilliant device (switch or panel), and what you'd expect to see in the Home app."
   - type: textarea
     id: more
     attributes:
       label: Anything else
-      description: Alternatives you've tried, screenshots, links.
+      description: Alternatives you've tried, screenshots, links. Please never paste passwords, tokens or keys.

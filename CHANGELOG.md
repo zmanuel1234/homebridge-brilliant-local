@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The README has the plugin's logo, badges and Sponsor / Buy me a coffee links, like the author's other plugins; more npm keywords; issue forms point to Troubleshooting; the README has a Contents list.
+
 ## 0.2.0-beta.12 - 2026-11-29
 
 Fixes false "ignoring old messages" warnings.

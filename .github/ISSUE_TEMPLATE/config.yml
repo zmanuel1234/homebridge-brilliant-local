@@ -3,6 +3,6 @@ contact_links:
   - name: Security problem
     url: https://github.com/zmanuel1234/homebridge-brilliant-local/security/advisories/new
     about: Report it privately, not as an issue.
-  - name: Setup and settings
-    url: https://github.com/zmanuel1234/homebridge-brilliant-local#readme
-    about: "Requirements and every setting."
+  - name: Troubleshooting
+    url: https://github.com/zmanuel1234/homebridge-brilliant-local#troubleshooting
+    about: "\"No Response\", the radio service, panel agents, debug logging."
