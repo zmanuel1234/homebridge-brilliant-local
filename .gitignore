@@ -1,0 +1,23 @@
+# Shared by the author's plugins (the same block in all of them).
+node_modules/
+dist/
+*.tgz
+*.log
+.DS_Store
+
+# Never commit secrets, tokens or keys.
+.env
+.env.*
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+
+# ---- This repository ----
+# The local Homebridge that `npm run watch` starts (from homebridge/homebridge-plugin-template):
+# only its settings are kept.
+/test/hbConfig/*
+!/test/hbConfig/config.json
+coverage/
+*.tsbuildinfo
