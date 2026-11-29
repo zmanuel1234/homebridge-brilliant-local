@@ -76,12 +76,17 @@ class EndToEnd(unittest.TestCase):
         self.radio.start_scanning()
         self.server = r.Server(self.path, self.radio, lambda text: None)
         threading.Thread(target=self.server.serve, daemon=True).start()
-        for _ in range(100):
-            if os.path.exists(self.path):
+        # The socket file appears at bind(), a moment before listen(): retry until it accepts.
+        for _ in range(200):
+            self.client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                self.client.connect(self.path)
                 break
-            time.sleep(0.02)
-        self.client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.client.connect(self.path)
+            except (FileNotFoundError, ConnectionRefusedError):
+                self.client.close()
+                time.sleep(0.02)
+        else:
+            self.fail('the helper never started listening')
         self.client.settimeout(3)
         self.buf = b''
 
@@ -123,6 +128,55 @@ class EndToEnd(unittest.TestCase):
         self.client.sendall(json.dumps({'op': 'send', 'id': 9, 'pdu': PDU.hex()}).encode() + b'\n')
         got = [self.line(), self.line()]
         self.assertIn({'ev': 'sent', 'id': 9, 'ok': True}, got)
+
+    def test_an_adapter_failure_while_sending_exits_for_a_restart(self):
+        self.line()
+        exits = []
+        self.radio.fatal = lambda why: exits.append(why)
+        real_send = self.radio.send
+
+        def failing_send(pdu):
+            self.radio.send = real_send
+            raise OSError(100, 'Network is down')  # what the HCI socket raises when the adapter goes down
+
+        self.radio.send = failing_send
+        self.client.sendall(json.dumps({'op': 'send', 'id': 3, 'pdu': PDU.hex()}).encode() + b'\n')
+        self.assertEqual(self.line(), {'ev': 'sent', 'id': 3, 'ok': False, 'error': 'the Bluetooth adapter failed'})
+        # The reply goes out first (in real life the exit ends the process), so wait for the exit.
+        for _ in range(50):
+            if exits:
+                break
+            time.sleep(0.02)
+        self.assertEqual(len(exits), 1, 'the helper exits so systemd restarts it')
+        self.client.sendall(json.dumps({'op': 'send', 'id': 4, 'pdu': PDU.hex()}).encode() + b'\n')
+        got = [self.line(), self.line()]
+        self.assertIn({'ev': 'sent', 'id': 4, 'ok': True}, got, 'and the sender thread is still alive')
+
+    def test_an_adapter_reset_by_another_program_exits_for_a_restart(self):
+        self.line()
+        exits = []
+        self.radio.fatal = lambda why: exits.append(why)
+        # A Command Complete for HCI_Reset (0x0C03), as when another program resets the adapter.
+        self.controller.sock.send(bytes([r.PKT_EVENT, r.EV_COMMAND_COMPLETE, 4, 1, 0x03, 0x0C, 0]))
+        for _ in range(50):
+            if exits:
+                break
+            time.sleep(0.02)
+        self.assertEqual(exits, ['the Bluetooth adapter was reset'])
+
+    def test_a_settings_reapply_never_cuts_a_send_short(self):
+        self.radio.advertise_s = 0.3
+        self.controller.commands.clear()
+        sending = threading.Thread(target=self.radio.send, args=(PDU,))
+        sending.start()
+        time.sleep(0.05)  # inside the advertising window
+        self.radio.start_scanning()
+        sending.join()
+        ops = [(op, params[:1]) for op, params in self.controller.commands]
+        enable, disable = (r.le_opcode(r.OCF_SET_ADV_ENABLE), b'\x01'), (r.le_opcode(r.OCF_SET_ADV_ENABLE), b'\x00')
+        first_disable = ops.index(disable)
+        self.assertLess(ops.index(enable), first_disable)
+        self.assertLess(first_disable, ops.index((r.le_opcode(r.OCF_SET_SCAN_ENABLE), b'\x00')), 'the send finished before the re-setup began')
 
     def test_socket_is_owner_and_group_only(self):
         self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o660)

@@ -204,9 +204,19 @@ function definePlatformTests(hap: Hap): void {
 
   test('platform: a missing keys file is an error in the log, and the mesh stays off', () => {
     const { lines, calls, platform } = homebridge({ mesh: MESH }, { real: true });
-    assert.match(lines.join('\n'), /^error: Mesh: the keys file \/not\/used\/in\/tests\.json doesn't exist\. The mesh switches stay off\./m);
+    assert.match(lines.join('\n'), /^error: Mesh: the keys file \/not\/used\/in\/tests\.json doesn't exist\. The switches show as not responding/m);
     assert.equal(calls.registered.length, 0);
     assert.equal(platform.mesh, null);
+  });
+
+  test('platform: when the mesh can\'t start, cached switch accessories stay (No Response) instead of being removed', async () => {
+    const uuid = hap.uuid.generate(`${PLUGIN_NAME}:mesh-light:31`);
+    const cached = Object.assign(new hap.Accessory('Main Hallway', uuid), { context: { kind: 'light', address: 31, name: 'Main Hallway' } }) as unknown as PlatformAccessory;
+    (cached as unknown as HapAccessory).addService(hap.Service.Lightbulb, 'Main Hallway');
+    const { calls } = homebridge({ mesh: MESH }, { real: true, cached: [cached] });
+    assert.deepEqual(calls.unregistered, [], 'kept');
+    const on = (cached as unknown as HapAccessory).getService(hap.Service.Lightbulb)!.getCharacteristic(hap.Characteristic.On);
+    await assert.rejects(on.handleGetRequest(), noResponse);
   });
 
   test('platform: lights and motion sensors are registered with their services and names', () => {

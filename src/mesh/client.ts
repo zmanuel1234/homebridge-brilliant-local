@@ -29,6 +29,9 @@ export interface MeshClientOptions {
   attempts?: number;
 }
 
+/** The radio (helper) couldn't send. */
+export class RadioError extends Error {}
+
 export class MeshTimeoutError extends Error {
   constructor(readonly target: number) {
     super(`switch ${target} didn't answer`);
@@ -67,6 +70,8 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     this.attempts = options.attempts ?? 4;
     this.decoder = new AccessDecoder(creds);
     this.radio.on('pdu', (pdu) => this.receive(pdu));
+    // One listener per accessory: many accessories are normal, not a leak.
+    this.setMaxListeners(0);
   }
 
   /** Turns a switch's output on or off; resolves with the state the switch reports. */
@@ -98,17 +103,21 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   private async request(target: number, access: Buffer, replyOpcode: number): Promise<AccessMessage> {
     let lastError: unknown = null;
     for (let attempt = 1; attempt <= this.attempts; attempt++) {
-      const reply = this.waitFor(target, replyOpcode, this.replyTimeoutMs);
+      // Listening starts before the send (a fast reply isn't missed); the reply timeout only once
+      // the radio has actually sent it, since the helper sends one message at a time.
+      const reply = this.waitFor(target, replyOpcode);
       try {
         await this.transmit(target, access);
       } catch (err) {
         reply.cancel();
+        // Not a radio problem (the sequence file can't be written, say): retrying won't help.
+        if (!(err instanceof RadioError)) throw err;
         lastError = err;
         // The radio itself failed: retrying at once rarely helps, but a short pause can.
         await new Promise((r) => setTimeout(r, 200));
         continue;
       }
-      const m = await reply.promise;
+      const m = await reply.start(this.replyTimeoutMs);
       if (m) return m;
     }
     throw lastError instanceof Error && !this.radio.isUp ? lastError : new MeshTimeoutError(target);
@@ -119,24 +128,38 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     const count = upperLength <= 15 ? 1 : Math.ceil(upperLength / 12);
     const first = this.seq.take(count);
     const pdus = encodeAccessMessage(this.creds, access, { seq: first, src: this.address, dst: target, ttl: this.ttl });
-    for (const pdu of pdus) await this.radio.send(pdu);
+    for (const pdu of pdus) {
+      try {
+        await this.radio.send(pdu);
+      } catch (err) {
+        throw new RadioError((err as Error).message);
+      }
+    }
   }
 
-  private waitFor(from: number, opcode: number, timeoutMs: number): { promise: Promise<AccessMessage | null>; cancel: () => void } {
-    let waiter: Waiter | undefined;
+  /** Waits for a reply; the timeout runs from start(), so it can begin after the send. */
+  private waitFor(from: number, opcode: number): { start: (timeoutMs: number) => Promise<AccessMessage | null>; cancel: () => void } {
     let timer: NodeJS.Timeout | undefined;
-    let finish: (m: AccessMessage | null) => void = () => {};
-    const promise = new Promise<AccessMessage | null>((resolve) => {
-      finish = (m) => {
-        if (timer) clearTimeout(timer);
-        if (waiter) this.waiters.delete(waiter);
-        resolve(m);
-      };
-      waiter = { from, opcode, done: (m) => finish(m) };
-      this.waiters.add(waiter);
-      timer = setTimeout(() => finish(null), timeoutMs);
-    });
-    return { promise, cancel: () => finish(null) };
+    let settled: AccessMessage | null | undefined;
+    let resolveStarted: ((m: AccessMessage | null) => void) | undefined;
+    const finish = (m: AccessMessage | null) => {
+      if (settled !== undefined) return;
+      settled = m;
+      if (timer) clearTimeout(timer);
+      this.waiters.delete(waiter);
+      resolveStarted?.(m);
+    };
+    const waiter: Waiter = { from, opcode, done: (m) => finish(m) };
+    this.waiters.add(waiter);
+    return {
+      start: (timeoutMs) =>
+        new Promise<AccessMessage | null>((resolve) => {
+          if (settled !== undefined) return resolve(settled);
+          resolveStarted = resolve;
+          timer = setTimeout(() => finish(null), timeoutMs);
+        }),
+      cancel: () => finish(null),
+    };
   }
 
   private expect<K extends msg.Status['kind']>(m: AccessMessage, kind: K): Extract<msg.Status, { kind: K }> {
