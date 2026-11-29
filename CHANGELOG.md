@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.7 - 2026-11-29
+
+The settings page splits into Setup and Settings tabs, and each panel's motion sensor can be turned on from Setup.
 
 - The Setup tab has each panel's motion sensor too: a tick under the panel's lights.
 - The plugin's settings have two tabs, as in the author's Comelit plugin: **Setup** (the guided steps) and **Settings** (every setting, in the usual form). They open on Setup until something is set up, then on Settings.
