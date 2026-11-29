@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an improvement to homebridge-plugin-template.
+description: Suggest an improvement to homebridge-brilliant-local.
 labels: [enhancement]
 body:
   - type: textarea

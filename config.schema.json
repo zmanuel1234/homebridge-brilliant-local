@@ -1,8 +1,9 @@
 {
-  "pluginAlias": "ExampleHomebridgePlugin",
+  "pluginAlias": "BrilliantLocal",
   "pluginType": "platform",
   "singular": true,
   "strictValidation": false,
+  "headerDisplay": "Unofficial local control of Brilliant switches and panels. Not affiliated with Brilliant NextGen. Read the README's warnings before turning anything on.",
   "schema": {
     "type": "object",
     "required": ["name"],
@@ -11,7 +12,119 @@
       "name": {
         "title": "Name",
         "type": "string",
-        "default": "Example Dynamic Platform"
+        "default": "Brilliant Local"
+      },
+      "mesh": {
+        "title": "Mesh switches",
+        "description": "The Brilliant switches, over Bluetooth mesh from this computer's own radio.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enable the mesh switches",
+            "type": "boolean",
+            "default": false
+          },
+          "keysFile": {
+            "title": "Keys file",
+            "description": "Full path of the private JSON file with the mesh keys (see the README). Keep it readable only by the user Homebridge runs as.",
+            "type": "string",
+            "placeholder": "/home/pi/brilliant-mesh/mesh.json"
+          },
+          "lights": {
+            "title": "Lights",
+            "description": "Switches that drive a light: each becomes a dimmable light.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "address": {
+                  "title": "Mesh address",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 32767,
+                  "required": true
+                },
+                "name": {
+                  "title": "Name",
+                  "type": "string",
+                  "required": true
+                }
+              }
+            }
+          },
+          "motionSensors": {
+            "title": "Motion sensors",
+            "description": "Switches whose motion sensor should appear in Home, companions included.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "address": {
+                  "title": "Mesh address",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 32767,
+                  "required": true
+                },
+                "name": {
+                  "title": "Name",
+                  "type": "string",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "panels": {
+        "title": "Panels (experimental)",
+        "description": "Each panel's own wired loads, through an agent installed on the panel.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enable the panels",
+            "type": "boolean",
+            "default": false
+          },
+          "devices": {
+            "title": "Panels",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "title": "Name",
+                  "type": "string",
+                  "required": true
+                },
+                "host": {
+                  "title": "Address",
+                  "description": "The panel's IP address or host name.",
+                  "type": "string",
+                  "required": true
+                },
+                "port": {
+                  "title": "Agent port",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535,
+                  "default": 8765
+                },
+                "token": {
+                  "title": "Agent token",
+                  "description": "The secret the agent on this panel was installed with.",
+                  "type": "string",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

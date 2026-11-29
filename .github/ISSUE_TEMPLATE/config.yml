@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security problem
-    url: https://github.com/zmanuel1234/homebridge-plugin-template/security/advisories/new
+    url: https://github.com/zmanuel1234/homebridge-brilliant-local/security/advisories/new
     about: Report it privately, not as an issue.
   - name: Setup and settings
-    url: https://github.com/zmanuel1234/homebridge-plugin-template#readme
+    url: https://github.com/zmanuel1234/homebridge-brilliant-local#readme
     about: "Requirements and every setting."
