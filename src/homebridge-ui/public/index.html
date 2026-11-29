@@ -198,7 +198,13 @@
     });
     $('bl-helper-check').addEventListener('click', async () => {
       homebridge.showSpinner();
-      await refresh();
+      // The service takes a few seconds to start: keep checking for up to 10 s before saying it isn't running.
+      for (let i = 0; i < 5; i++) {
+        await refresh();
+        const h = status.helper;
+        if (h && h.running && h.socket) break;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
       homebridge.hideSpinner();
       const h = status.helper;
       message($('bl-helper-result'), !!(h && h.running && h.socket), h && h.running && h.socket ? '' : 'Not running yet. If the command printed an error, it says what to do.');
