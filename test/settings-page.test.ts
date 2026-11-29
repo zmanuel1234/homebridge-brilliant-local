@@ -304,6 +304,9 @@ test('set up a panel: switches only (no agent) reads the switches and installs n
   assert.ok(answer.keysFile);
   assert.deepEqual(calls, ['connect 192.0.2.10 1']);
   assert.match(answer.message, /^Done: found 1 switches\./);
+  const nothing = await routes.setUpPanel({ host: '192.0.2.10', password: 'x', installAgent: false });
+  assert.match(nothing.message, /nothing to do/);
+  assert.equal(calls.length, 1, 'no second login');
 });
 
 test('remove an agent: logs in and removes it', async () => {

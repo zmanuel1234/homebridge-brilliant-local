@@ -25,6 +25,11 @@ export async function readPanelLights(host: string, port: number, token: string,
         clearTimeout(timer);
         resolve(s);
       });
+      // The first failure, with its reason (nothing listening, the token refused…), at once.
+      client.once('down', (reason) => {
+        clearTimeout(timer);
+        reject(new Error(`the panel's agent didn't answer: ${reason}`));
+      });
       client.start();
     });
     return state.loads.filter((l) => l.kind === 'light' && typeof l.name === 'string').map((l) => l.name);
@@ -164,6 +169,7 @@ export class SetupRoutes {
       const h = host(body);
       const p = port(body);
       const pw = password(body, "the panel's root password");
+      if (body?.readSwitches !== true && body?.installAgent === false) throw new Error('nothing to do: read the switches, install the agent, or both');
       const token = typeof body?.token === 'string' && /^[0-9a-f]{64}$/i.test(body.token) ? body.token.toLowerCase() : newToken();
       shell = await this.d.connect(h, pw);
       const answer: Answer = { ok: true, message: '', host: h, port: p, token };

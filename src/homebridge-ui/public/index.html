@@ -239,7 +239,8 @@
         return;
       }
       const ready = configured.filter((d) => d && live.get(d.host) && live.get(d.host).agent).length;
-      badge(2, ready && ready === hosts.length ? 'ok' : 'todo', ready + ' of ' + hosts.length + ' set up');
+      if (!configured.length && status.switches && status.switches.length) badge(2, 'off', 'Switches only');
+      else badge(2, ready && ready === hosts.length ? 'ok' : 'todo', ready + ' of ' + hosts.length + ' set up');
       const offered = []; // default names given to new panels in this list
       for (const host of hosts) box.append(panelRow(host, configured.find((d) => d && d.host === host), offered));
     }
@@ -299,6 +300,7 @@
         // The switches read before a later step failed are still saved: the keys file exists.
         if (answer.keysFile) await save((c) => edits.useKeysFile(c, answer.keysFile));
         if (answer.switches) status.switches = answer.switches;
+        if (answer.ok && r.agent) r.lightsAsked = false; // a new or reinstalled agent: read its lights again
         if (answer.ok && r.agent) {
           // A new panel takes its name from the Brilliant app, unless one was typed here.
           let finalName = panelName;
@@ -349,11 +351,16 @@
     // A set-up panel's own lights, from its agent, each with Hide (rename them in the Home app).
     function panelLights(host, device, r) {
       const box = el('div', { class: 'small mt-1' });
-      if (!r.lightsAsked) {
+      // Asked once; after a failure, again at a later redraw, but not before 15 s (no loop).
+      if (!r.lightsAsked && Date.now() >= (r.lightsRetryAt || 0)) {
         r.lightsAsked = true;
         ask('/panel-lights', { host, port: device.port, token: device.token }).then((answer) => {
           r.lights = answer.ok ? answer.lights : [];
           r.lightsProblem = answer.ok ? '' : answer.message;
+          if (!answer.ok) {
+            r.lightsAsked = false;
+            r.lightsRetryAt = Date.now() + 15000;
+          }
           renderPanels();
         });
       }
@@ -362,10 +369,10 @@
       const hidden = Array.isArray(device.hide) ? device.hide.map((n) => String(n).trim().toLowerCase()) : [];
       box.append(el('span', { class: 'bl-muted me-2', text: 'Shown in Home (untick to hide; rename them in the Home app):' }));
       for (const light of r.lights) {
-        const id = 'bl-pl-' + host + '-' + light;
-        const hide = el('input', { type: 'checkbox', class: 'form-check-input', id, checked: !hidden.includes(light.trim().toLowerCase()) });
-        hide.addEventListener('change', () => save((c) => edits.setPanelLightHidden(c, host, light, !hide.checked)));
-        box.append(el('span', { class: 'form-check form-check-inline' }, hide, el('label', { class: 'form-check-label', for: id, text: light })));
+        const shown = el('input', { type: 'checkbox', class: 'form-check-input', checked: !hidden.includes(light.trim().toLowerCase()) });
+        shown.addEventListener('change', () => save((c) => edits.setPanelLightHidden(c, host, light, !shown.checked)));
+        // The box inside its label: no id needed (names can repeat or hold spaces)
+        box.append(el('label', { class: 'form-check form-check-inline form-check-label' }, shown, document.createTextNode(' ' + light)));
       }
       return box;
     }
