@@ -1,17 +1,18 @@
 {
-  "name": "homebridge-plugin-template",
-  "displayName": "Plugin Template",
+  "name": "homebridge-brilliant-local",
+  "displayName": "Brilliant Local",
   "version": "0.1.0",
-  "description": "A starting point for a Homebridge plugin, with the same checks, workflows and release process as the author's other plugins.",
+  "private": true,
+  "description": "Local Homebridge control of Brilliant smart switches (over Bluetooth mesh) and panels, without the Brilliant cloud. Unofficial.",
   "author": "Manuel Zamfir",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/zmanuel1234/homebridge-plugin-template#readme",
+  "homepage": "https://github.com/zmanuel1234/homebridge-brilliant-local#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/zmanuel1234/homebridge-plugin-template.git"
+    "url": "git+https://github.com/zmanuel1234/homebridge-brilliant-local.git"
   },
   "bugs": {
-    "url": "https://github.com/zmanuel1234/homebridge-plugin-template/issues"
+    "url": "https://github.com/zmanuel1234/homebridge-brilliant-local/issues"
   },
   "funding": [
     {
@@ -48,14 +49,14 @@
     "homebridge-plugin",
     "homebridge",
     "supports-hap",
-    "homekit"
+    "homekit",
+    "brilliant",
+    "bluetooth-mesh",
+    "light-switch"
   ],
   "engines": {
     "node": "^22.19.0 || ^24.0.0 || ^26.0.0",
     "homebridge": "^2.0.0"
-  },
-  "dependencies": {
-    "homebridge-lib": "^8.1.5"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
