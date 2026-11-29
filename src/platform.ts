@@ -115,6 +115,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     accessory.getService(Service.Lightbulb)?.getCharacteristic(Characteristic.On).onGet(fail).onSet(fail);
     accessory.getService(Service.Lightbulb)?.getCharacteristic(Characteristic.Brightness).onGet(fail).onSet(fail);
     accessory.getService(Service.MotionSensor)?.getCharacteristic(Characteristic.MotionDetected).onGet(fail);
+    accessory.getService(Service.MotionSensor)?.updateCharacteristic(Characteristic.StatusActive, false);
   }
 
   /** The cached accessory for this device, or a new one (added to `added`, to be registered). */
@@ -135,6 +136,11 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     return accessory;
   }
 
+  private isHidden(panel: PanelSettings, name: string): boolean {
+    const n = name.trim().toLowerCase();
+    return panel.hide.some((h) => h.toLowerCase() === n);
+  }
+
   private panelUuid(kind: PanelAccessoryContext['kind'], panel: string, load: string): string {
     return this.api.hap.uuid.generate(`${PLUGIN_NAME}:${kind}:${panel}:${load}`);
   }
@@ -151,6 +157,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       const ctx = accessory.context as Partial<PanelAccessoryContext>;
       if (ctx.panel !== panel.name) continue;
       if (ctx.kind === 'panel-light' && ctx.load) {
+        if (this.isHidden(panel, ctx.name ?? accessory.displayName)) continue; // removed below, as asked
         wanted.add(accessory.UUID);
         const dimmable = !!accessory.getService(this.api.hap.Service.Lightbulb)?.testCharacteristic(this.api.hap.Characteristic.Brightness);
         const placeholder: PanelLoad = { id: ctx.load, name: ctx.name ?? accessory.displayName, kind: 'light', on: null, level: null, max: 1000, dimmable, online: false };
@@ -169,9 +176,16 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private panelState(panel: PanelSettings, client: PanelClient, state: PanelState): void {
     const present = new Set<string>();
     const added: PlatformAccessory[] = [];
+    const hidden: PlatformAccessory[] = [];
     for (const load of state.loads) {
       if (load.kind !== 'light') continue; // always-on circuits can't be switched
       const uuid = this.panelUuid('panel-light', panel.name, load.id);
+      if (this.isHidden(panel, load.name)) {
+        // Hidden in the settings: never an accessory (and removed if it was one, under another name).
+        const existing = this.accessories.get(uuid);
+        if (existing) hidden.push(existing);
+        continue;
+      }
       present.add(uuid);
       let light = this.panelLights.get(uuid);
       if (!light) {
@@ -199,6 +213,17 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         added.push(accessory);
       }
       motion.update(state.motion);
+    } else if (panel.motion) {
+      // The panel didn't report its motion sensor this time: No Response, not removed.
+      this.panelMotion.get(this.panelUuid('panel-motion', panel.name, ''))?.markMissing();
+    }
+    if (hidden.length) {
+      for (const a of hidden) {
+        this.log.info(`[${panel.name}] Removed "${a.displayName}": it's hidden in the settings.`);
+        this.accessories.delete(a.UUID);
+        this.panelLights.delete(a.UUID);
+      }
+      this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, hidden);
     }
     if (added.length) {
       this.log.info(`[${panel.name}] Adding ${added.map((a) => `"${a.displayName}"`).join(', ')}.`);

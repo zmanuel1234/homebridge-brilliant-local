@@ -129,6 +129,7 @@ export class PanelLight {
 export class PanelMotion {
   private readonly service: Service;
   private detected = false;
+  private missing = false;
 
   constructor(
     private readonly api: API,
@@ -141,13 +142,19 @@ export class PanelMotion {
     this.service = accessory.getService(Service.MotionSensor) ?? accessory.addService(Service.MotionSensor, name);
     this.service.setCharacteristic(Characteristic.Name, name);
     this.service.getCharacteristic(Characteristic.MotionDetected).onGet(() => {
-      if (!this.client.isUp) throw new api.hap.HapStatusError(api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+      if (!this.client.isUp || this.missing) throw new api.hap.HapStatusError(api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
       return this.detected;
     });
   }
 
+  /** The panel's latest state doesn't have its motion sensor: "No Response" until it's back. */
+  markMissing(): void {
+    this.missing = true;
+  }
+
   update(detected: boolean | null): void {
     if (detected === null) return;
+    this.missing = false;
     this.detected = detected;
     this.service.updateCharacteristic(this.api.hap.Characteristic.MotionDetected, detected);
   }

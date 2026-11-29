@@ -16,6 +16,8 @@ export interface MeshSettings {
   keysFile: string;
   lights: NamedAddress[];
   motionSensors: NamedAddress[];
+  /** Switches that only forward their touches to another switch: never sent a command. */
+  companions: MeshAddress[];
   /** The plugin's own address on the mesh: must not be used by any other node. */
   address: MeshAddress;
   /** The radio helper's unix socket. */
@@ -31,6 +33,8 @@ export interface PanelSettings {
   token: string;
   /** Show the panel's own motion sensor in Home. */
   motion: boolean;
+  /** Names of the panel's lights to leave out of Home (compared without case). */
+  hide: string[];
 }
 
 export interface PanelsSettings {
@@ -100,6 +104,23 @@ function namedAddresses(raw: unknown, where: string, errors: string[]): NamedAdd
   return out;
 }
 
+function companions(raw: unknown, errors: string[]): MeshAddress[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    errors.push('mesh.companions must be a list of mesh addresses');
+    return [];
+  }
+  const out: MeshAddress[] = [];
+  for (const a of raw) {
+    if (isMeshAddress(a)) {
+      if (!out.includes(a)) out.push(a);
+    } else {
+      errors.push(`mesh.companions: ${JSON.stringify(a)} is not a mesh address (1 to 32767)`);
+    }
+  }
+  return out;
+}
+
 function panels(raw: unknown, errors: string[]): PanelsSettings {
   if (raw === undefined) return { enabled: false, devices: [] };
   if (!isObject(raw)) {
@@ -137,7 +158,15 @@ function panels(raw: unknown, errors: string[]): PanelsSettings {
         errors.push(`${at}: port must be a whole number from 1 to 65535`);
         return;
       }
-      devices.push({ name, host, port: port as number, token, motion: item.motion === true });
+      let hide: string[] = [];
+      if (item.hide !== undefined) {
+        if (Array.isArray(item.hide) && item.hide.every((h) => typeof h === 'string')) {
+          hide = (item.hide as string[]).map((h) => h.trim()).filter((h) => h !== '');
+        } else {
+          errors.push(`${at}: hide must be a list of light names`);
+        }
+      }
+      devices.push({ name, host, port: port as number, token, motion: item.motion === true, hide });
     });
   }
   return { enabled: raw.enabled === true, devices };
@@ -152,6 +181,7 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
     keysFile: '',
     lights: [],
     motionSensors: [],
+    companions: [],
     address: DEFAULT_MESH_ADDRESS,
     radioSocket: DEFAULT_RADIO_SOCKET,
     pollSeconds: DEFAULT_POLL_SECONDS,
@@ -177,11 +207,18 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
       keysFile,
       lights: namedAddresses(m.lights, 'mesh.lights', errors),
       motionSensors: namedAddresses(m.motionSensors, 'mesh.motionSensors', errors),
+      companions: companions(m.companions, errors),
       address,
       radioSocket: text(m.radioSocket) ?? DEFAULT_RADIO_SOCKET,
       pollSeconds,
     };
-    if ([...mesh.lights, ...mesh.motionSensors].some((x) => x.address === address)) {
+    // A companion has no light of its own and its relay stays on: it's never sent a command.
+    const refused = mesh.lights.filter((l) => mesh.companions.includes(l.address));
+    for (const l of refused) {
+      errors.push(`mesh.lights: ${l.name} (${l.address}) is listed as a companion, so it's left out of the lights; use its load switch's address`);
+    }
+    mesh.lights = mesh.lights.filter((l) => !mesh.companions.includes(l.address));
+    if ([...mesh.lights, ...mesh.motionSensors].some((x) => x.address === address) || mesh.companions.includes(address)) {
       errors.push(`mesh.address ${address} is also a switch's address; change one of them`);
     }
     if (mesh.enabled && !keysFile) {

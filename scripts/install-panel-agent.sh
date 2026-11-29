@@ -54,7 +54,7 @@ cp "$tokenfile" "$stage/token"
 echo "Installing on $host (the panel's root password is asked once)..."
 # One connection: the files go over as a tar stream, unpacked by the panel's own Python.
 # shellcheck disable=SC2029 # $REMOTE, $PY and $port are meant to expand here, on this computer
-tar --owner=0 --group=0 --numeric-owner -C "$stage" -cf - . | ssh "root@$host" "set -e
+tar -C "$stage" -cf - . | ssh "root@$host" "set -e
 mkdir -p $REMOTE && chmod 700 $REMOTE
 $PY -c 'import sys, tarfile; tarfile.open(fileobj=sys.stdin.buffer, mode=\"r|\").extractall(\"$REMOTE\")'
 chown -R root:root $REMOTE
