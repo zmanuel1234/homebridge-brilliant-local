@@ -30,6 +30,8 @@
     "dist",
     "helper/*.py",
     "helper/*.service",
+    "agent/*.py",
+    "agent/*.service",
     "config.schema.json",
     "README.md",
     "CHANGELOG.md",

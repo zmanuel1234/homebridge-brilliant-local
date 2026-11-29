@@ -3,6 +3,9 @@ import type { API, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformCo
 import { MeshLight, MeshMotionSensor, type MeshAccessoryContext } from './accessories.js';
 import { parseSettings, type BrilliantLocalSettings } from './config.js';
 import { MeshLink, type MeshLinkOptions } from './meshLink.js';
+import { PanelLight, PanelMotion, type PanelAccessoryContext } from './panels/accessories.js';
+import { PanelClient, type PanelLoad, type PanelState } from './panels/client.js';
+import type { PanelSettings } from './config.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
 
 /** For tests: replaces what MeshLink would otherwise open (radio helper, keys file, sequence file). */
@@ -21,6 +24,9 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   public mesh: MeshLink | null = null;
   public readonly lights: MeshLight[] = [];
   public readonly motionSensors: MeshMotionSensor[] = [];
+  public readonly panelClients: PanelClient[] = [];
+  private readonly panelLights = new Map<string, PanelLight>();
+  private readonly panelMotion = new Map<string, PanelMotion>();
 
   constructor(
     public readonly log: Logging,
@@ -83,7 +89,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     if (panels.enabled) {
       // Never log the tokens.
       const names = panels.devices.map((p) => p.name).join(', ') || 'none';
-      this.log.info(`Panels (experimental): ${panels.devices.length} configured (${names}); panel control is not in this version yet.`);
+      this.log.info(`Panels (experimental): ${panels.devices.length} configured (${names}).`);
+      for (const panel of panels.devices) this.startPanel(panel, wanted);
     } else {
       this.log.info('Panels: off.');
     }
@@ -92,7 +99,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     const stale = [...this.accessories.values()].filter((a) => !wanted.has(a.UUID));
     if (stale.length) {
       for (const accessory of stale) {
-        this.log.info('Removing accessory no longer configured:', accessory.displayName);
+        this.log.info(`Removed "${accessory.displayName}": it's no longer in the settings.`);
         this.accessories.delete(accessory.UUID);
       }
       this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, stale);
@@ -128,7 +135,86 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     return accessory;
   }
 
+  private panelUuid(kind: PanelAccessoryContext['kind'], panel: string, load: string): string {
+    return this.api.hap.uuid.generate(`${PLUGIN_NAME}:${kind}:${panel}:${load}`);
+  }
+
+  /**
+   * A panel's lights appear once its agent has sent its state: their names and how many there are
+   * come from the panel. Until then, accessories cached from an earlier run show "No Response".
+   */
+  private startPanel(panel: PanelSettings, wanted: Set<string>): void {
+    const client = new PanelClient({ host: panel.host, port: panel.port, token: panel.token });
+    this.panelClients.push(client);
+    // Keep this panel's cached accessories until the panel says which loads it has.
+    for (const accessory of this.accessories.values()) {
+      const ctx = accessory.context as Partial<PanelAccessoryContext>;
+      if (ctx.panel !== panel.name) continue;
+      if (ctx.kind === 'panel-light' && ctx.load) {
+        wanted.add(accessory.UUID);
+        const dimmable = !!accessory.getService(this.api.hap.Service.Lightbulb)?.testCharacteristic(this.api.hap.Characteristic.Brightness);
+        const placeholder: PanelLoad = { id: ctx.load, name: ctx.name ?? accessory.displayName, kind: 'light', on: null, level: null, max: 1000, dimmable, online: false };
+        this.panelLights.set(accessory.UUID, new PanelLight(this.api, this.log, client, accessory, placeholder));
+      } else if (ctx.kind === 'panel-motion' && panel.motion) {
+        wanted.add(accessory.UUID);
+        this.panelMotion.set(accessory.UUID, new PanelMotion(this.api, client, accessory, ctx.name ?? accessory.displayName));
+      }
+    }
+    client.on('up', () => this.log.info(`[${panel.name}] Connected to the panel agent.`));
+    client.on('down', (reason) => this.log.warn(`[${panel.name}] Not connected to the panel agent (${reason}); its lights show as not responding until it's back.`));
+    client.on('state', (state) => this.panelState(panel, client, state));
+    client.start();
+  }
+
+  private panelState(panel: PanelSettings, client: PanelClient, state: PanelState): void {
+    const present = new Set<string>();
+    const added: PlatformAccessory[] = [];
+    for (const load of state.loads) {
+      if (load.kind !== 'light') continue; // always-on circuits can't be switched
+      const uuid = this.panelUuid('panel-light', panel.name, load.id);
+      present.add(uuid);
+      let light = this.panelLights.get(uuid);
+      if (!light) {
+        const context: PanelAccessoryContext = { kind: 'panel-light', panel: panel.name, load: load.id, name: load.name };
+        const accessory = new this.api.platformAccessory<PanelAccessoryContext>(load.name, uuid);
+        accessory.context = context;
+        light = new PanelLight(this.api, this.log, client, accessory, load);
+        this.panelLights.set(uuid, light);
+        this.accessories.set(uuid, accessory);
+        added.push(accessory);
+      }
+      light.update(load);
+    }
+    if (panel.motion && state.motion !== null) {
+      const uuid = this.panelUuid('panel-motion', panel.name, '');
+      present.add(uuid);
+      let motion = this.panelMotion.get(uuid);
+      if (!motion) {
+        const name = `${panel.name} Motion`;
+        const accessory = new this.api.platformAccessory<PanelAccessoryContext>(name, uuid);
+        accessory.context = { kind: 'panel-motion', panel: panel.name, load: '', name };
+        motion = new PanelMotion(this.api, client, accessory, name);
+        this.panelMotion.set(uuid, motion);
+        this.accessories.set(uuid, accessory);
+        added.push(accessory);
+      }
+      motion.update(state.motion);
+    }
+    if (added.length) {
+      this.log.info(`[${panel.name}] Adding ${added.map((a) => `"${a.displayName}"`).join(', ')}.`);
+      this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, added);
+    }
+    // A load missing from this state is shown as not responding, never removed: an accessory
+    // removed from Home loses its room, scenes and automations. Panel accessories are only removed
+    // when the panel is taken out of the settings (at start-up).
+    for (const [uuid, light] of this.panelLights) {
+      const ctx = this.accessories.get(uuid)?.context as Partial<PanelAccessoryContext> | undefined;
+      if (ctx?.panel === panel.name && !present.has(uuid)) light.markMissing();
+    }
+  }
+
   private stop(): void {
+    for (const client of this.panelClients) client.close();
     for (const sensor of this.motionSensors) sensor.stop();
     this.mesh?.stop();
   }

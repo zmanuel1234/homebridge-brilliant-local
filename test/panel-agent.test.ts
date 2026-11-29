@@ -1,0 +1,178 @@
+// The panel agent (agent/brilliant_local_agent.py): its own Python tests, then the real agent
+// with its simulated panel (--fake-bus) against the plugin's real PanelClient and platform.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { API, Logging, PlatformAccessory, PlatformConfig } from 'homebridge';
+import type * as HapNodejs from '@homebridge/hap-nodejs';
+import { PanelClient, type PanelState } from '../src/panels/client.js';
+import { BrilliantLocalPlatform } from '../src/platform.js';
+import { PLATFORM_NAME } from '../src/settings.js';
+
+const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+const PYTHON = process.env.PYTHON || 'python3';
+const agentPath = join(root, 'agent', 'brilliant_local_agent.py');
+const pythonVersion = spawnSync(PYTHON, ['--version'], { encoding: 'utf8' });
+const skip = pythonVersion.status === 0 ? false : `${PYTHON} isn't available`;
+const TOKEN = 'ab'.repeat(32);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Waits until check() is true (polling), up to about a second. */
+async function until(check: () => boolean): Promise<void> {
+  for (let i = 0; i < 40 && !check(); i++) await sleep(25);
+}
+
+test('agent: its Python tests pass', { skip }, () => {
+  const run = spawnSync(PYTHON, ['-m', 'unittest', 'discover', '-s', join(root, 'test', 'agent')], { encoding: 'utf8', timeout: 120_000 });
+  assert.equal(run.status, 0, `${pythonVersion.stdout.trim()}\n${run.stderr}`);
+});
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const port = (server.address() as { port: number }).port;
+  server.close();
+  await once(server, 'close');
+  return port;
+}
+
+async function startAgent(port: number): Promise<ChildProcess> {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-'));
+  const tokenFile = join(dir, 'token');
+  writeFileSync(tokenFile, `${TOKEN}\n`);
+  chmodSync(tokenFile, 0o600);
+  const child = spawn(PYTHON, [agentPath, '--fake-bus', '--host', '127.0.0.1', '--port', String(port), '--token-file', tokenFile], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let err = '';
+  child.stderr?.on('data', (d: Buffer) => (err += d.toString()));
+  for (let i = 0; i < 100 && !err.includes('listening on port'); i++) await sleep(50);
+  assert.match(err, /listening on port/, err);
+  return child;
+}
+
+/** The agent's test hook: a change made at the panel itself. */
+const atThePanel = (client: PanelClient, change: Record<string, unknown>) =>
+  (client as unknown as { send(body: unknown): void }).send({ op: 'fake', change });
+
+test('agent: the plugin\'s client logs in, reads, switches and dims, and follows changes at the panel', { skip, timeout: 30_000 }, async () => {
+  const port = await freePort();
+  const agent = await startAgent(port);
+  const client = new PanelClient({ host: '127.0.0.1', port, token: TOKEN });
+  try {
+    const first = once(client, 'state') as Promise<[PanelState]>;
+    client.start();
+    const [state] = await first;
+    assert.equal(client.isUp, true);
+    assert.equal(state.panel, 'fa4e0000c0de');
+    assert.deepEqual(state.loads.map((l) => [l.name, l.kind]), [['Test Light', 'light'], ['Test Lamp', 'light'], ['Test Outlet', 'always_on']]);
+
+    let next = once(client, 'state') as Promise<[PanelState]>;
+    await client.set('gangbox_peripheral_0', { on: true, level: 450 });
+    const [after] = await next;
+    assert.deepEqual([after.loads[0].on, after.loads[0].level], [true, 450]);
+
+    await assert.rejects(client.set('gangbox_peripheral_2', { on: true }), /not a switchable light/);
+    await assert.rejects(client.set('hardware_peripheral', { on: true }), /no such load/);
+
+    next = once(client, 'state') as Promise<[PanelState]>;
+    atThePanel(client, { load: 'gangbox_peripheral_1', on: false, motion: true });
+    const [changed] = await next;
+    assert.deepEqual([changed.loads[1].on, changed.motion], [false, true]);
+  } finally {
+    client.close();
+    agent.kill();
+  }
+});
+
+test('agent: a wrong token never connects, and says why', { skip, timeout: 30_000 }, async () => {
+  const port = await freePort();
+  const agent = await startAgent(port);
+  const client = new PanelClient({ host: '127.0.0.1', port, token: 'cd'.repeat(32) });
+  let up = false;
+  client.on('up', () => (up = true));
+  try {
+    const down = once(client, 'down') as Promise<[string]>;
+    client.start();
+    const [reason] = await down;
+    assert.match(reason, /refused the token/);
+    assert.equal(up, false);
+    await assert.rejects(client.set('gangbox_peripheral_0', { on: true }), /not connected/);
+  } finally {
+    client.close();
+    agent.kill();
+  }
+});
+
+type Hap = typeof HapNodejs;
+const require = createRequire(import.meta.url);
+let hap: Hap | null = null;
+try {
+  hap = require('@homebridge/hap-nodejs') as Hap;
+} catch {
+  hap = null;
+}
+
+test('agent: through the platform, the panel\'s lights appear in Home and work; the agent stopping shows No Response', { skip: skip || !hap, timeout: 40_000 }, async () => {
+  const h = hap as Hap;
+  const port = await freePort();
+  let agent = await startAgent(port);
+  const api = new EventEmitter() as EventEmitter & Record<string, unknown>;
+  const registered: PlatformAccessory[] = [];
+  api.hap = h;
+  api.user = { storagePath: () => mkdtempSync(join(tmpdir(), 'hb-')) };
+  api.platformAccessory = function (name: string, uuid: string): PlatformAccessory {
+    return Object.assign(new h.Accessory(name, uuid), { context: {} }) as unknown as PlatformAccessory;
+  };
+  api.registerPlatformAccessories = (_p: string, _n: string, list: PlatformAccessory[]) => registered.push(...list);
+  api.updatePlatformAccessories = () => {};
+  const unregistered: PlatformAccessory[] = [];
+  api.unregisterPlatformAccessories = (_p: string, _n: string, list: PlatformAccessory[]) => unregistered.push(...list);
+  const lines: string[] = [];
+  const log = Object.fromEntries(['info', 'warn', 'error', 'debug'].map((l) => [l, (...a: unknown[]) => lines.push(a.join(' '))])) as unknown as Logging;
+  const config = { platform: PLATFORM_NAME, panels: { enabled: true, devices: [{ name: 'Family Room', host: '127.0.0.1', port, token: TOKEN, motion: true }] } };
+  const platform = new BrilliantLocalPlatform(log, config as unknown as PlatformConfig, api as unknown as API);
+  try {
+    api.emit('didFinishLaunching');
+    for (let i = 0; i < 100 && registered.length < 3; i++) await sleep(50);
+    assert.deepEqual(registered.map((a) => a.displayName).sort(), ['Family Room Motion', 'Test Lamp', 'Test Light'], 'lights and motion, not the always-on circuit');
+    const lamp = registered.find((a) => a.displayName === 'Test Lamp') as unknown as HapNodejs.Accessory;
+    const on = lamp.getService(h.Service.Lightbulb)!.getCharacteristic(h.Characteristic.On);
+    const brightness = lamp.getService(h.Service.Lightbulb)!.getCharacteristic(h.Characteristic.Brightness);
+    assert.equal(on.value, true);
+    assert.equal(brightness.value, 60);
+    await on.handleSetRequest(false);
+    await until(() => on.value === false);
+    assert.equal(on.value, false, 'the panel\'s new state came back');
+    await brightness.handleSetRequest(25);
+    await until(() => brightness.value === 25);
+    assert.equal(brightness.value, 25);
+
+    // A partial or empty state (as a bus hiccup could send) never removes a light from Home:
+    // the missing light shows No Response, and comes back with the next full state.
+    const client = platform.panelClients[0];
+    const full = client.state as PanelState;
+    client.emit('state', { panel: full.panel, loads: [], motion: null });
+    assert.deepEqual(unregistered, [], 'nothing removed');
+    await assert.rejects(on.handleGetRequest(), (err: unknown) => err === h.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    client.emit('state', full);
+    assert.equal(await on.handleGetRequest(), false, 'back with the full state');
+
+    agent.kill();
+    await once(agent, 'exit');
+    for (let i = 0; i < 100 && platform.panelClients[0].isUp; i++) await sleep(50);
+    await assert.rejects(on.handleGetRequest(), (err: unknown) => err === h.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    agent = await startAgent(port);
+    for (let i = 0; i < 200 && !platform.panelClients[0].isUp; i++) await sleep(50);
+    assert.equal(platform.panelClients[0].isUp, true, 'reconnected after the agent restarted');
+    assert.match(lines.join('\n'), /\[Family Room\] Connected to the panel agent/);
+  } finally {
+    api.emit('shutdown');
+    agent.kill();
+  }
+});

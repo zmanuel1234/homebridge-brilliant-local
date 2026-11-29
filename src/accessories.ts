@@ -74,9 +74,9 @@ export class MeshLight {
     const want = value === true || value === 1;
     try {
       this.on = await this.link.client.setOnOff(this.light.address, want);
-      this.log.debug(`${this.light.name}: ${this.on ? 'on' : 'off'}`);
+      this.log.debug(`[${this.light.name}] ${this.on ? 'On' : 'Off'}.`);
     } catch (err) {
-      this.log.warn(`${this.light.name}: couldn't turn ${want ? 'on' : 'off'}: ${(err as Error).message}`);
+      this.log.warn(`[${this.light.name}] Couldn't turn ${want ? 'on' : 'off'}: ${(err as Error).message}.`);
       throw this.unavailable();
     }
   }
@@ -111,7 +111,7 @@ export class MeshLight {
         this.brightness = Math.max(1, levelToPercent(level));
       }
     } catch (err) {
-      this.log.warn(`${this.light.name}: couldn't set brightness ${pending.value}%: ${(err as Error).message}`);
+      this.log.warn(`[${this.light.name}] Couldn't set the brightness to ${pending.value} %: ${(err as Error).message}.`);
       error = this.unavailable();
     }
     for (const done of pending.done) done(error);

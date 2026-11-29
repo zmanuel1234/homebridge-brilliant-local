@@ -1,52 +1,66 @@
-# Brilliant Local
+# homebridge-brilliant-local
 
-A Homebridge plugin for local control of Brilliant smart switches and panels, with no Brilliant
-cloud in the path.
+Shows Brilliant smart switches and the lights wired to Brilliant control panels in Apple Home,
+controlled **locally**: the switches straight over Bluetooth mesh from your Homebridge computer,
+the panels' own lights through a small agent on each panel. No Brilliant cloud in the path, so
+it keeps working if the cloud doesn't.
 
 > **Unofficial.** Not made, supported or endorsed by Brilliant NextGen, Inc. "Brilliant" is
 > their trademark, used here only to say what the plugin works with. Read
-> [Before you use it](#before-you-use-it) first.
+> [What the plugin can change](#what-the-plugin-can-change) before turning anything on.
 
-**Status:** the mesh switches work: dimmable lights and motion sensors in Home, with no panel or
-cloud in the path. The panels' own wired loads come later.
+The two parts are independent: use either or both. **Switches** work; **panels** are
+experimental.
 
-## What it controls
+## What you get
 
-A Brilliant home has two kinds of hardware, and the plugin has a settings section for each. Both
-are off until you turn them on, and each works without the other.
+- **Brilliant switches** (Bluetooth mesh): each switch that drives a light shows up as a
+  **dimmable light**, and any switch's built-in motion sensor as a **motion sensor**. Changes at
+  the wall, on a panel or in Brilliant's app show in Home as soon as they're heard on the mesh.
+  Switches that only forward their touches to another switch (always-on "companions") don't drive
+  a light; list them as motion sensors only.
+- **Panel lights** (experimental): the lights wired to each panel appear with the names the panel
+  gives them, dimmable where the panel dims them, plus optionally the panel's own motion sensor.
+  Always-on circuits are left out.
 
-| Section | Hardware | How | Status |
-| --- | --- | --- | --- |
-| `mesh` | The Brilliant switches: dimmable lights, and the motion sensor in every switch | Bluetooth mesh, straight from this computer's Bluetooth radio | Works |
-| `panels` | Each panel's own wired loads | A small agent installed on each panel | Experimental, later |
+## What the plugin can change
 
-The switches that only forward their touches to another switch (always-on "companions") don't
-drive a light; list them under motion sensors only.
+The plugin does as little as possible. Everything it can change, and what has to be true first:
 
-## Before you use it
+| Where | What it can do from the Home app | Needs |
+|---|---|---|
+| Brilliant switches | Turn a light on or off, set its brightness | The mesh switches turned on in the settings, the radio helper running and the mesh keys |
+| Panel lights | Turn a panel's own light on or off, set its brightness | The panels turned on in the settings and the agent installed on that panel |
+
+It never changes a switch's or a panel's settings. Writing any switch setting except the two
+motion thresholds is refused in its code (and none is written in this version): load type,
+dimming limits, reboot, firmware update and similar settings can damage LED drivers or the
+dimmer, or break the mesh. The panel agent refuses anything but "on" and "brightness" on that
+panel's own lights.
+
+Turning things on takes three things that need care:
 
 - **The mesh keys are secrets.** Anyone with them can control every switch. Keep the keys file
   readable only by the user Homebridge runs as, and never put it, or its values, in an issue, a
   log or a repository. The plugin never logs them.
-- **Getting the keys needs Root SSH on a panel** (Settings → Advanced Settings → Root SSH Login
-  on the panel). Brilliant permanently marks a panel once Root SSH has been turned on, which may
-  affect support or warranty. Turn it off again when you're done.
-- **Some switch settings can damage hardware.** Wrong load-type or dimming settings can damage
-  LED drivers or the dimmer. The plugin only ever sends on/off, brightness and motion-threshold
-  commands; it never writes load type, dimming limits, reboot, firmware-update or other risky
-  properties.
-- **The panels' agent changes the panel's software.** A panel update can remove it, and Brilliant
-  may not support a panel running it. That part stays experimental.
+- **Root SSH on a panel** is needed to get the keys and to install the panel agent. Brilliant
+  permanently marks a panel once Root SSH has been turned on, which may affect support or
+  warranty. Turn it off again when you're done.
+- **The panel agent changes the panel's software.** A panel update can remove it (then run the
+  install script again), and Brilliant may not support a panel running it.
 
 ## Requirements
 
 - Homebridge 2 (2.0.0 or later), on Node.js 22, 24 or 26.
-- For the mesh switches: Linux with Python 3.9 or later and a Bluetooth 4.2 or later radio (a
+- For the switches: Linux with Python 3.9 or later and a Bluetooth 4.2 or later radio (a
   Raspberry Pi 4's built-in one works), within range of at least one switch. Nothing else on the
   computer should be using Bluetooth advertising.
-- For the panels: the agent installed on each panel (comes with a later version).
+- For the panels: Root SSH on each panel for the install, and a fixed address for each panel (a
+  DHCP reservation).
 
-## Installation
+## Setup
+
+### 1. Install the plugin
 
 This repository is private for now, so the plugin isn't on npm and the Homebridge UI can't
 install or update it. Each GitHub release has the package attached, and
@@ -57,7 +71,8 @@ One-time setup on the Homebridge computer, as the user Homebridge runs as:
 1. Install the GitHub CLI (`gh`).
 2. On GitHub, create a fine-grained personal access token with access to this repository only
    and **Contents: Read-only**, then run `gh auth login` and paste it.
-3. Copy `scripts/update-pi.sh` to the computer and make it executable.
+3. Copy `scripts/update-pi.sh` (and, for panels, `scripts/install-panel-agent.sh`) to the
+   computer and make them executable.
 
 Then, to install or update:
 
@@ -72,7 +87,7 @@ npm installs there keep working. Restart the plugin's child bridge afterwards. I
 changed the radio helper, the script says so: then also run
 `sudo systemctl restart brilliant-mesh-radio`.
 
-### The radio helper (once)
+### 2. Switches: the radio helper (once)
 
 The plugin talks to the switches through a small service, `brilliant-mesh-radio`, that owns the
 Bluetooth adapter. It comes with the plugin; install its service once, after the plugin:
@@ -89,7 +104,40 @@ another user, change `User=` and `Group=` in the copied file. It gets only the t
 permissions it needs, never sees the mesh keys, and systemd restarts it if it stops. Its log:
 `journalctl -u brilliant-mesh-radio`.
 
-## Configuration
+### 3. Switches: the keys file
+
+A small JSON file kept outside the plugin, so updates never touch it:
+
+| Field | What it is |
+| --- | --- |
+| `net_key`, `net_key_index` | The mesh's network key (32 hex characters) and its index |
+| `app_key`, `app_key_index`, `app_bound_net_index` | The application key, its index and the network key it's bound to |
+| `iv_index` | The mesh's current IV index |
+
+The values come from your own panel's saved state, with Root SSH. This repository doesn't include
+a tool for that.
+
+### 4. Panels: the agent (experimental, once per panel)
+
+A panel's own wired lights aren't on the mesh, so the plugin reaches them through a small agent
+installed on the panel. It talks to the panel's internal message bus the way Brilliant's own
+services do.
+
+- **Install:** turn on Root SSH on the panel (Settings → Advanced Settings → Root SSH Login, with
+  the emailed password), then on the Homebridge computer, as Homebridge's user:
+
+  ```
+  ./install-panel-agent.sh 192.0.2.10
+  ```
+
+  It asks for the panel's root password once, installs the agent as a service (capped at 15 %
+  CPU and 64 MB), checks it answers, and prints the panel's token for the settings. Then turn
+  Root SSH off again.
+- **After a panel update** the service may be gone: run the same command again (the token stays
+  the same). `--uninstall <address>` removes it.
+- The agent also turns off the panel's Wi-Fi power saving, which drops incoming packets.
+
+### 5. Settings
 
 Set it up in the plugin's settings in the Homebridge UI, or add a platform block to config.json.
 Run the plugin on its own child bridge.
@@ -119,15 +167,15 @@ Run the plugin on its own child bridge.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `name` | `Brilliant Local` | The platform's name in the Homebridge log. |
-| `mesh.enabled` | `false` | Turns the mesh switches on. |
-| `mesh.keysFile` | — | Full path of the keys file (below). Required when the mesh is on. |
+| `mesh.enabled` | `false` | Turns the switches on. |
+| `mesh.keysFile` | — | Full path of the keys file. Required when the switches are on. |
 | `mesh.lights` | none | Switches that drive a light: mesh `address` (1–32767) and `name`. Each becomes a dimmable light. |
 | `mesh.motionSensors` | none | Switches whose motion sensor should appear in Home: `address` and `name`. |
-| `mesh.pollSeconds` | `300` | How often every light's state is read. Changes at the wall, on a panel or in Brilliant's app are normally heard at once; this is a safety net. `0` = never. |
+| `mesh.pollSeconds` | `300` | How often every light's state is read, as a safety net. `0` = never. |
 | `mesh.address` | `32513` (0x7F01) | Advanced: the plugin's own address on the mesh. Must not be used by any switch, panel or other tool. |
 | `mesh.radioSocket` | `/run/brilliant-mesh/radio.sock` | Advanced: where the radio helper listens. |
 | `panels.enabled` | `false` | Turns the panels on (experimental). |
-| `panels.devices` | none | Each panel: `name`, `host` (its address), `port` (default 8765) and `token` (the agent's secret). |
+| `panels.devices` | none | Each panel: `name`, `host` (its address), `port` (default 38765), `token` (from the install script) and `motion` (show the panel's motion sensor; default off). |
 
 A panel entry looks like this:
 
@@ -136,72 +184,97 @@ A panel entry looks like this:
   "panels": {
     "enabled": true,
     "devices": [
-      { "name": "Family Room Panel", "host": "192.0.2.10", "port": 8765, "token": "the agent's secret" }
+      { "name": "Family Room Panel", "host": "192.0.2.10", "port": 38765, "token": "0000000000000000000000000000000000000000000000000000000000000000", "motion": true }
     ]
   }
 }
 ```
 
-### The keys file
-
-A small JSON file kept outside the plugin, so updates never touch it:
-
-| Field | What it is |
-| --- | --- |
-| `net_key`, `net_key_index` | The mesh's network key (32 hex characters) and its index |
-| `app_key`, `app_key_index`, `app_bound_net_index` | The application key, its index and the network key it's bound to |
-| `iv_index` | The mesh's current IV index |
-
-The values come from your own panel's saved state, with Root SSH. This repository doesn't include
-a tool for that.
-
 ## How it works
 
-- The panels keep working as before. The plugin is one more controller on the same mesh, at its own
-  address, so the switches answer it like they answer a panel.
-- Commands (on/off, brightness) are sent until the switch confirms, up to 4 times. If a switch never
-  answers, that light shows **No Response** for that command; nothing else is affected.
-- State comes from everything the switches say on the mesh, including their answers to the panels.
-  So a change at the wall, on a panel or in Brilliant's app shows in Home as soon as it's heard.
+**Switches.**
+
+- The panels keep working as before. The plugin is one more controller on the same mesh, at its
+  own address, so the switches answer it like they answer a panel.
+- Commands are sent until the switch confirms, up to 4 times. If a switch never answers, that
+  light shows **No Response** for that command; nothing else is affected.
+- State comes from everything the switches say on the mesh, including their answers to the
+  panels; every light is also read when the radio helper connects and every `pollSeconds`.
 - Motion is each switch's own broadcast; it ends about 11 seconds after motion stops.
 - Brightness: Home's 1–100 % is Brilliant's level 10–1000. Setting 0 % turns the light off.
-- The panels also publish these lights to Apple Home. Hide one of the two copies (in the Home
-  app, put it in a room you don't use, or remove it there) so each light appears once.
 - The plugin's sequence number is kept in Homebridge's storage folder
   (`brilliant-local/sequence-<address>.json`). Don't delete it, or the switches ignore the plugin
   until it catches up. If you must, change `mesh.address` instead.
+- Limits: one network key and one application key, as Brilliant homes use; the IV index is read
+  from the keys file. If Brilliant ever updates it (not seen so far), the switches stop answering:
+  update `iv_index` in the keys file and restart.
 
-### Limits
+**Panels.**
 
-- One network key and one application key, as Brilliant homes use; the IV index is read from the
-  keys file. If Brilliant ever updates it (not seen so far), the switches stop answering: update
-  `iv_index` in the keys file and restart.
-- The plugin only ever sends on/off, brightness and reads. It never changes a switch's settings.
+- The agent reads the panel's state on every change the panel announces, and every 2 seconds.
+  The plugin keeps one connection per panel and reconnects on its own.
+- The plugin and each agent share a random token, made by the install script. It never crosses
+  the network: each connection starts with a challenge-response in both directions, and every
+  message is signed and numbered, so nothing can be forged, replayed or injected.
+
+- A panel's lights are tied to the panel's **name in the settings**: renaming it there makes new
+  accessories (set up rooms and automations again). A light the panel stops reporting shows
+  **No Response** rather than disappearing; taking the panel out of the settings removes its
+  lights.
+- The default port, 38765, is one the panels' firewall already lets through, so nothing on the
+  panel's firewall changes.
+
+**Both.** The panels also publish these lights to Apple Home. Hide one of the two copies in the
+Home app so each light appears once.
 
 ## Troubleshooting
 
 | What you see | Check |
 | --- | --- |
-| Every light is **No Response** | `systemctl status brilliant-mesh-radio`; the Homebridge log says "radio helper unavailable" with the reason |
+| Every switch is **No Response** | `systemctl status brilliant-mesh-radio`; the Homebridge log says "radio helper unavailable" with the reason |
 | "the keys file … doesn't exist" or "can't read" | `mesh.keysFile` is the full path, readable by Homebridge's user |
 | One light: "switch N didn't answer" | Range: the computer must hear at least one switch; other switches relay |
-| Lights work but never update from the wall | The helper hears nothing: `journalctl -u brilliant-mesh-radio`; another program may be using the adapter |
-| Debug detail | Homebridge debug mode logs every mesh message the plugin reads |
+| Switches work but never update from the wall | The helper hears nothing: `journalctl -u brilliant-mesh-radio`; another program may be using the adapter |
+| A panel's lights are **No Response** | The log says why: "nothing is listening" (agent not installed or not running: install it again), "refused the token" (the token in the settings), or a timeout (the panel's address, or a port the panel's firewall blocks: keep a port above 32767, like the default 38765) |
+| More detail | Homebridge's debug mode logs every mesh message the plugin reads |
+
+## Updates and compatibility
+
+- **Betas** (versions like `0.2.0-beta.1`) are GitHub pre-releases; `update-pi.sh` installs them
+  only when you name them.
+- Until 1.0, names and settings may still change; each change is in the CHANGELOG.
+- **Homebridge and Node.js.** Works with Homebridge 2 (2.0.0 or later), on Node.js 22, 24 or 26.
+  Every change is tested on Node.js 22, 24 and 26, and the radio helper and panel agent on
+  Python 3.9 (as on the Raspberry Pi) and a current Python.
+
+## Privacy
+
+- The plugin talks to nobody but your own switches (over Bluetooth) and panels (on your network):
+  no cloud, no analytics, no update checks of its own.
+- The mesh keys stay in your keys file and the panel tokens in your Homebridge settings (and, on
+  the Homebridge computer, in `~/.brilliant-local`); neither is ever logged or sent anywhere.
+- Panels are identified to the plugin by an anonymous hash, not their Brilliant device ID.
 
 ## Development
 
-The plugin and its tests are written in TypeScript (`src/`, `test/`). It's packaged as compiled
-JavaScript (`dist/`), which npm builds on `npm ci` and `npm pack`.
+The plugin and its tests are written in TypeScript (`src/`, `test/`); the radio helper
+(`helper/`) and the panel agent (`agent/`) in Python, standard library only. It's packaged as
+compiled JavaScript (`dist/`), which npm builds on `npm ci` and `npm pack`.
 
 ```
 npm ci          # installs and builds
-npm test        # runs the tests against the TypeScript sources
+npm test        # all tests, the Python ones included
 npm run check   # type checking
 npm run lint    # oxlint
 npm run build   # build only
 npm run verify  # everything CI checks, including the settings schema and README examples
 npm run watch   # rebuilds and restarts a local Homebridge (test/hbConfig) on every change
 ```
+
+The mesh layer's tests are held to `test/vectors/mesh-vectors.json`, generated by
+`test/vectors/reference.py`: the Python code that controlled the real switches, turned into
+functions, with the Bluetooth specification's sample keys. The radio helper and panel agent have
+simulated hardware (`--fake-controller`, `--fake-bus`), so the tests run them for real.
 
 ### Releases
 
@@ -222,6 +295,14 @@ skipped too, because GitHub only offers it on public repositories (or with Advan
    plugins (the template's README lists them).
 3. Publish the first version to npm once from a computer, set up npm's trusted publisher for
    `publish.yml`, and from then on releases publish themselves.
+
+## Credits
+
+- [brilliant-mqtt](https://github.com/joyfulhouse/brilliant-mqtt) (MIT) worked out and documented
+  how to talk to a Brilliant panel's message bus; the panel agent follows its connection recipe
+  and lessons (fresh client names, never cancelling a bus write, watching for a silent stream).
+- The [Bluetooth Mesh Profile specification](https://www.bluetooth.com/specifications/specs/mesh-profile-1-0-1/)
+  and its sample data, for the mesh layer and its tests.
 
 ## License
 
