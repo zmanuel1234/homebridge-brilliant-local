@@ -60,15 +60,15 @@
             "default": []
           },
           "lights": {
-            "title": "Light names and extra lights",
-            "description": "A switch from the keys file listed here by its address gets this name in Home. A switch not in the keys file is added as a dimmable light.",
+            "title": "Light names",
+            "description": "Rename a light by its address, or add a switch the keys file doesn't list. The Setup card fills this in.",
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
                 "address": {
-                  "title": "Mesh address",
+                  "title": "Address",
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 32767
@@ -83,14 +83,14 @@
           },
           "motionSensors": {
             "title": "Motion sensors",
-            "description": "Motion sensors to show, or to rename (by address) when \"A motion sensor for every switch\" is on. Companions included.",
+            "description": "Shown in Home, by switch address, with their names. The Setup card fills this in.",
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
                 "address": {
-                  "title": "Mesh address",
+                  "title": "Address",
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 32767
@@ -248,10 +248,20 @@
           },
           "items": [
             {
-              "key": "mesh.lights[].address",
-              "type": "number"
-            },
-            "mesh.lights[].name"
+              "type": "flex",
+              "flex-flow": "row wrap",
+              "items": [
+                {
+                  "key": "mesh.lights[].address",
+                  "type": "number",
+                  "flex": "0 0 7rem"
+                },
+                {
+                  "key": "mesh.lights[].name",
+                  "flex": "1 1 12rem"
+                }
+              ]
+            }
           ],
           "listItems": 0
         },
@@ -264,10 +274,20 @@
           },
           "items": [
             {
-              "key": "mesh.motionSensors[].address",
-              "type": "number"
-            },
-            "mesh.motionSensors[].name"
+              "type": "flex",
+              "flex-flow": "row wrap",
+              "items": [
+                {
+                  "key": "mesh.motionSensors[].address",
+                  "type": "number",
+                  "flex": "0 0 7rem"
+                },
+                {
+                  "key": "mesh.motionSensors[].name",
+                  "flex": "1 1 12rem"
+                }
+              ]
+            }
           ],
           "listItems": 0
         },

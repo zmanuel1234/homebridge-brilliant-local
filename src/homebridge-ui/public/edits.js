@@ -91,6 +91,28 @@
     else delete m.motionSensors;
   }
 
+  /** A switch's motion sensor name (the sensor is added if it wasn't shown). */
+  function renameMotion(config, address, value, fallback) {
+    var m = mesh(config);
+    var sensors = list(m.motionSensors);
+    var name = String(value || '').trim() || fallback;
+    var sensor = sensors.find(function (s) { return s && s.address === address; });
+    if (sensor) sensor.name = name;
+    else sensors.push({ address: address, name: name });
+    m.motionSensors = sensors;
+  }
+
+  /** One of a panel's own lights left out of Home, or not (by name, case ignored). */
+  function setPanelLightHidden(config, host, lightName, hidden) {
+    var p = panels(config);
+    var entry = p.devices.find(function (d) { return d && d.host === host; });
+    if (!entry) return;
+    var keep = list(entry.hide).filter(function (n) { return !sameName(n, lightName); });
+    if (hidden) keep.push(lightName);
+    if (keep.length) entry.hide = keep;
+    else delete entry.hide;
+  }
+
   /** A switch left out of Home entirely, or not. */
   function setHidden(config, address, hidden) {
     var m = mesh(config);
@@ -110,5 +132,7 @@
     renameLight: renameLight,
     setMotion: setMotion,
     setHidden: setHidden,
+    renameMotion: renameMotion,
+    setPanelLightHidden: setPanelLightHidden,
   };
 })(globalThis);
