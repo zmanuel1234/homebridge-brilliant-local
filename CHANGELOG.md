@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.4 - 2026-11-29
+
+The settings page looks at home in Homebridge, names your panels, and saves without a warning.
 
 - No more warning next to Save in the settings: the lists (lights, motion sensors, companions, hidden switches, panels) start empty instead of with a blank row whose required fields were flagged.
 - The Setup card follows the Homebridge theme, light and dark: numbered steps with a status badge each, results as alerts, and the same buttons and colours as Homebridge's own pages.
