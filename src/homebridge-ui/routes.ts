@@ -1,12 +1,13 @@
 // What the settings page asks the plugin's settings server to do. Each answer is { ok, message }
 // plus data; passwords are used for the one request they come with and never kept, logged or
 // sent back, and the mesh keys never leave the keys file.
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { arch, platform, release } from 'node:os';
 import { isIPv4 } from 'node:net';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 
 import { DEFAULT_PANEL_PORT } from '../config.js';
+import { PLATFORM_NAME } from '../settings.js';
 import { parseDevices, type DiscoveredSwitch } from '../mesh/devices.js';
 import { discoverPanels, type FoundPanel } from '../setup/discover.js';
 import { isFingerprint, readHostKeys, rememberHostKey, writeKeysFile } from '../setup/files.js';
@@ -130,6 +131,25 @@ export class SetupRoutes {
     return join(this.d.storagePath, 'brilliant-local', 'mesh.json');
   }
 
+  /** A keys file the page may show the switches of: in the storage folder, or the saved one. */
+  private mayRead(path: string): boolean {
+    const real = (p: string): string => {
+      try {
+        return realpathSync(p);
+      } catch {
+        return resolve(p); // a missing file: at least without ".." in it
+      }
+    };
+    const storage = real(this.d.storagePath);
+    if (real(path).startsWith(storage + sep)) return true;
+    try {
+      const config = JSON.parse(readFileSync(join(this.d.storagePath, 'config.json'), 'utf8')) as { platforms?: { platform?: string; mesh?: { keysFile?: unknown } }[] };
+      return (config.platforms ?? []).some((p) => p?.platform === PLATFORM_NAME && typeof p.mesh?.keysFile === 'string' && p.mesh.keysFile.trim() === path);
+    } catch {
+      return false;
+    }
+  }
+
   /** Helper, panels (agent reachable, Root SSH on) and the switches the keys file lists. */
   async status(body: Body): Promise<Answer> {
     try {
@@ -146,9 +166,10 @@ export class SetupRoutes {
           }
         }),
       );
-      // Only a .json file named by its full path (the settings' keys file); only its switch list is read.
+      // Only its switch list is read, and only from a keys file the settings could use: a .json
+      // file in Homebridge's storage folder, or the one already saved in the settings.
       const asked = typeof body?.keysFile === 'string' ? body.keysFile.trim() : '';
-      const keysFile = asked.startsWith('/') && asked.endsWith('.json') ? asked : this.defaultKeysFile;
+      const keysFile = asked.startsWith('/') && asked.endsWith('.json') && this.mayRead(asked) ? asked : this.defaultKeysFile;
       let switches: DiscoveredSwitch[] | null = null;
       let keysProblem = '';
       try {

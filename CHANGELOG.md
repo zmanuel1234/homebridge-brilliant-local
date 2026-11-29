@@ -8,6 +8,7 @@ Security hardening for the radio service and the panel agent. After updating, ru
 - **Panel agent:** only the Homebridge computer may connect (the address the install logged in from), at most two unfinished logins at once from one address, and logins must finish within 5 seconds. The agent's service drops the capabilities it never needs.
 - **Panel identity:** the Setup tab remembers each panel's SSH identity from the first login and checks it before sending the password. If it changes (normal after a panel software update), the page says so, and the next click accepts it.
 - **Replay protection:** a mesh message no newer than the last one from its switch (a recording played back, say) is ignored, and logged once.
+- The Setup tab's status only reads a keys file from Homebridge's storage folder, or the one saved in the settings.
 - The install scripts check the panel address before using it, and the Pi update script installs without running package scripts.
 
 ## 0.2.0-beta.7 - 2026-11-29
@@ -40,7 +41,7 @@ The settings page looks at home in Homebridge, names your panels, and saves with
 
 - No more warning next to Save in the settings: the lists (lights, motion sensors, companions, hidden switches, panels) start empty instead of with a blank row whose required fields were flagged.
 - The Setup card follows the Homebridge theme, light and dark: numbered steps with a status badge each, results as alerts, and the same buttons and colours as Homebridge's own pages.
-- Panels get proper names: **Find panels** suggests one from the panel's network announcement ("Brilliant Control 4G (…bc8)"), and **Set up** names a new panel as in the Brilliant app ("Living Room Control"), unless you typed one.
+- Panels get proper names: **Find panels** suggests one from the panel's network announcement ("Brilliant Control 4G (…d4e)"), and **Set up** names a new panel as in the Brilliant app ("Living Room Control"), unless you typed one.
 
 ## 0.2.0-beta.3 - 2026-11-29
 
