@@ -9,11 +9,11 @@ import { join } from 'node:path';
 import { DEFAULT_PANEL_PORT } from '../config.js';
 import { parseDevices, type DiscoveredSwitch } from '../mesh/devices.js';
 import { discoverPanels, type FoundPanel } from '../setup/discover.js';
-import { writeKeysFile } from '../setup/files.js';
+import { isFingerprint, readHostKeys, rememberHostKey, writeKeysFile } from '../setup/files.js';
 import { helperStatus, installCommand, type HelperStatus } from '../setup/helper.js';
 import { installAgent, isOpen, newToken, pluginRoot, readMesh, readPanelName, uninstallAgent, type AgentInstall, type MeshRead } from '../setup/panel.js';
 import { PanelClient } from '../panels/client.js';
-import { connectPanel, type PanelShell } from '../setup/shell.js';
+import { connectPanel, HostKeyChangedError, type PanelShell } from '../setup/shell.js';
 
 /** A panel's own lights, as its agent reports them (names only: for the Setup card's list). */
 export async function readPanelLights(host: string, port: number, token: string, timeoutMs = 8000): Promise<string[]> {
@@ -41,7 +41,10 @@ export async function readPanelLights(host: string, port: number, token: string,
 export interface Deps {
   storagePath: string;
   discover: () => Promise<FoundPanel[]>;
-  connect: (host: string, password: string) => Promise<PanelShell>;
+  /** Logs in; with `hostKey`, only to a panel with that SSH identity (else HostKeyChangedError). */
+  connect: (host: string, password: string, hostKey?: string) => Promise<PanelShell>;
+  knownHostKey: (host: string) => string | undefined;
+  rememberHostKey: (host: string, fingerprint: string) => void;
   readMesh: (shell: PanelShell) => Promise<MeshRead>;
   readPanelName: (shell: PanelShell) => Promise<string | null>;
   installAgent: (shell: PanelShell, token: string, port: number) => Promise<AgentInstall>;
@@ -59,7 +62,9 @@ export interface Deps {
 export const realDeps = (storagePath: string): Deps => ({
   storagePath,
   discover: () => discoverPanels(),
-  connect: (host, password) => connectPanel(host, password),
+  connect: (host, password, hostKey) => connectPanel(host, password, { hostKey }),
+  knownHostKey: (host) => readHostKeys(storagePath)[host],
+  rememberHostKey: (host, fingerprint) => rememberHostKey(storagePath, host, fingerprint),
   readMesh: (shell) => readMesh(shell),
   readPanelName: (shell) => readPanelName(shell),
   installAgent: (shell, token, port) => installAgent(shell, token, port),
@@ -99,10 +104,27 @@ function password(body: Body, what: string): string {
   return p;
 }
 
-const fail = (err: unknown): Answer => ({ ok: false, message: err instanceof Error ? err.message : String(err) });
+const fail = (err: unknown): Answer => ({
+  ok: false,
+  message: err instanceof Error ? err.message : String(err),
+  // The page then sends this back (with the password again) to accept the panel's new identity.
+  ...(err instanceof HostKeyChangedError ? { hostKeyChanged: err.hostKey } : {}),
+});
 
 export class SetupRoutes {
   constructor(private readonly d: Deps) {}
+
+  /**
+   * Logs in to a panel. Its SSH identity is remembered from the first login and checked before the
+   * password is sent; a changed one is accepted only when the page sends it back (`acceptHostKey`).
+   */
+  private async login(body: Body, h: string, pw: string): Promise<PanelShell> {
+    const known = this.d.knownHostKey(h);
+    const expected = isFingerprint(body?.acceptHostKey) ? body.acceptHostKey : known;
+    const shell = await this.d.connect(h, pw, expected);
+    if (shell.hostKey && shell.hostKey !== known) this.d.rememberHostKey(h, shell.hostKey);
+    return shell;
+  }
 
   get defaultKeysFile(): string {
     return join(this.d.storagePath, 'brilliant-local', 'mesh.json');
@@ -171,7 +193,7 @@ export class SetupRoutes {
       const pw = password(body, "the panel's root password");
       if (body?.readSwitches !== true && body?.installAgent === false) throw new Error('nothing to do: read the switches, install the agent, or both');
       const token = typeof body?.token === 'string' && /^[0-9a-f]{64}$/i.test(body.token) ? body.token.toLowerCase() : newToken();
-      shell = await this.d.connect(h, pw);
+      shell = await this.login(body, h, pw);
       const answer: Answer = { ok: true, message: '', host: h, port: p, token };
       // Only for a new panel: a reinstall keeps the name it has.
       if (body?.readName === true) answer.panelName = done.panelName = await this.d.readPanelName(shell);
@@ -269,7 +291,7 @@ export class SetupRoutes {
   async removeAgent(body: Body): Promise<Answer> {
     let shell: PanelShell | null = null;
     try {
-      shell = await this.d.connect(host(body), password(body, "the panel's root password"));
+      shell = await this.login(body, host(body), password(body, "the panel's root password"));
       await this.d.uninstallAgent(shell);
       return { ok: true, message: 'The agent was removed from the panel. Turn Root SSH off again in the Brilliant app.' };
     } catch (err) {

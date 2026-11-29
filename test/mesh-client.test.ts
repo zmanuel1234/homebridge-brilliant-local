@@ -120,6 +120,25 @@ test('client: relayed copies and the plugin\'s own messages are ignored', () => 
   assert.equal(count, 1);
 });
 
+test('client: replay protection: a message not newer than the last from its source is ignored, and reported once', () => {
+  const { mesh, client } = setup();
+  const seen: string[] = [];
+  const replays: number[] = [];
+  client.on('motion', (a, d) => seen.push(`${a} motion=${d}`));
+  client.on('replay', (a) => replays.push(a));
+  mesh.switchSeq = 500;
+  mesh.from(31, 0xffff, Buffer.from('c12008130c0100', 'hex')); // seq 500: motion
+  mesh.from(31, 0xffff, Buffer.from('c12008130c0000', 'hex')); // seq 501: clear
+  mesh.switchSeq = 400; // an old recording played back, past the duplicate filter
+  mesh.from(31, 0xffff, Buffer.from('c12008130c0100', 'hex'));
+  mesh.from(31, 0xffff, Buffer.from('c12008130c0100', 'hex'));
+  mesh.from(32, 0xffff, Buffer.from('c12008130c0100', 'hex')); // another source keeps its own count
+  mesh.switchSeq = 502;
+  mesh.from(31, 0xffff, Buffer.from('c12008130c0100', 'hex')); // newer again: accepted
+  assert.deepEqual(seen, ['31 motion=true', '31 motion=false', '32 motion=true', '31 motion=true']);
+  assert.deepEqual(replays, [31]);
+});
+
 test('client: a reply to someone else does not complete the plugin\'s own request', async () => {
   const { mesh, client } = setup({ attempts: 1 });
   mesh.addSwitch(50, { silent: true });

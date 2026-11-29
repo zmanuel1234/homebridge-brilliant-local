@@ -81,6 +81,9 @@ export class MeshLink {
     });
     this.radio.on('problem', (message) => o.log.warn(`Mesh: ${message}`));
     this.client.on('message', (m) => o.log.debug(`Mesh: ${m.src} → ${m.dst}: ${m.access.toString('hex')}`));
+    this.client.on('replay', (address) =>
+      o.log.warn(`Mesh: ignoring an old message from ${address} (a replay, or that switch was reset: restarting the plugin accepts it again).`),
+    );
   }
 
   get isUp(): boolean {

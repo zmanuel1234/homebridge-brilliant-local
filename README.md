@@ -111,7 +111,9 @@ copy for the radio service:
    switches and their keys (the first time) into a private keys file in Homebridge's storage
    folder, and installs the panel agent. The panel and its token are added to the settings. It
    says while Root SSH is still on, so you remember to turn it off. **Reinstall agent** after a
-   panel update; **Remove agent** to take it off.
+   panel update; **Remove agent** to take it off. The page remembers each panel's SSH identity
+   from its first login and checks it before sending the password; if it changes (normal after
+   a panel software update), it says so and goes on only when you click again.
 3. **Switches:** every switch from the keys file, with its name in the Brilliant app: rename a
    light, add a switch's motion sensor and name it (companions too), or hide a switch.
 

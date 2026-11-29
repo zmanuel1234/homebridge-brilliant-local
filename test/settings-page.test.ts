@@ -11,7 +11,8 @@ import { runInNewContext } from 'node:vm';
 
 import { parseSettings } from '../src/config.js';
 import { SetupRoutes, type Deps } from '../src/homebridge-ui/routes.js';
-import type { PanelShell } from '../src/setup/shell.js';
+import { HostKeyChangedError, type PanelShell } from '../src/setup/shell.js';
+import { readHostKeys, rememberHostKey } from '../src/setup/files.js';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const KEYS_TEXT = JSON.stringify({ net_key: '11'.repeat(16), app_key: '22'.repeat(16), iv_index: 0, devices: [{ address: 31, name: 'Hall', role: 'light' }] });
@@ -19,6 +20,8 @@ const KEYS_TEXT = JSON.stringify({ net_key: '11'.repeat(16), app_key: '22'.repea
 function setup(overrides: Partial<Deps> = {}) {
   const storagePath = mkdtempSync(join(tmpdir(), 'hb-'));
   const calls: string[] = [];
+  // The panel's SSH identity; a test may change it, as a panel update (or an impostor) would.
+  const panel = { key: `SHA256:${'A'.repeat(43)}` };
   const shell: PanelShell & { closed: boolean } = {
     closed: false,
     run: async () => ({ code: 0, stdout: Buffer.alloc(0), stderr: '' }),
@@ -33,11 +36,18 @@ function setup(overrides: Partial<Deps> = {}) {
       { id: 'b', host: '192.0.2.11', homeId: 'home-secret-1', label: null },
       { id: 'c', host: '192.0.2.50', homeId: 'neighbour', label: null },
     ],
-    connect: async (host, password) => {
+    connect: async (host, password, hostKey) => {
+      if (hostKey && hostKey !== panel.key) {
+        calls.push(`refused ${host}: identity changed`); // before the password is sent
+        throw new HostKeyChangedError(panel.key);
+      }
       calls.push(`connect ${host} ${password.length}`);
       if (password === 'wrong') throw new Error('the panel refused the password');
+      shell.hostKey = panel.key;
       return shell;
     },
+    knownHostKey: (host) => readHostKeys(storagePath)[host],
+    rememberHostKey: (host, fingerprint) => rememberHostKey(storagePath, host, fingerprint),
     readPanelName: async () => 'Living Room Control',
     readMesh: async () => ({ text: KEYS_TEXT, devices: [{ address: 31, name: 'Hall', role: 'light' }] }),
     installAgent: async (_s, token, port) => {
@@ -58,8 +68,33 @@ function setup(overrides: Partial<Deps> = {}) {
     versions: () => ({ plugin: '9.9.9', ui: '5.0.0' }),
     ...overrides,
   };
-  return { routes: new SetupRoutes(deps), calls, shell, storagePath };
+  return { routes: new SetupRoutes(deps), calls, shell, storagePath, panel };
 }
+
+test('panel identity: remembered at the first login, checked before the password after that; a change is accepted only when sent back', async () => {
+  const { routes, calls, storagePath, panel } = setup();
+  const body = { host: '192.0.2.10', password: 'pw', readSwitches: false, installAgent: true };
+  assert.equal((await routes.setUpPanel(body)).ok, true);
+  assert.deepEqual(readHostKeys(storagePath), { '192.0.2.10': panel.key });
+  assert.equal((await routes.setUpPanel(body)).ok, true, 'the same identity: logs in');
+
+  const first = panel.key;
+  panel.key = `SHA256:${'B'.repeat(43)}`; // a panel update, or something else answering
+  calls.length = 0;
+  const changed = await routes.setUpPanel(body);
+  assert.equal(changed.ok, false);
+  assert.match(changed.message, /identity changed/);
+  assert.equal(changed.hostKeyChanged, panel.key);
+  assert.deepEqual(calls, ['refused 192.0.2.10: identity changed'], 'no password sent, nothing installed');
+  assert.deepEqual(readHostKeys(storagePath), { '192.0.2.10': first }, 'the old identity is kept until accepted');
+
+  assert.equal((await routes.setUpPanel({ ...body, acceptHostKey: 'SHA256:not-a-key' })).ok, false, 'only a real fingerprint is taken');
+  const accepted = await routes.setUpPanel({ ...body, acceptHostKey: changed.hostKeyChanged });
+  assert.equal(accepted.ok, true);
+  assert.deepEqual(readHostKeys(storagePath), { '192.0.2.10': panel.key });
+  const removed = await routes.removeAgent({ host: '192.0.2.10', password: 'pw', acceptHostKey: `SHA256:${'C'.repeat(43)}` });
+  assert.equal(removed.hostKeyChanged, panel.key, 'removing the agent checks the identity too');
+});
 
 test('status: the radio service, each panel\'s agent and Root SSH, and the keys file\'s switches (never its keys)', async () => {
   const { routes, storagePath } = setup();

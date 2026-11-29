@@ -15,7 +15,7 @@ import { discoverPanels, labelFrom, type AnnouncedService, type ServiceBrowser }
 import { writeKeysFile } from '../src/setup/files.js';
 import { helperStatus, installCommand } from '../src/setup/helper.js';
 import { installAgent, isOpen, newToken, PANEL_PYTHON, readMesh, readPanelName, uninstallAgent } from '../src/setup/panel.js';
-import { connectPanel, PanelLoginError, type PanelShell, type RunResult } from '../src/setup/shell.js';
+import { connectPanel, fingerprint, HostKeyChangedError, PanelLoginError, type PanelShell, type RunResult } from '../src/setup/shell.js';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const PYTHON = process.env.PYTHON || 'python3';
@@ -97,13 +97,18 @@ test('panel name: read from the panel\'s Brilliant app name; any problem just me
 
 // One host key for every test server: ssh2's ed25519 key generation occasionally makes a key it
 // can't read back, so use ECDSA, made once.
-const HOST_KEY = ssh2.utils.generateKeyPairSync('ecdsa', { bits: 256 }).private;
+const HOST_PAIR = ssh2.utils.generateKeyPairSync('ecdsa', { bits: 256 });
+const HOST_KEY = HOST_PAIR.private;
+/** The fingerprint OpenSSH would show for that key. */
+const HOST_FINGERPRINT = fingerprint(Buffer.from(HOST_PAIR.public.split(' ')[1], 'base64'));
 
 /** A local SSH server standing in for a panel: user root, one password, commands run by sh. */
 async function fakePanel(password: string, keyboard = false) {
   const hostKey = HOST_KEY;
+  const passwordsSeen: string[] = [];
   const server = new ssh2.Server({ hostKeys: [hostKey] }, (client) => {
     client.on('authentication', (ctx) => {
+      if (ctx.method === 'password') passwordsSeen.push(ctx.password);
       if (keyboard) {
         if (ctx.method !== 'keyboard-interactive') return ctx.reject(['keyboard-interactive']);
         ctx.prompt([{ prompt: 'Password: ', echo: false }], (answers) => (ctx.username === 'root' && answers[0] === password ? ctx.accept() : ctx.reject()));
@@ -134,8 +139,25 @@ async function fakePanel(password: string, keyboard = false) {
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return { server, port: (server.address() as { port: number }).port };
+  return { server, port: (server.address() as { port: number }).port, passwordsSeen };
 }
+
+test('shell: the panel\'s identity is reported, and a different one is refused before the password is sent', async () => {
+  const { server, port, passwordsSeen } = await fakePanel('pw');
+  try {
+    const shell = await connectPanel('127.0.0.1', 'pw', { port });
+    assert.equal(shell.hostKey, HOST_FINGERPRINT);
+    shell.close();
+    const same = await connectPanel('127.0.0.1', 'pw', { port, hostKey: HOST_FINGERPRINT });
+    same.close();
+    passwordsSeen.length = 0;
+    const other = `SHA256:${'Z'.repeat(43)}`;
+    await assert.rejects(connectPanel('127.0.0.1', 'secret-pw', { port, hostKey: other }), (err: Error) => err instanceof HostKeyChangedError && err.hostKey === HOST_FINGERPRINT && !err.message.includes('secret-pw'));
+    assert.deepEqual(passwordsSeen, [], 'the password never reached the server');
+  } finally {
+    server.close();
+  }
+});
 
 test('shell: logs in as root with the password, runs commands with input, reports exit codes', async () => {
   const { server, port } = await fakePanel('emailed-password');

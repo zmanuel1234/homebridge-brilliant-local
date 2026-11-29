@@ -17,6 +17,8 @@ export interface MeshClientEvents {
   motion: [address: number, detected: boolean];
   /** Every access message read, for debugging. */
   message: [message: AccessMessage];
+  /** A message from a source older than one already heard from it (a replay): ignored. Once per source. */
+  replay: [address: number];
 }
 
 export interface MeshClientOptions {
@@ -63,6 +65,9 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   private readonly attempts: number;
   private readonly decoder: AccessDecoder;
   private readonly seen = new Map<number, number[]>();
+  /** Per source, the newest message heard (IV index, then sequence number): anything not newer is a replay. */
+  private readonly newest = new Map<number, { iv: number; seq: number }>();
+  private readonly replayReported = new Set<number>();
   private readonly waiters = new Set<Waiter>();
   private readonly neverSend: ReadonlySet<number>;
   private tid = Math.floor(Math.random() * 256);
@@ -197,7 +202,19 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     if (seen.length > SEEN_PER_SOURCE) seen.shift();
     this.seen.set(n.src, seen);
     const m = this.decoder.decode(n);
-    if (m) this.handle(m);
+    if (!m) return;
+    // Replay protection (as the mesh specification's): a message must be newer than the last one
+    // from its source, so a recorded "motion" or "on" played back later is ignored.
+    const last = this.newest.get(m.src);
+    if (last && (n.ivIndex < last.iv || (n.ivIndex === last.iv && m.seq <= last.seq))) {
+      if (!this.replayReported.has(m.src)) {
+        this.replayReported.add(m.src);
+        this.emit('replay', m.src);
+      }
+      return;
+    }
+    this.newest.set(m.src, { iv: n.ivIndex, seq: m.seq });
+    this.handle(m);
   }
 
   private handle(m: AccessMessage): void {
