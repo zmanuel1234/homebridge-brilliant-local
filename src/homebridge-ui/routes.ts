@@ -140,7 +140,7 @@ export class SetupRoutes {
     try {
       const h = host(body);
       const p = port(body);
-      const pw = password(body, "the panel's Root SSH password");
+      const pw = password(body, "the panel's root password");
       const token = typeof body?.token === 'string' && /^[0-9a-f]{64}$/i.test(body.token) ? body.token.toLowerCase() : newToken();
       shell = await this.d.connect(h, pw);
       const answer: Answer = { ok: true, message: '', host: h, port: p, token };
@@ -155,7 +155,7 @@ export class SetupRoutes {
         answer.agentLog = agent.log;
       }
       const parts = [answer.switches ? `found ${(answer.switches as unknown[]).length} switches` : '', answer.agent === true ? 'the agent is running' : answer.agent === false ? "the agent was installed but isn't running yet" : ''].filter(Boolean);
-      answer.message = `Done: ${parts.join(', ')}. Turn Root SSH off again in the Brilliant app.`;
+      answer.message = `Done: ${parts.join(', ')}. Now turn Root SSH off again in the Brilliant app, press Save below, and restart the plugin's child bridge.`;
       return answer;
     } catch (err) {
       return { ...fail(err), ...done };
@@ -226,7 +226,7 @@ export class SetupRoutes {
   async removeAgent(body: Body): Promise<Answer> {
     let shell: PanelShell | null = null;
     try {
-      shell = await this.d.connect(host(body), password(body, "the panel's Root SSH password"));
+      shell = await this.d.connect(host(body), password(body, "the panel's root password"));
       await this.d.uninstallAgent(shell);
       return { ok: true, message: 'The agent was removed from the panel. Turn Root SSH off again in the Brilliant app.' };
     } catch (err) {

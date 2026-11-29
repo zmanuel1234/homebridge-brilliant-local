@@ -395,7 +395,11 @@ def main(argv=None):
     hci.settimeout(0.5)
     radio = Radio(hci, log, args.interval_ms, args.advertise_ms)
     threading.Thread(target=radio.reader, daemon=True).start()
-    radio.start_scanning()
+    try:
+        radio.start_scanning()
+    except OSError as e:
+        log('hci%d is down or blocked (%s): check "bluetoothctl show" and "rfkill list"; systemd tries again shortly' % (args.hci, e))
+        return 3
     threading.Thread(target=radio.keep_scanning, daemon=True).start()
     server = Server(args.socket, radio, log)
 

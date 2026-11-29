@@ -2,6 +2,7 @@
 // the panel agent's state. Reads in Home never wait for the network.
 import type { API, CharacteristicValue, Logging, PlatformAccessory, Service } from 'homebridge';
 
+import { answerSoon } from '../answerSoon.js';
 import type { PanelClient, PanelLoad } from './client.js';
 
 export interface PanelAccessoryContext {
@@ -83,20 +84,26 @@ export class PanelLight {
     return value();
   }
 
-  private async setOn(value: CharacteristicValue): Promise<void> {
+  private late(characteristic: 'On' | 'Brightness'): (err: unknown) => void {
+    return (err) => this.service.updateCharacteristic(this.api.hap.Characteristic[characteristic], err as Error);
+  }
+
+  private setOn(value: CharacteristicValue): Promise<void> {
     const on = value === true || value === 1;
-    try {
-      await this.client.set(this.load.id, { on });
-    } catch (err) {
-      this.log.warn(`[${this.load.name}] Couldn't turn ${on ? 'on' : 'off'}: ${(err as Error).message}.`);
-      throw this.unavailable();
-    }
+    const work = this.client.set(this.load.id, { on }).then(
+      () => undefined,
+      (err: Error) => {
+        this.log.warn(`[${this.load.name}] Couldn't turn ${on ? 'on' : 'off'}: ${err.message}.`);
+        throw this.unavailable();
+      },
+    );
+    return answerSoon(work, this.late('On'));
   }
 
   /** Only the value a moving slider rests on is sent. */
   private setBrightness(value: CharacteristicValue): Promise<void> {
     const percent = Math.max(0, Math.min(100, Number(value)));
-    return new Promise<void>((resolve, reject) => {
+    const work = new Promise<void>((resolve, reject) => {
       const done = (err?: Error) => (err ? reject(err) : resolve());
       if (this.pending) {
         this.pending.value = percent;
@@ -107,6 +114,7 @@ export class PanelLight {
       if (this.brightnessTimer) clearTimeout(this.brightnessTimer);
       this.brightnessTimer = setTimeout(() => void this.sendBrightness(), this.brightnessDelayMs);
     });
+    return answerSoon(work, this.late('Brightness'));
   }
 
   private async sendBrightness(): Promise<void> {

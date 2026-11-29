@@ -9,7 +9,7 @@
   <div id="bl-helper-install" style="display: none">
     <p class="small text-muted mb-1">The switches are reached through a small service on this computer that uses its Bluetooth.
       Install it once: copy this command, open the Homebridge UI's <strong>Terminal</strong> (the <code>&gt;_</code> icon at the top),
-      paste it and press Enter. It asks for this computer's password. Then press <strong>Check again</strong>.</p>
+      paste it and press Enter (or run it over SSH on this computer). It may ask for this computer's password. Then press <strong>Check again</strong>.</p>
     <div class="d-flex flex-wrap align-items-center">
       <input id="bl-helper-command" type="text" class="form-control form-control-sm me-2 mb-1" readonly style="font-family: monospace; font-size: 11px; max-width: 40rem">
       <button id="bl-helper-copy" type="button" class="btn btn-primary btn-sm m-0 mb-1 me-2">Copy</button>
@@ -21,12 +21,13 @@
   <!-- 2. Panels -->
   <h6 class="mt-3 mb-1">2. Panels</h6>
   <p class="small text-muted mb-1">For each panel: in the Brilliant app, turn on <strong>Root SSH</strong> for it (on the panel: Settings → Advanced Settings →
-    Root SSH Login). Brilliant emails you a password; enter it here and press <strong>Set up</strong>. The first panel you set up also
-    reads your switches. When it's done, turn Root SSH off again.</p>
+    Root SSH Login). Enter the panel's root password (the one Brilliant emails, or the one you set) and press <strong>Set up</strong>.
+    The first panel you set up also reads your switches. When it's done, turn Root SSH off again, then press <strong>Save</strong> at the bottom
+    and restart the plugin's child bridge.</p>
   <div class="mb-2">
     <button id="bl-find" type="button" class="btn btn-outline-primary btn-sm m-0">Find panels</button>
     <span class="small text-muted ms-2">or add one by address:</span>
-    <input id="bl-add-host" type="text" class="form-control form-control-sm d-inline-block ms-1" style="width: 10rem" placeholder="192.168.1.20">
+    <input id="bl-add-host" type="text" class="form-control form-control-sm d-inline-block ms-1" style="width: 10rem" placeholder="192.0.2.10">
     <button id="bl-add" type="button" class="btn btn-outline-secondary btn-sm m-0 ms-1">Add</button>
   </div>
   <div id="bl-find-result" class="small mb-2" style="display: none"></div>
@@ -162,7 +163,7 @@
     // What each panel's row holds, kept when the rows are drawn again (after a save, say)
     const rows = new Map(); // host -> { name, password, read, message, ok, busy }
     const row = (host) => {
-      if (!rows.has(host)) rows.set(host, { name: '', typed: false, password: '', read: null, message: '', ok: true, busy: false });
+      if (!rows.has(host)) rows.set(host, { name: '', typed: false, password: '', read: true, readTouched: false, message: '', ok: true, busy: false });
       return rows.get(host);
     };
 
@@ -194,13 +195,14 @@
         r.name = device && device.name ? device.name : edits.freePanelName(config, offered);
         if (!device) offered.push(r.name);
       }
-      if (r.read === null) r.read = !(status.switches && status.switches.length);
+      // Ticked while there's no switch list yet, unless changed in this row.
+      if (!r.readTouched) r.read = !(status.switches && status.switches.length);
       const name = el('input', { type: 'text', class: 'form-control form-control-sm me-2 mb-1', style: 'max-width: 12rem', value: r.name, 'aria-label': 'Panel name' });
       name.addEventListener('input', () => { r.name = name.value; r.typed = true; });
-      const pw = el('input', { type: 'password', class: 'form-control form-control-sm me-2 mb-1', style: 'max-width: 14rem', placeholder: 'Root SSH password', autocomplete: 'new-password', value: r.password });
+      const pw = el('input', { type: 'password', class: 'form-control form-control-sm me-2 mb-1', style: 'max-width: 14rem', placeholder: 'Panel root password', autocomplete: 'new-password', value: r.password });
       pw.addEventListener('input', () => { r.password = pw.value; });
       const read = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-read-' + host, checked: r.read });
-      read.addEventListener('change', () => { r.read = read.checked; });
+      read.addEventListener('change', () => { r.read = read.checked; r.readTouched = true; });
       const result = el('div', { class: 'small ' + (r.ok ? 'text-success' : 'text-danger'), text: r.message, style: r.message ? '' : 'display: none' });
       const go = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0 mb-1 me-2', text: device ? 'Reinstall agent' : 'Set up', disabled: r.busy });
       const remove = device ? el('button', { type: 'button', class: 'btn btn-outline-danger btn-sm m-0 mb-1', text: 'Remove agent', disabled: r.busy }) : null;
@@ -224,10 +226,7 @@
         homebridge.hideSpinner();
         // The switches read before a later step failed are still saved: the keys file exists.
         if (answer.keysFile) await save((c) => edits.useKeysFile(c, answer.keysFile));
-        if (answer.switches) {
-          status.switches = answer.switches;
-          r.read = false;
-        }
+        if (answer.switches) status.switches = answer.switches;
         if (answer.ok) {
           await save((c) => edits.savePanel(c, host, panelName, answer.token, answer.port));
           found = found.filter((f) => f.host !== host);
@@ -242,7 +241,7 @@
       if (remove) {
         remove.addEventListener('click', async () => {
           if (!r.password) {
-            say(false, 'Enter the panel\'s Root SSH password first.');
+            say(false, 'Enter the panel\'s root password first.');
             return;
           }
           r.busy = true;
