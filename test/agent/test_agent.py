@@ -250,6 +250,75 @@ class RealBusOnStandIns(unittest.IsolatedAsyncioTestCase):
         finally:
             a.WRITE_TIMEOUT_S = old
 
+    def missed_changes(self, t, n):
+        """n changes found by regular reads with no push for them; returns the time after."""
+        for _ in range(n):
+            self.bus.watch(True, t)
+            t += a.MISSED_PUSH_S + 1
+            self.bus.watch(False, t)
+            t += 1
+        return t
+
+    async def test_a_quiet_house_never_restarts(self):
+        exits = []
+        self.bus.exit = exits.append
+        self.bus.last_push = 0.0
+        for t in range(0, 7 * 24 * 3600, 2):
+            self.bus.watch(False, float(t))
+        self.assertEqual(exits, [])
+        self.assertEqual(bus_stub.STATE.subscriptions, 1)
+
+    async def test_changes_with_their_pushes_are_fine(self):
+        exits = []
+        self.bus.exit = exits.append
+        t = 1000.0
+        for _ in range(20):
+            self.bus.watch(True, t)        # a read found the change first...
+            self.bus.last_push = t + 0.5   # ...and its push came right after
+            self.bus.watch(False, t + 2)
+            t += 60
+        self.assertEqual((exits, self.bus.missed, bus_stub.STATE.subscriptions), ([], 0, 1))
+
+    async def test_missed_pushes_subscribe_again_then_restart(self):
+        exits = []
+        self.bus.exit = exits.append
+        self.bus.last_push = 0.0
+        t = self.missed_changes(1000.0, a.MISSED_PUSHES - 1)
+        await asyncio.sleep(0.05)
+        self.assertEqual(bus_stub.STATE.subscriptions, 1, 'not yet')
+        t = self.missed_changes(t, 1)
+        await asyncio.sleep(0.05)
+        self.assertEqual(bus_stub.STATE.subscriptions, 2, 'subscribed again')
+        self.assertEqual(exits, [])
+        self.missed_changes(t, a.MISSED_PUSHES)
+        self.assertEqual(exits, [3])
+
+    async def test_a_push_after_subscribing_again_clears_the_count(self):
+        exits = []
+        self.bus.exit = exits.append
+        self.bus.last_push = 0.0
+        t = self.missed_changes(1000.0, a.MISSED_PUSHES)
+        self.bus.watch(True, t)
+        self.bus.last_push = t
+        self.bus.watch(False, t + 2)
+        self.assertFalse(self.bus.resubscribed)
+        self.missed_changes(t + 10, a.MISSED_PUSHES)
+        await asyncio.sleep(0.05)
+        self.assertEqual(exits, [], 'subscribes again instead of restarting')
+        self.assertEqual(bus_stub.STATE.subscriptions, 3)
+
+    async def test_reads_failing_for_long_restart(self):
+        exits = []
+        self.bus.exit = exits.append
+        self.bus.watch(False, 0.0, ok=False)
+        self.bus.watch(False, a.READ_FAIL_S - 1, ok=False)
+        self.bus.watch(False, a.READ_FAIL_S - 0.5)          # one good read starts the count again
+        self.bus.watch(False, a.READ_FAIL_S, ok=False)
+        self.bus.watch(False, 2 * a.READ_FAIL_S, ok=False)
+        self.assertEqual(exits, [])
+        self.bus.watch(False, 2 * a.READ_FAIL_S + 1, ok=False)
+        self.assertEqual(exits, [5])
+
     async def test_a_reconnect_from_another_thread_subscribes_again(self):
         SinglePeerProcessor.last.fire_reconnect_from_another_thread()
         await asyncio.sleep(0.7)
