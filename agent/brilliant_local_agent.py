@@ -161,6 +161,7 @@ class RealBus:
         self.last_push = time.monotonic()
         self.write_timeouts = 0
         self.write_lock = None
+        self.read_lock = None
         self._obs = None
         self._proc = None
         self._own = None
@@ -174,6 +175,7 @@ class RealBus:
 
         bus = self
         self.write_lock = asyncio.Lock()
+        self.read_lock = asyncio.Lock()
 
         class Observer(RPCObserver):
             async def handle_notification(self, notification):
@@ -228,8 +230,10 @@ class RealBus:
             self.on_change(snapshot)
 
     async def refresh(self):
-        device = await asyncio.wait_for(self._obs.get_device(self._own), 5)
-        self._update(snapshot_from_device(device))
+        # One read at a time, so an older read finishing last can't overwrite a newer one.
+        async with self.read_lock:
+            device = await asyncio.wait_for(self._obs.get_device(self._own), 5)
+            self._update(snapshot_from_device(device))
 
     def refresh_soon(self, delay):
         """One full read shortly, however many pushes arrive meanwhile."""

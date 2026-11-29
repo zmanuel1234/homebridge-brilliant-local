@@ -65,7 +65,13 @@ mv $REMOTE/brilliant-local-agent.service /etc/systemd/system/brilliant-local-age
 systemctl daemon-reload
 systemctl enable brilliant-local-agent
 systemctl restart brilliant-local-agent
-sleep 4
+# The bus connection can take up to 10 s: wait for the agent to say it's listening (or give up).
+i=0
+while [ \$i -lt 15 ]; do
+  sleep 1
+  i=\$((i + 1))
+  journalctl -u brilliant-local-agent --since '-20s' --no-pager -o cat 2>/dev/null | grep -q 'listening on port' && break
+done
 echo \"agent: \$(systemctl is-active brilliant-local-agent)\"
 journalctl -u brilliant-local-agent -n 4 --no-pager -o cat || true"
 
