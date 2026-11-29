@@ -34,6 +34,7 @@ OGF_LE = 0x08
 OCF_SET_ADV_PARAMS, OCF_SET_ADV_DATA, OCF_SET_ADV_ENABLE = 0x0006, 0x0008, 0x000A
 OCF_SET_SCAN_PARAMS, OCF_SET_SCAN_ENABLE = 0x000B, 0x000C
 ADV_NONCONN_IND = 0x03
+HCI_RESET = (0x03 << 10) | 0x0003  # opcode 0x0C03
 FALLBACK_INTERVAL = 0x00A0  # 100 ms: what the proven test scripts used
 
 
@@ -170,6 +171,10 @@ class Radio:
             if not p:
                 continue
             r = command_result(p)
+            if r and r[0] == HCI_RESET:
+                # Another program reset the adapter: every setting is gone. Restart and apply them again.
+                self.fatal('the Bluetooth adapter was reset')
+                return
             if r:
                 self.results.put(r)
             elif is_advertising_report(p):
@@ -217,7 +222,8 @@ class Radio:
             time.sleep(quiet_s / 2)
             if time.monotonic() - self.last_report > quiet_s:
                 try:
-                    self.command(OCF_SET_SCAN_ENABLE, b'\x01\x00')
+                    # All the settings again, not just "scan on": the adapter may have been reset.
+                    self.start_scanning()
                 except OSError as e:
                     self.fatal('the Bluetooth adapter stopped answering: %s' % e)
                 self.last_report = time.monotonic()

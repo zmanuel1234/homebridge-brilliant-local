@@ -147,6 +147,18 @@ class EndToEnd(unittest.TestCase):
         got = [self.line(), self.line()]
         self.assertIn({'ev': 'sent', 'id': 4, 'ok': True}, got, 'and the sender thread is still alive')
 
+    def test_an_adapter_reset_by_another_program_exits_for_a_restart(self):
+        self.line()
+        exits = []
+        self.radio.fatal = lambda why: exits.append(why)
+        # A Command Complete for HCI_Reset (0x0C03), as when another program resets the adapter.
+        self.controller.sock.send(bytes([r.PKT_EVENT, r.EV_COMMAND_COMPLETE, 4, 1, 0x03, 0x0C, 0]))
+        for _ in range(50):
+            if exits:
+                break
+            time.sleep(0.02)
+        self.assertEqual(exits, ['the Bluetooth adapter was reset'])
+
     def test_socket_is_owner_and_group_only(self):
         self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o660)
 
