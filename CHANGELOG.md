@@ -8,6 +8,9 @@ The switches set themselves up from the keys file: no addresses to type.
 - With `mesh.discover` (on by default), each switch with a light becomes a dimmable light named as in the app, and companions are recognised and never sent a command. The settings still win, by address: `mesh.lights` renames a light, the new `mesh.hide` leaves a switch out, and `mesh.companions` marks one as a companion.
 - New `mesh.motionAll`: a motion sensor for every switch.
 - A keys file without the list (made by hand) works as before.
+- Every setting can be changed in the settings form: the platform's name was only in config.json (now under Advanced). A test keeps it that way.
+- Groundwork for the setup screen: finding the panels on the network (their own announcements), logging in to a panel with its Root SSH password, reading the switches, and installing the panel agent. New dependencies: `bonjour-service` and `ssh2`.
+- The radio helper's service is installed with one command, `tools/install-radio-service.sh` (shipped with the plugin): it fits the service to the user Homebridge runs as and to where the plugin is installed. The plugin itself writes nothing outside Homebridge's storage folder.
 - Panel agent: no longer restarts after 15 minutes without the panel announcing a change, which happened all night in a quiet house. It now acts only on evidence: three light changes in a row that its 2-second reads find with no announcement from the panel at all make it subscribe again, three more restart it; reads failing for 2 minutes restart it.
 
 ## 0.2.0-beta.2 - 2026-11-29
