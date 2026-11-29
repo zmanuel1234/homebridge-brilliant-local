@@ -37,7 +37,11 @@ LIGHT, ALWAYS_ON, MOTION_SENSOR = 27, 46, 5
 ONLINE = 1
 POLL_S = 2.0
 WRITE_TIMEOUT_S = 5.0
-STALE_PUSH_S = 900.0     # brilliant-mqtt's proven value: no push for the whole home this long = dead stream
+# The bus is read every POLL_S anyway; pushes only make changes show sooner. A quiet house sends no
+# pushes, so silence proves nothing: only a change found by a read with no push for it does.
+MISSED_PUSH_S = 10.0     # a change a read found, with no push this long before or after it, is a missed push
+MISSED_PUSHES = 3        # this many in a row: subscribe again; this many again after that: restart
+READ_FAIL_S = 120.0      # reads failing this long: restart (systemd starts the agent again)
 IDLE_S = 70.0            # the plugin pings every 20 s; a session silent this long is dead
 HANDSHAKE_S = 10.0
 MAX_CLIENTS = 4          # logged-in sessions
@@ -95,6 +99,11 @@ def load_from_peripheral(pid, p):
         'dimmable': val('dimmable') == '1',
         'online': p.status == ONLINE,
     }
+
+
+def lights_of(snapshot):
+    """What the push check compares: each light's on/off and brightness."""
+    return [(x['id'], x['on'], x['level']) for x in snapshot['loads']]
 
 
 def snapshot_from_device(device):
@@ -159,6 +168,13 @@ class RealBus:
         self.panel = ''
         self.connected = False
         self.last_push = time.monotonic()
+        self.unconfirmed = None    # when a read that found a change no push has accounted for started
+        self.missed = 0
+        self.last_miss = 0.0
+        self.resubscribed = False
+        self.failing_since = None
+        self.exit = os._exit       # replaced by the tests
+        self._subscribe = None
         self.write_timeouts = 0
         self.write_lock = None
         self.read_lock = None
@@ -213,6 +229,7 @@ class RealBus:
         async def subscribe():
             await self._obs.subscribe(SubscriptionRequest(device_id=self._own))
 
+        self._subscribe = subscribe
         await subscribe()
 
         def reconnected(*args, **kwargs):
@@ -249,21 +266,65 @@ class RealBus:
         background(later(), 'refresh')
 
     async def poll(self):
-        failing = False
         while True:
             await asyncio.sleep(POLL_S)
-            try:
-                await self.refresh()
-                if failing:
-                    log.info('reading the panel works again')
-                failing = False
-            except Exception as e:
-                if not failing:
-                    log.warning('reading the panel failed: %s', e)
-                failing = True
-            if time.monotonic() - self.last_push > STALE_PUSH_S:
-                log.error('no bus notifications for %d s: restarting', STALE_PUSH_S)
-                os._exit(3)
+            await self.poll_once()
+
+    async def poll_once(self):
+        # Only the lights' on and brightness count: the panel was seen announcing every change of
+        # those, while motion ending or a load going offline may come without a notification.
+        before = lights_of(self.snapshot)
+        started = time.monotonic()
+        try:
+            await self.refresh()
+        except Exception as e:
+            if self.failing_since is None:
+                log.warning('reading the panel failed: %s', e)
+            self.watch(False, time.monotonic(), ok=False)
+            return
+        if self.failing_since is not None:
+            log.info('reading the panel works again')
+        self.watch(lights_of(self.snapshot) != before, time.monotonic(), started=started)
+
+    def watch(self, changed, now, ok=True, started=None):
+        """After each regular read: restart if reads keep failing, and notice a push stream that
+        stopped. A push makes the agent read at once, so a change first found by a regular read,
+        with no push for it soon after, is a missed push."""
+        if ok:
+            self.failing_since = None
+        elif self.failing_since is None:
+            self.failing_since = now
+        elif now - self.failing_since > READ_FAIL_S:
+            log.error('reading the panel has failed for %d s: restarting', READ_FAIL_S)
+            self.exit(5)
+            return
+        # Any notification since the last miss shows the stream works: "in a row" means just that.
+        if (self.missed or self.resubscribed) and self.last_push > self.last_miss:
+            self.missed, self.resubscribed = 0, False
+        if changed and self.unconfirmed is None:
+            # From when the read started: a notification that came while it waited still counts.
+            self.unconfirmed = now if started is None else started
+        if self.unconfirmed is None:
+            return
+        # A notification shortly before or after the change accounts for it (a dimmer still
+        # ramping when the notified read happened, say).
+        if self.last_push >= self.unconfirmed - MISSED_PUSH_S:
+            self.unconfirmed = None
+        elif now - self.unconfirmed > MISSED_PUSH_S:
+            self.unconfirmed = None
+            self.missed += 1
+            self.last_miss = now
+            log.debug('a change came without a bus notification (%d in a row)', self.missed)
+            if self.missed < MISSED_PUSHES:
+                return
+            self.missed = 0
+            if not self.resubscribed:
+                log.warning('%d changes in a row came without a bus notification: subscribing again', MISSED_PUSHES)
+                self.resubscribed = True
+                background(self._subscribe(), 'resubscribe')
+            else:
+                log.error('bus notifications still missing after subscribing again: restarting')
+                self.exit(3)
 
     async def set(self, load_id, values):
         # One write at a time, as brilliant-mqtt does. Never cancel the panel library's call (it may
