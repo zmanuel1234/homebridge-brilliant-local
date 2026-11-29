@@ -465,13 +465,24 @@ class Session:
         return body
 
 
+def same_address(addr):
+    """One spelling per address: IPv4 seen through an IPv6 socket (::ffff:a.b.c.d) as plain IPv4,
+    IPv6 in its short form, any zone (%eth0) dropped."""
+    try:
+        ip = ipaddress.ip_address(str(addr).split('%', 1)[0])
+    except ValueError:
+        return str(addr)
+    mapped = getattr(ip, 'ipv4_mapped', None)
+    return str(mapped or ip)
+
+
 class Agent:
     def __init__(self, bus, token, fake=False, allow=None):
         self.bus = bus
         self.token = token
         self.fake = fake
         # Addresses allowed to connect (the Homebridge computer, set at install); empty: any.
-        self.allow = set(allow or [])
+        self.allow = {same_address(a) for a in allow or []}
         self.sessions = set()
         self.handshakes = 0
         self.handshakes_by_ip = {}
@@ -490,7 +501,7 @@ class Agent:
 
     async def handle(self, reader, writer):
         peer = writer.get_extra_info('peername')
-        who = peer[0] if peer else '?'
+        who = same_address(peer[0]) if peer else '?'
         s = None
         try:
             if self.allow and who not in self.allow:

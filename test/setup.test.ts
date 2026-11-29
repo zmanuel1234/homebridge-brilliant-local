@@ -244,14 +244,26 @@ test('agent: installed with its token and port; the files arrive intact through 
 
   // The allow step, run for real on that unit: only the address this login came from may connect.
   const lines = command.split('\n');
-  const from = lines.findIndex((l) => l.startsWith('allow='));
-  const step = lines.slice(from, from + 3).join('\n').replaceAll('/etc/systemd/system', dir);
+  const step = lines
+    .filter((l) => /^(allow=|case "\$allow"|sed -i .*--allow|grep -q -- "--allow)/.test(l))
+    .join('\n')
+    .replaceAll('/var/brilliant-local-agent/brilliant-local-agent.service', join(dir, 'brilliant-local-agent.service'));
+  assert.equal(step.split('\n').length, 5);
+  assert.ok(command.indexOf('allow=') < command.indexOf('mkdir'), 'the address is worked out before anything is installed');
+  assert.ok(command.indexOf('--allow $allow') < command.indexOf('mv '), 'the unit gets --allow before it is put in place');
+  const unit = readFileSync(join(dir, 'brilliant-local-agent.service'), 'utf8');
   const allowed = spawnSync('sh', ['-c', step], { env: { ...process.env, SSH_CLIENT: '192.0.2.10 51234 22' } });
   assert.equal(allowed.status, 0, allowed.stderr.toString());
   assert.match(readFileSync(join(dir, 'brilliant-local-agent.service'), 'utf8'), /--token-file \/var\/brilliant-local-agent\/token --allow 192\.0\.2\.10 --port 40000$/m);
-  for (const bad of ['', 'x;reboot 1 22', '$(id) 1 22']) {
+  writeFileSync(join(dir, 'brilliant-local-agent.service'), unit);
+  const mapped = spawnSync('sh', ['-c', step], { env: { ...process.env, SSH_CLIENT: '::ffff:192.0.2.11 51234 22' } });
+  assert.equal(mapped.status, 0, mapped.stderr.toString());
+  assert.match(readFileSync(join(dir, 'brilliant-local-agent.service'), 'utf8'), / --allow 192\.0\.2\.11 /);
+  for (const bad of ['', 'x;reboot 1 22', '$(id) 1 22', '2001:db8::5 51234 22', 'fe80::1%wlan0 51234 22']) {
+    writeFileSync(join(dir, 'brilliant-local-agent.service'), unit);
     const refused = spawnSync('sh', ['-c', step], { env: { ...process.env, SSH_CLIENT: bad } });
     assert.notEqual(refused.status, 0, `SSH_CLIENT=${bad}`);
+    assert.equal(readFileSync(join(dir, 'brilliant-local-agent.service'), 'utf8'), unit, 'left untouched when refused');
   }
 });
 

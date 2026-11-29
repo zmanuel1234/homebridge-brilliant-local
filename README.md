@@ -306,8 +306,9 @@ A panel entry looks like this:
   message is signed and numbered, so nothing can be forged, replayed or injected.
 - Only the Homebridge computer may connect to an agent: the install records the address the
   panel sees the install's login from, and the agent refuses every other address (and more than
-  two connections at once from one address). If Homebridge moves to another address, install
-  the agent again. The agent runs sandboxed on the panel: no kernel, module or network-admin
+  two unfinished logins at once from one address). If Homebridge moves to another address, install
+  the agent again: a DHCP reservation for the Homebridge computer in your router keeps its
+  address fixed. The install logs in directly over IPv4 (not through an SSH jump host). The agent runs sandboxed on the panel: no kernel, module or network-admin
   capabilities, and the panel's system folders are read-only to it.
 
 - A panel's lights are tied to the panel's **name in the settings**: renaming it there makes new

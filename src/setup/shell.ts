@@ -36,6 +36,8 @@ export function connectPanel(host: string, password: string, options: { port?: n
       username: 'root',
       password,
       tryKeyboard: true,
+      // IPv4: the agent listens on IPv4 and only lets in the address this login comes from.
+      forceIPv4: true,
       readyTimeout: options.readyTimeoutMs ?? 15_000,
       // A panel on the home network, whose key changes with each panel update: nothing to pin it to.
       hostVerifier: () => true,

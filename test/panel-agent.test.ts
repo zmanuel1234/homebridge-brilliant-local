@@ -91,6 +91,23 @@ test('agent: the plugin\'s client logs in, reads, switches and dims, and follows
   }
 });
 
+test('client: an agent that closes before greeting (not the allowed address) is explained', { timeout: 10_000 }, async () => {
+  const server = createServer((socket) => socket.destroy());
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const port = (server.address() as { port: number }).port;
+  const client = new PanelClient({ host: '127.0.0.1', port, token: 'cd'.repeat(32) });
+  try {
+    const down = once(client, 'down') as Promise<[string]>;
+    client.start();
+    const [reason] = await down;
+    assert.match(reason, /only lets in the address Homebridge had when the agent was installed/);
+  } finally {
+    client.close();
+    server.close();
+  }
+});
+
 test('agent: a wrong token never connects, and says why', { skip, timeout: 30_000 }, async () => {
   const port = await freePort();
   const agent = await startAgent(port);

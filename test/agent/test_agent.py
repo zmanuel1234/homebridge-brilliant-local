@@ -464,6 +464,20 @@ class Hardening(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await asyncio.wait_for(extra.r.read(), 3), b'', 'a third unfinished login from the same address is refused')
         self.assertLess(a.MAX_HANDSHAKES_PER_IP, a.MAX_HANDSHAKES)
 
+    async def test_slots_come_back_after_unfinished_logins_end(self):
+        for _ in range(a.MAX_HANDSHAKES_PER_IP):
+            c = await self.connect()
+            await c.raw()
+            c.w.close()
+        for _ in range(100):
+            if not self.agent.handshakes_by_ip and not self.agent.handshakes:
+                break
+            await asyncio.sleep(0.02)
+        self.assertEqual(self.agent.handshakes_by_ip, {})
+        ok = await self.connect()
+        await ok.login()
+        self.assertEqual((await ok.recv())['ev'], 'state')
+
     async def test_an_unfinished_login_ends_after_the_handshake_time(self):
         self.assertLessEqual(a.HANDSHAKE_S, 5.0)
 
@@ -475,6 +489,14 @@ class Hardening(unittest.IsolatedAsyncioTestCase):
         ok = await self.connect()
         await ok.login()
         self.assertEqual((await ok.recv())['ev'], 'state')
+
+    def test_one_spelling_per_address(self):
+        self.assertEqual(a.same_address('::ffff:192.0.2.10'), '192.0.2.10')
+        self.assertEqual(a.same_address('2001:DB8:0:0::1'), '2001:db8::1')
+        self.assertEqual(a.same_address('fe80::1%wlan0'), 'fe80::1')
+        self.assertEqual(a.same_address('192.0.2.10'), '192.0.2.10')
+        agent = a.Agent(type('Bus', (), {})(), b'k' * 32, fake=True, allow=['::ffff:192.0.2.10'])
+        self.assertEqual(agent.allow, {'192.0.2.10'})
 
     def test_allow_takes_only_ip_addresses(self):
         with self.assertRaises(SystemExit):

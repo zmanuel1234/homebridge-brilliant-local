@@ -15,10 +15,13 @@
 #      permissions it needs, in a tight sandbox;
 #   3. starts it, and waits for its socket.
 set -eu
+dir="$(cd "$(dirname "$0")/.." && pwd)"
+# Nothing below may pick up files from wherever the command was typed (e.g. Homebridge's folder).
+cd /
 
 user="${1:-}"
 case "$user" in
-  '' | *[!A-Za-z0-9_.-]*) echo "Usage: sudo sh $0 <user Homebridge runs as>" >&2; exit 1 ;;
+  '' | -* | *[!A-Za-z0-9_.-]*) echo "Usage: sudo sh $0 <user Homebridge runs as>" >&2; exit 1 ;;
   root) echo "The service must not run as root: give the user Homebridge runs as." >&2; exit 1 ;;
 esac
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo: sudo sh $0 $user" >&2; exit 1; }
@@ -28,7 +31,6 @@ case "$group" in
   '' | *[!A-Za-z0-9_.-]*) echo "The group $group can't be used in a service file." >&2; exit 1 ;;
 esac
 
-dir="$(cd "$(dirname "$0")/.." && pwd)"
 source="$dir/helper/brilliant_mesh_radio.py"
 [ -f "$source" ] || { echo "$source is missing: reinstall the plugin." >&2; exit 1; }
 python="$(command -v python3 || true)"
@@ -36,7 +38,7 @@ python="$(command -v python3 || true)"
 case "$python" in
   *[!A-Za-z0-9/._-]*) echo "python3's path has characters a service file can't use: $python" >&2; exit 1 ;;
 esac
-"$python" -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$source" \
+"$python" -I -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$source" \
   || { echo "$source isn't valid Python: reinstall the plugin." >&2; exit 1; }
 
 # 1. The helper, root-owned
