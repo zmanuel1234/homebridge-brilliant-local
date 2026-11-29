@@ -329,7 +329,9 @@ function definePlatformTests(hap: Hap): void {
     assert.match(log, /the keys file lists 4 switch\(es\): 3 with a light, 1 companion/);
     assert.match(log, /hidden in the settings: 31/);
     assert.match(log, /Mesh: 2 light\(s\) and 3 motion sensor\(s\)/);
-    await sleep(60);
+    // Wait for the first reads (slow CI machines need longer than a fixed pause), then check. Lights
+    // are read one at a time in address order, so a wrongly-read 31 or 35 would come before 50.
+    for (let i = 0; i < 100 && !(sw[34].received.length > 0 && sw[50].received.length > 0); i++) await sleep(20);
     assert.equal(sw[35].received.length, 0, 'the companion is never sent anything');
     assert.equal(sw[31].received.length, 0, 'a hidden switch is never read');
     assert.ok(sw[34].received.length > 0 && sw[50].received.length > 0, 'the lights are read');
