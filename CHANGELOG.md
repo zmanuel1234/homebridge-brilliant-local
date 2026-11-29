@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0-beta.2 - 2026-11-29
+
+Fixes from independent reviews of 0.2.0-beta.1, and the panels' own lights (experimental).
+
+- Panels (experimental): each panel's wired lights in HomeKit, switched and dimmed through a small agent on the panel (`agent/`, installed with `scripts/install-panel-agent.sh`), plus optionally the panel's motion sensor. The agent may only set "on" and "brightness" on that panel's own lights; it uses a per-panel token that never crosses the network, with every message signed and numbered; port 38765, which the panels' firewall allows. A light the panel stops reporting shows No Response instead of disappearing.
+- Radio helper: an adapter failure or reset (powered off, reset by another program, bluetoothd restarted) now restarts the helper so every setting is applied again; before, one failed send could stop all sending until a manual restart. Re-applying the settings never cuts a send short.
+- Scenes: commands are sent to the helper one at a time and their reply timeout starts once they're on the air, so a scene's later commands are no longer sent twice or reported as "didn't answer".
+- When the switches can't start (keys file moved or unreadable, a corrupt sequence file), their accessories stay in Home showing No Response instead of being removed with their rooms and automations.
+- Settings form, log wording and README in the same style as the author's other plugins.
+
 ## 0.2.0-beta.1 - 2026-11-29
 
 The Brilliant switches in HomeKit, over Bluetooth mesh, with no panel or cloud in the path. A test version: the mesh layer matches the code that controlled the real switches byte for byte, but this is its first run on real hardware.
