@@ -157,7 +157,10 @@ class Radio:
         self.results = queue.Queue()
         self.on_pdu = lambda pdu, rssi: None
         self.last_report = time.monotonic()
-        self.lock = threading.Lock()
+        self.lock = threading.Lock()  # one HCI command at a time
+        # A whole send, or a whole re-setup, at a time: re-applying the settings turns advertising
+        # off, so it must never land inside a send's advertising window.
+        self.op_lock = threading.Lock()
 
     def reader(self):
         while True:
@@ -202,6 +205,10 @@ class Radio:
                     return status
 
     def start_scanning(self):
+        with self.op_lock:
+            self._start_scanning()
+
+    def _start_scanning(self):
         self.command(OCF_SET_SCAN_ENABLE, b'\x00\x00')
         self.command(OCF_SET_ADV_ENABLE, b'\x00')
         params = self.command(OCF_SET_SCAN_PARAMS, scan_params())
@@ -236,6 +243,10 @@ class Radio:
 
     def send(self, pdu):
         """Advertises one PDU for advertise_ms; returns an error message or None."""
+        with self.op_lock:
+            return self._send(pdu)
+
+    def _send(self, pdu):
         status = self.command(OCF_SET_ADV_DATA, adv_data(pdu))
         if status != 0:
             return 'set advertising data failed (status %s)' % status

@@ -159,6 +159,20 @@ class EndToEnd(unittest.TestCase):
             time.sleep(0.02)
         self.assertEqual(exits, ['the Bluetooth adapter was reset'])
 
+    def test_a_settings_reapply_never_cuts_a_send_short(self):
+        self.radio.advertise_s = 0.3
+        self.controller.commands.clear()
+        sending = threading.Thread(target=self.radio.send, args=(PDU,))
+        sending.start()
+        time.sleep(0.05)  # inside the advertising window
+        self.radio.start_scanning()
+        sending.join()
+        ops = [(op, params[:1]) for op, params in self.controller.commands]
+        enable, disable = (r.le_opcode(r.OCF_SET_ADV_ENABLE), b'\x01'), (r.le_opcode(r.OCF_SET_ADV_ENABLE), b'\x00')
+        first_disable = ops.index(disable)
+        self.assertLess(ops.index(enable), first_disable)
+        self.assertLess(first_disable, ops.index((r.le_opcode(r.OCF_SET_SCAN_ENABLE), b'\x00')), 'the send finished before the re-setup began')
+
     def test_socket_is_owner_and_group_only(self):
         self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o660)
 
