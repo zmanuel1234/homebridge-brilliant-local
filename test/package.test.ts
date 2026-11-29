@@ -63,3 +63,33 @@ test('settings form: every setting the plugin reads can be changed in the form (
   for (const [, field] of source.matchAll(/\bm\.([a-zA-Z]+)/g)) assert.ok(keys.includes(`mesh.${field}`) || keys.some((k) => k.startsWith(`mesh.${field}[]`)), `mesh.${field} is in the form`);
   for (const [, field] of source.matchAll(/\bitem\.([a-zA-Z]+)/g)) assert.ok(keys.some((k) => k.endsWith(`[].${field}`)), `${field} is in the form`);
 });
+
+test('settings form: every list starts empty (a blank row with required fields shows a warning next to Save)', () => {
+  const schema = JSON.parse(readFileSync(join(root, 'config.schema.json'), 'utf8')) as { schema: { properties: Record<string, SchemaProp> }; layout: unknown[] };
+  interface SchemaProp {
+    type?: string;
+    default?: unknown;
+    properties?: Record<string, SchemaProp>;
+    items?: SchemaProp;
+  }
+  const arrays: string[] = [];
+  const walk = (props: Record<string, SchemaProp>, prefix: string) => {
+    for (const [k, v] of Object.entries(props)) {
+      if (v.type === 'array') {
+        arrays.push(prefix + k);
+        assert.deepEqual(v.default, [], `${prefix + k} defaults to an empty list`);
+        if (v.items?.properties) walk(v.items.properties, `${prefix + k}[].`);
+      } else if (v.type === 'object' && v.properties) walk(v.properties, `${prefix + k}.`);
+    }
+  };
+  walk(schema.schema.properties, '');
+  const listItems = new Map<string, unknown>();
+  const collect = (item: unknown) => {
+    if (!item || typeof item !== 'object') return;
+    const o = item as { key?: string; listItems?: unknown; items?: unknown[] };
+    if (o.key) listItems.set(o.key, o.listItems);
+    (o.items ?? []).forEach(collect);
+  };
+  schema.layout.forEach(collect);
+  for (const key of arrays) assert.equal(listItems.get(key), 0, `${key} shows no blank row`);
+});

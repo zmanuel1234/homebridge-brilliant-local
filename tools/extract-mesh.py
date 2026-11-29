@@ -2,7 +2,7 @@
 # (mesh address, name in the app, light or companion), as JSON on stdout. Runs once on one of your
 # own panels, as root (see the README); read-only there: it reads the panel's saved state and asks
 # its message bus for the switches' names, and changes nothing. Only a summary without keys goes
-# to stderr. Python 3.9 (the panel's own).
+# to stderr. Runs on the panel's own Python (3.10 today; 3.9 or later).
 import asyncio, base64, glob, json, os, re, secrets, signal, struct, sys
 def fail(msg):
     sys.stderr.write(msg + '\n'); sys.stderr.flush(); os._exit(1)   # never waits for library threads

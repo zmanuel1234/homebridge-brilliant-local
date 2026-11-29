@@ -10,6 +10,19 @@ export interface FoundPanel {
   host: string;
   /** The Brilliant home it belongs to (panels of another home on the same network are told apart by it). */
   homeId: string | null;
+  /**
+   * A name to suggest before logging in, from the panel's HomeKit announcement ("Brilliant Control
+   * 4G (…d4e)"); the panel's real name from the app is read when it's set up.
+   */
+  label: string | null;
+}
+
+/** "Brilliant Control 4G (…d4e)" from a HomeKit announcement named "Brilliant 4G 0a1b2c3d4e", model "Brilliant Control". */
+export function labelFrom(service: AnnouncedService): string | null {
+  const m = /^Brilliant\s+(\d+G)\s+([0-9a-f]+)$/i.exec(String(service.name ?? '').trim());
+  if (!m) return null;
+  const model = typeof service.txt?.md === 'string' && service.txt.md.trim() ? service.txt.md.trim() : 'Brilliant Control';
+  return `${model} ${m[1].toUpperCase()} (…${m[2].slice(-3)})`;
 }
 
 /** What discoverPanels needs from bonjour-service (replaced in the tests). */
@@ -39,21 +52,30 @@ export async function discoverPanels(ms = 4000, injected?: ServiceBrowser): Prom
   let failure: Error | null = null;
   const bonjour = injected ?? openBonjour((err) => (failure = err));
   const found = new Map<string, FoundPanel>();
+  const labels = new Map<string, string>(); // address -> label, from the HomeKit announcements
+  const usable = (a: string | undefined): a is string => !!a && isIPv4(a) && !a.startsWith('169.254.');
+  const addressOf = (service: AnnouncedService) => (service.addresses ?? []).find(usable) ?? (usable(service.referer?.address) ? service.referer.address : undefined);
+  const homekit = bonjour.find({ type: 'hap', protocol: 'tcp' }, (service) => {
+    const host = addressOf(service);
+    const label = labelFrom(service);
+    if (host && label) labels.set(host, label);
+  });
   const browser = bonjour.find({ type: 'brilliant', protocol: 'tcp' }, (service) => {
     const id = typeof service.name === 'string' ? service.name.trim() : '';
-    const usable = (a: string | undefined): a is string => !!a && isIPv4(a) && !a.startsWith('169.254.');
-    const host = (service.addresses ?? []).find(usable) ?? (usable(service.referer?.address) ? service.referer.address : undefined);
+    const host = addressOf(service);
     if (!id || !host) return;
     const home = service.txt?.home_id;
-    found.set(id, { id, host, homeId: typeof home === 'string' && home ? home : null });
+    found.set(id, { id, host, homeId: typeof home === 'string' && home ? home : null, label: null });
   });
   try {
     await new Promise((r) => setTimeout(r, ms));
   } finally {
     browser.stop();
+    homekit.stop();
     bonjour.destroy();
   }
   if (failure && !found.size) throw new Error(`couldn't listen for the panels' announcements (${(failure as Error).message})`);
+  for (const p of found.values()) p.label = labels.get(p.host) ?? null;
   const ip = (h: string) => h.split('.').reduce((n, x) => n * 256 + Number(x), 0);
   return [...found.values()].sort((a, b) => ip(a.host) - ip(b.host));
 }

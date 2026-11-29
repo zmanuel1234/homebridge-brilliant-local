@@ -48,6 +48,21 @@ export async function readMesh(shell: PanelShell, root = pluginRoot()): Promise<
   return { text, devices };
 }
 
+/**
+ * The panel's own name in the Brilliant app ("Family Room Control"), or null if it can't be read:
+ * only a nicer default, so a failure never stops the setup.
+ */
+export async function readPanelName(shell: PanelShell, root = pluginRoot()): Promise<string | null> {
+  try {
+    const r = await shell.run(`${PANEL_PYTHON} -`, readFileSync(join(root, 'tools', 'panel-name.py')), 30_000);
+    if (r.code !== 0) return null;
+    const name = (JSON.parse(r.stdout.toString('utf8')) as { name?: unknown }).name;
+    return typeof name === 'string' && name.trim() ? name.trim().slice(0, 64) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The remote side of an install: files arrive as JSON on stdin (no extra tools needed on the panel). */
 function installCommand(): string {
   const unpack = [
