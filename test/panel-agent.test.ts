@@ -176,3 +176,51 @@ test('agent: through the platform, the panel\'s lights appear in Home and work; 
     agent.kill();
   }
 });
+
+test('agent: a light hidden in the settings never appears in Home, and is removed if it was there', { skip: skip || !hap, timeout: 40_000 }, async () => {
+  const h = hap as Hap;
+  const port = await freePort();
+  const agent = await startAgent(port);
+  const api = new EventEmitter() as EventEmitter & Record<string, unknown>;
+  const registered: PlatformAccessory[] = [];
+  const unregistered: PlatformAccessory[] = [];
+  api.hap = h;
+  api.user = { storagePath: () => mkdtempSync(join(tmpdir(), 'hb-')) };
+  api.platformAccessory = function (name: string, uuid: string): PlatformAccessory {
+    return Object.assign(new h.Accessory(name, uuid), { context: {} }) as unknown as PlatformAccessory;
+  };
+  api.registerPlatformAccessories = (_p: string, _n: string, list: PlatformAccessory[]) => registered.push(...list);
+  api.updatePlatformAccessories = () => {};
+  api.unregisterPlatformAccessories = (_p: string, _n: string, list: PlatformAccessory[]) => unregistered.push(...list);
+  const log = Object.fromEntries(['info', 'warn', 'error', 'debug'].map((l) => [l, () => {}])) as unknown as Logging;
+  // Test Light was in Home under the panel's earlier settings; now it's hidden (name compared without case).
+  const lampUuid = h.uuid.generate(`homebridge-brilliant-local:panel-light:Family Room:gangbox_peripheral_0`);
+  const cached = Object.assign(new h.Accessory('Test Light', lampUuid), { context: { kind: 'panel-light', panel: 'Family Room', load: 'gangbox_peripheral_0', name: 'Test Light' } }) as unknown as PlatformAccessory;
+  const config = { platform: PLATFORM_NAME, panels: { enabled: true, devices: [{ name: 'Family Room', host: '127.0.0.1', port, token: TOKEN, motion: true, hide: ['test light'] }] } };
+  const platform = new BrilliantLocalPlatform(log, config as unknown as PlatformConfig, api as unknown as API);
+  platform.configureAccessory(cached);
+  try {
+    api.emit('didFinishLaunching');
+    assert.deepEqual(unregistered, [cached], 'removed at start-up');
+    for (let i = 0; i < 100 && registered.length < 2; i++) await sleep(50);
+    await sleep(200);
+    assert.deepEqual(registered.map((a) => a.displayName).sort(), ['Family Room Motion', 'Test Lamp'], 'the hidden light never comes back');
+
+    // The panel stops reporting its motion sensor: No Response, not removed.
+    const motion = registered.find((a) => a.displayName === 'Family Room Motion') as unknown as HapNodejs.Accessory;
+    const detected = motion.getService(h.Service.MotionSensor)!.getCharacteristic(h.Characteristic.MotionDetected);
+    const client = platform.panelClients[0];
+    client.emit('state', { ...(client.state as PanelState), motion: null });
+    await assert.rejects(detected.handleGetRequest(), (err: unknown) => err === h.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    assert.equal(unregistered.length, 1);
+
+    // A light renamed on the panel: its cached name follows, so the start-up hide check is current.
+    const state = client.state as PanelState;
+    client.emit('state', { ...state, loads: state.loads.map((l) => (l.name === 'Test Lamp' ? { ...l, name: 'Reading Lamp' } : l)) });
+    const lamp = registered.find((a) => a.displayName === 'Test Lamp') as PlatformAccessory;
+    assert.equal((lamp.context as { name: string }).name, 'Reading Lamp');
+  } finally {
+    api.emit('shutdown');
+    agent.kill();
+  }
+});

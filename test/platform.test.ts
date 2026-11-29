@@ -51,11 +51,39 @@ test('settings: a full mesh section is read as given, with defaults for the rest
       { address: 12, name: 'Hallway motion' },
       { address: 15, name: 'Stairs motion' },
     ],
+    companions: [],
     address: DEFAULT_MESH_ADDRESS,
     radioSocket: DEFAULT_RADIO_SOCKET,
     pollSeconds: DEFAULT_POLL_SECONDS,
   });
 });
+
+test('settings: a companion can never be a light (it would be commanded); it can be a motion sensor', () => {
+  const { settings, errors } = parseSettings({
+    mesh: {
+      keysFile: '/k',
+      lights: [{ address: 34, name: 'Ceiling Light' }, { address: 35, name: 'Ceiling Light (upstairs)' }],
+      motionSensors: [{ address: 35, name: 'Upstairs motion' }],
+      companions: [35, 35, 'x', 0, null],
+    },
+  });
+  assert.deepEqual(settings.mesh.lights, [{ address: 34, name: 'Ceiling Light' }]);
+  assert.deepEqual(settings.mesh.motionSensors, [{ address: 35, name: 'Upstairs motion' }]);
+  assert.deepEqual(settings.mesh.companions, [35]);
+  assert.match(errors.join('\n'), /Ceiling Light \(upstairs\) \(35\) is listed as a companion/);
+  assert.equal(errors.length, 3, 'the companion light, "x" and 0');
+});
+
+test('settings: a panel\'s hide list', () => {
+  const ok = parseSettings({ panels: { devices: [{ name: 'P', host: 'h', token: 'ab'.repeat(32), hide: [' Main Hallway Spare ', ''] }] } });
+  assert.deepEqual(ok.settings.panels.devices[0].hide, ['Main Hallway Spare']);
+  const bad = parseSettings({ panels: { devices: [{ name: 'P', host: 'h', token: 'ab'.repeat(32), hide: 'x' }] } });
+  assert.match(bad.errors.join('\n'), /hide must be a list/);
+  // One bad entry (an empty row from the settings form, a number) doesn't lose the others.
+  const mixed = parseSettings({ panels: { devices: [{ name: 'P', host: 'h', token: 'ab'.repeat(32), hide: ['Main Hallway Spare', null, '', 7] }] } });
+  assert.deepEqual(mixed.settings.panels.devices[0].hide, ['Main Hallway Spare']);
+  assert.equal(mixed.errors.length, 1, 'only the number is reported');
+}); 
 
 test('settings: the plugin address, radio socket and poll interval can be changed, within limits', () => {
   const ok = parseSettings({ mesh: { keysFile: '/k', address: 30000, radioSocket: '/tmp/r.sock', pollSeconds: 0 } });
@@ -112,7 +140,7 @@ test('settings: panels need a name, host and token; the port has a default', () 
     },
   });
   assert.equal(settings.panels.enabled, true);
-  assert.deepEqual(settings.panels.devices, [{ name: 'Family room', host: '192.0.2.10', port: DEFAULT_PANEL_PORT, token: 'ab'.repeat(32), motion: false }]);
+  assert.deepEqual(settings.panels.devices, [{ name: 'Family room', host: '192.0.2.10', port: DEFAULT_PANEL_PORT, token: 'ab'.repeat(32), motion: false, hide: [] }]);
   assert.equal(errors.length, 3);
 });
 
@@ -218,6 +246,15 @@ function definePlatformTests(hap: Hap): void {
     assert.deepEqual(calls.unregistered, [], 'kept');
     const on = (cached as unknown as HapAccessory).getService(hap.Service.Lightbulb)!.getCharacteristic(hap.Characteristic.On);
     await assert.rejects(on.handleGetRequest(), noResponse);
+  });
+
+  test('platform: a cached motion sensor reports "not active" while the switches can\'t start', () => {
+    const uuid = hap.uuid.generate(`${PLUGIN_NAME}:mesh-motion:35`);
+    const cached = Object.assign(new hap.Accessory('Motion', uuid), { context: { kind: 'motion', address: 35, name: 'Motion' } }) as unknown as PlatformAccessory;
+    const sensor = (cached as unknown as HapAccessory).addService(hap.Service.MotionSensor, 'Motion');
+    sensor.updateCharacteristic(hap.Characteristic.StatusActive, true);
+    homebridge({ mesh: MESH }, { real: true, cached: [cached] });
+    assert.equal(sensor.getCharacteristic(hap.Characteristic.StatusActive).value, false);
   });
 
   test('platform: lights and motion sensors are registered with their services and names', () => {
