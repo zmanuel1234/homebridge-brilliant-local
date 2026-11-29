@@ -111,7 +111,6 @@ interface Waiter {
   done: (m: AccessMessage) => void;
 }
 
-/** How many sequence numbers per source are remembered to drop relayed duplicates. */
 /**
  * Replay protection window, in network sequence numbers per source: relays deliver a source's
  * messages out of order, so a message up to this far behind the newest is taken once (its exact
@@ -136,7 +135,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   private readonly decoder: AccessDecoder;
   /** Per source, the replay window (a sliding bitmap anchored at the newest sequence number). */
   private readonly windows = new Map<number, ReplayWindow>();
-  /** Per source and message kind (opcode), the newest taken: a late, older status of that kind changes nothing. */
+  /** Per source and message kind (opcode, and property for vendor reports), the newest taken: a late, older status of that kind changes nothing. */
   private readonly newestByKind = new Map<string, { iv: number; seq: number }>();
   private readonly replays = new Map<number, { ignored: number; reportedAt: number }>();
   private readonly waiters = new Set<Waiter>();
