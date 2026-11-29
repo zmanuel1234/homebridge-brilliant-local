@@ -50,6 +50,7 @@ function setup(overrides: Partial<Deps> = {}) {
       writeFileSync(path, text);
       return path;
     },
+    versions: () => ({ plugin: '9.9.9', ui: '5.0.0' }),
     ...overrides,
   };
   return { routes: new SetupRoutes(deps), calls, shell, storagePath };
@@ -123,6 +124,29 @@ test('set up a panel: bad input is refused before logging in; a failed login sti
   assert.equal(answer.message, 'installing the agent failed: no space');
   assert.ok(failing.shell.closed, 'the login is closed after a failure too');
   assert.equal(shell.closed, false);
+});
+
+test('report: versions, radio, settings and switches; never tokens, keys, passwords or addresses', async () => {
+  const { routes, storagePath } = setup();
+  mkdirSync(join(storagePath, 'brilliant-local'));
+  const keysFile = join(storagePath, 'brilliant-local', 'mesh.json');
+  writeFileSync(keysFile, KEYS_TEXT, { mode: 0o600 });
+  const token = 'cd'.repeat(32);
+  const answer = await routes.report({
+    config: {
+      mesh: { enabled: true, keysFile, hide: [50] },
+      panels: { enabled: true, devices: [{ name: 'Panel 1', host: '192.0.2.10', token, motion: true }, { name: 'Panel 2', host: 'not valid!', token: 'x' }] },
+    },
+  });
+  assert.equal(answer.ok, true);
+  const text = String(answer.report);
+  assert.match(text, /^homebridge-brilliant-local 9\.9\.9; Homebridge UI 5\.0\.0; Node\.js v/);
+  assert.match(text, /Radio service: running, socket missing/);
+  assert.match(text, /"keysFile":"<Homebridge storage>\/brilliant-local\/mesh\.json"/);
+  assert.match(text, /Keys file: readable, mode 600, 1 switch\(es\)\n {2}31 light Hall/);
+  assert.match(text, /panel 1: agent answers on port 38765, Root SSH off; token set; motion on/);
+  assert.match(text, /panel 2: address not valid; token missing or not valid/);
+  for (const secret of [token, '192.0.2.10', '1111111111', '2222222222', storagePath]) assert.ok(!text.includes(secret), `no ${secret}`);
 });
 
 test('remove an agent: logs in and removes it', async () => {

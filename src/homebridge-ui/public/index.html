@@ -35,6 +35,18 @@
   <!-- 3. Switches -->
   <h6 class="mt-3 mb-1">3. Switches</h6>
   <div id="bl-switches" class="small">Checking…</div>
+
+  <!-- A report for an issue -->
+  <div class="mt-3">
+    <button id="bl-report" type="button" class="btn btn-outline-secondary btn-sm m-0">Copy a report</button>
+    <span class="small text-muted ms-2">for a problem report</span>
+  </div>
+  <div id="bl-report-box" class="mt-2" style="display: none">
+    <p class="small mb-1" id="bl-report-note"></p>
+    <textarea id="bl-report-text" class="form-control" rows="8" readonly style="font-family: monospace; font-size: 11px"></textarea>
+    <p class="small text-muted mt-1 mb-0">For a <a href="https://github.com/zmanuel1234/homebridge-brilliant-local/issues/new?template=bug-report.yml"
+      target="_blank" rel="noopener">problem report on GitHub</a>: look it over, then paste it in the Report box.</p>
+  </div>
 </div>
 
 <script>
@@ -310,6 +322,29 @@
       box.append(table);
       if (m.motionAll === true) box.append(el('p', { class: 'text-muted mt-1 mb-0', text: '"A motion sensor for every switch" is on below, so every switch has one.' }));
     }
+
+    $('bl-report').addEventListener('click', async () => {
+      const button = $('bl-report');
+      button.disabled = true;
+      homebridge.showSpinner();
+      const answer = await ask('/report', { config });
+      homebridge.hideSpinner();
+      button.disabled = false;
+      const note = $('bl-report-note');
+      if (!answer.ok) {
+        message(note, false, answer.message);
+        $('bl-report-box').style.display = 'block';
+        return;
+      }
+      const text = $('bl-report-text');
+      text.value = answer.report;
+      $('bl-report-box').style.display = 'block';
+      let copied = false;
+      try { await navigator.clipboard.writeText(answer.report); copied = true; } catch (e) { /* not allowed here: select it instead */ }
+      if (!copied) { text.focus(); text.select(); }
+      note.className = 'small mb-1';
+      note.textContent = answer.message + (copied ? ' Copied.' : ' Selected: press Ctrl+C (Cmd+C on a Mac) to copy.');
+    });
 
     homebridge.showSchemaForm();
     renderPanels();

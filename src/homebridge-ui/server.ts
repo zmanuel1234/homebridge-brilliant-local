@@ -6,10 +6,14 @@ import { realDeps, SetupRoutes } from './routes.js';
 class SettingsServer extends HomebridgePluginUiServer {
   constructor() {
     super();
-    const routes = new SetupRoutes(realDeps(this.homebridgeStoragePath ?? '/var/lib/homebridge'));
+    const deps = realDeps(this.homebridgeStoragePath ?? '/var/lib/homebridge');
+    const plugin = deps.versions().plugin;
+    deps.versions = () => ({ plugin, ui: this.homebridgeUiVersion ?? 'unknown' });
+    const routes = new SetupRoutes(deps);
     this.onRequest('/status', (body: Record<string, unknown> | undefined) => routes.status(body));
     this.onRequest('/discover', () => routes.discover());
     this.onRequest('/setup-panel', (body: Record<string, unknown> | undefined) => routes.setUpPanel(body));
+    this.onRequest('/report', (body: Record<string, unknown> | undefined) => routes.report(body));
     this.onRequest('/remove-agent', (body: Record<string, unknown> | undefined) => routes.removeAgent(body));
     this.ready();
   }

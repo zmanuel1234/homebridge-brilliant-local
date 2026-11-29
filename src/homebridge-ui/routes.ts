@@ -1,7 +1,8 @@
 // What the settings page asks the plugin's settings server to do. Each answer is { ok, message }
 // plus data; passwords are used for the one request they come with and never kept, logged or
 // sent back, and the mesh keys never leave the keys file.
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+import { arch, platform, release } from 'node:os';
 import { isIPv4 } from 'node:net';
 import { join } from 'node:path';
 
@@ -10,7 +11,7 @@ import { parseDevices, type DiscoveredSwitch } from '../mesh/devices.js';
 import { discoverPanels, type FoundPanel } from '../setup/discover.js';
 import { writeKeysFile } from '../setup/files.js';
 import { helperStatus, installCommand, type HelperStatus } from '../setup/helper.js';
-import { installAgent, isOpen, newToken, readMesh, uninstallAgent, type AgentInstall, type MeshRead } from '../setup/panel.js';
+import { installAgent, isOpen, newToken, pluginRoot, readMesh, uninstallAgent, type AgentInstall, type MeshRead } from '../setup/panel.js';
 import { connectPanel, type PanelShell } from '../setup/shell.js';
 
 export interface Deps {
@@ -25,6 +26,8 @@ export interface Deps {
   /** The command that installs the radio service, for the page to show. */
   helperCommand: () => string;
   writeKeysFile: (storagePath: string, text: string) => string;
+  /** For the report: this plugin's and the Homebridge UI's versions. */
+  versions: () => { plugin: string; ui: string };
 }
 
 export const realDeps = (storagePath: string): Deps => ({
@@ -38,6 +41,7 @@ export const realDeps = (storagePath: string): Deps => ({
   helperStatus: () => helperStatus(),
   helperCommand: () => installCommand(),
   writeKeysFile,
+  versions: () => ({ plugin: (JSON.parse(readFileSync(join(pluginRoot(), 'package.json'), 'utf8')) as { version: string }).version, ui: 'unknown' }),
 });
 
 type Body = Record<string, unknown> | undefined;
@@ -153,6 +157,59 @@ export class SetupRoutes {
       return fail(err);
     } finally {
       shell?.close();
+    }
+  }
+
+  /**
+   * A report for an issue: versions, the radio service, the settings and the keys file's switches,
+   * and whether each panel's agent answers. Never includes tokens, keys, passwords or addresses
+   * on the home network (panels are numbered); the lights' names are included.
+   */
+  async report(body: Body): Promise<Answer> {
+    const lines: string[] = [];
+    const add = (s: string) => lines.push(s);
+    try {
+      const v = this.d.versions();
+      add(`homebridge-brilliant-local ${v.plugin}; Homebridge UI ${v.ui}; Node.js ${process.version}; ${platform()} ${release()} ${arch()}`);
+      const helper = await this.d.helperStatus();
+      add(`Radio service: ${helper.running ? 'running' : 'not running'}, socket ${helper.socket ? 'present' : 'missing'}`);
+      const config = body?.config && typeof body.config === 'object' ? (body.config as Record<string, unknown>) : {};
+      const mesh = config.mesh && typeof config.mesh === 'object' ? (config.mesh as Record<string, unknown>) : {};
+      const shown = { ...mesh };
+      const keysFile = typeof mesh.keysFile === 'string' && mesh.keysFile.trim() ? mesh.keysFile.trim() : '';
+      if (keysFile) shown.keysFile = keysFile.startsWith(this.d.storagePath) ? '<Homebridge storage>' + keysFile.slice(this.d.storagePath.length) : '<elsewhere>';
+      add(`Switch settings: ${JSON.stringify(shown)}`);
+      if (keysFile) {
+        try {
+          const mode = (statSync(keysFile).mode & 0o777).toString(8);
+          const { devices, problems } = parseDevices(JSON.parse(readFileSync(keysFile, 'utf8')) as Record<string, unknown>);
+          add(`Keys file: readable, mode ${mode}, ${devices.length} switch(es)${problems.length ? `, problems: ${problems.join('; ')}` : ''}`);
+          for (const s of devices) add(`  ${s.address} ${s.role} ${s.name ?? '(no name)'}`);
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          add(`Keys file: ${code === 'ENOENT' ? 'missing' : code === 'EACCES' ? 'not readable' : 'not valid JSON'}`);
+        }
+      }
+      const panels = config.panels && typeof config.panels === 'object' ? (config.panels as Record<string, unknown>) : {};
+      const list = Array.isArray(panels.devices) ? (panels.devices as Body[]) : [];
+      add(`Panels: ${panels.enabled === true ? 'on' : 'off'}, ${list.length} configured`);
+      for (const [i, p] of list.entries()) {
+        let reach = 'address not valid';
+        try {
+          const h = host(p);
+          const pt = port(p);
+          const [agent, ssh] = await Promise.all([this.d.isOpen(h, pt), this.d.isOpen(h, 22)]);
+          reach = `agent ${agent ? 'answers' : 'not answering'} on port ${pt}, Root SSH ${ssh ? 'on' : 'off'}`;
+        } catch {
+          /* reported as not valid */
+        }
+        const token = typeof p?.token === 'string' && /^[0-9a-f]{64}$/i.test(p.token) ? 'set' : 'missing or not valid';
+        const hidden = Array.isArray(p?.hide) ? (p.hide as unknown[]).length : 0;
+        add(`  panel ${i + 1}: ${reach}; token ${token}; motion ${p?.motion === true ? 'on' : 'off'}; ${hidden} light(s) hidden`);
+      }
+      return { ok: true, message: 'Report ready. Tokens, keys, passwords and network addresses are left out; your lights\' names are in it.', report: lines.join('\n') };
+    } catch (err) {
+      return fail(`couldn't make the report: ${(err as Error).message}`);
     }
   }
 
