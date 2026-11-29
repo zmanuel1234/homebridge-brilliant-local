@@ -42,6 +42,11 @@ class RPCObserver:
         return 'own-device'
 
     async def get_device(self, device_id):
+        if device_id == 'ble_mesh':
+            # tools/extract-mesh.py's tests: the mesh switches' names, from the environment.
+            import json, os
+            names = json.loads(os.environ.get('BRILLIANT_STUB_BLE_MESH', '{}'))
+            return NS(id='ble_mesh', peripherals={i: periph(27, display_name=n) for i, n in names.items()})
         return STATE.device
 
     async def subscribe(self, request, callback_func=None, forward_to_message_bus=True):

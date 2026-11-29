@@ -27,6 +27,15 @@ export interface MeshClientOptions {
   replyTimeoutMs?: number;
   /** How many times a command is sent before giving up. */
   attempts?: number;
+  /** Addresses never sent anything (companions): a second guard besides the accessories list. */
+  neverSend?: Iterable<number>;
+}
+
+/** A command for an address the plugin must never send to (a companion). */
+export class RefusedTargetError extends Error {
+  constructor(readonly target: number) {
+    super(`switch ${target} is a companion: never sent a command`);
+  }
 }
 
 /** The radio (helper) couldn't send. */
@@ -55,6 +64,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   private readonly decoder: AccessDecoder;
   private readonly seen = new Map<number, number[]>();
   private readonly waiters = new Set<Waiter>();
+  private readonly neverSend: ReadonlySet<number>;
   private tid = Math.floor(Math.random() * 256);
 
   constructor(
@@ -68,6 +78,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     this.ttl = options.ttl ?? 7;
     this.replyTimeoutMs = options.replyTimeoutMs ?? 1500;
     this.attempts = options.attempts ?? 4;
+    this.neverSend = new Set(options.neverSend ?? []);
     this.decoder = new AccessDecoder(creds);
     this.radio.on('pdu', (pdu) => this.receive(pdu));
     // One listener per accessory: many accessories are normal, not a leak.
@@ -101,6 +112,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
    * sequence number, the same transaction id) until it comes or the attempts run out.
    */
   private async request(target: number, access: Buffer, replyOpcode: number): Promise<AccessMessage> {
+    if (this.neverSend.has(target)) throw new RefusedTargetError(target);
     let lastError: unknown = null;
     for (let attempt = 1; attempt <= this.attempts; attempt++) {
       // Listening starts before the send (a fast reply isn't missed); the reply timeout only once

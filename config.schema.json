@@ -33,9 +33,32 @@
             "type": "string",
             "placeholder": "/home/pi/brilliant-mesh/mesh.json"
           },
+          "discover": {
+            "title": "Add the switches listed in the keys file",
+            "description": "The extractor (see the README) lists every switch with its name in the Brilliant app and whether it has a light of its own. Switches with a light become lights; companions are recognised and never sent a command.",
+            "type": "boolean",
+            "default": true
+          },
+          "motionAll": {
+            "title": "A motion sensor for every switch",
+            "description": "Adds each switch's motion sensor (companions included), named after the switch.",
+            "type": "boolean",
+            "default": false
+          },
+          "hide": {
+            "title": "Hidden switches",
+            "description": "Mesh addresses of switches to leave out of Home entirely: no light and no motion sensor.",
+            "type": "array",
+            "items": {
+              "title": "Mesh address",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32767
+            }
+          },
           "lights": {
-            "title": "Lights",
-            "description": "Switches that drive a light: each becomes a dimmable light.",
+            "title": "Light names and extra lights",
+            "description": "A switch from the keys file listed here by its address gets this name in Home. A switch not in the keys file is added as a dimmable light.",
             "type": "array",
             "items": {
               "type": "object",
@@ -58,7 +81,7 @@
           },
           "motionSensors": {
             "title": "Motion sensors",
-            "description": "Switches whose motion sensor should appear in Home, companions included.",
+            "description": "Motion sensors to show, or to rename (by address) when \"A motion sensor for every switch\" is on. Companions included.",
             "type": "array",
             "items": {
               "type": "object",
@@ -102,7 +125,7 @@
           },
           "companions": {
             "title": "Companion switches",
-            "description": "Switches that only forward their touches to another switch (they don't power a light themselves). They're never sent a command, and can't be added as lights. List them as motion sensors to see their motion.",
+            "description": "Switches that only forward their touches to another switch (they don't power a light themselves). The keys file's list already marks them; list one here only if it's marked wrong. They're never sent a command and can't be lights.",
             "type": "array",
             "items": {
               "title": "Mesh address",
@@ -191,9 +214,35 @@
           }
         },
         {
+          "key": "mesh.discover",
+          "condition": {
+            "functionBody": "return !!(model.mesh && model.mesh.enabled);"
+          }
+        },
+        {
+          "key": "mesh.motionAll",
+          "condition": {
+            "functionBody": "return !!(model.mesh && model.mesh.enabled);"
+          }
+        },
+        {
+          "key": "mesh.hide",
+          "type": "array",
+          "buttonText": "Hide a switch",
+          "condition": {
+            "functionBody": "return !!(model.mesh && model.mesh.enabled);"
+          },
+          "items": [
+            {
+              "key": "mesh.hide[]",
+              "type": "number"
+            }
+          ]
+        },
+        {
           "key": "mesh.lights",
           "type": "array",
-          "buttonText": "Add light",
+          "buttonText": "Add or rename a light",
           "condition": {
             "functionBody": "return !!(model.mesh && model.mesh.enabled);"
           },
@@ -208,7 +257,7 @@
         {
           "key": "mesh.motionSensors",
           "type": "array",
-          "buttonText": "Add motion sensor",
+          "buttonText": "Add or rename a motion sensor",
           "condition": {
             "functionBody": "return !!(model.mesh && model.mesh.enabled);"
           },

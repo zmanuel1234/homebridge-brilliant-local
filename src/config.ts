@@ -18,6 +18,12 @@ export interface MeshSettings {
   motionSensors: NamedAddress[];
   /** Switches that only forward their touches to another switch: never sent a command. */
   companions: MeshAddress[];
+  /** Add the switches listed in the keys file (the panel extractor writes that list). */
+  discover: boolean;
+  /** Switches to leave out of Home entirely (their light and motion sensor). */
+  hide: MeshAddress[];
+  /** A motion sensor for every switch in the keys file. */
+  motionAll: boolean;
   /** The plugin's own address on the mesh: must not be used by any other node. */
   address: MeshAddress;
   /** The radio helper's unix socket. */
@@ -104,10 +110,10 @@ function namedAddresses(raw: unknown, where: string, errors: string[]): NamedAdd
   return out;
 }
 
-function companions(raw: unknown, errors: string[]): MeshAddress[] {
+function addresses(raw: unknown, where: string, errors: string[]): MeshAddress[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
-    errors.push('mesh.companions must be a list of mesh addresses');
+    errors.push(`${where} must be a list of mesh addresses`);
     return [];
   }
   const out: MeshAddress[] = [];
@@ -116,7 +122,7 @@ function companions(raw: unknown, errors: string[]): MeshAddress[] {
     if (isMeshAddress(a)) {
       if (!out.includes(a)) out.push(a);
     } else {
-      errors.push(`mesh.companions: ${JSON.stringify(a)} is not a mesh address (1 to 32767)`);
+      errors.push(`${where}: ${JSON.stringify(a)} is not a mesh address (1 to 32767)`);
     }
   }
   return out;
@@ -190,6 +196,9 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
     lights: [],
     motionSensors: [],
     companions: [],
+    discover: true,
+    hide: [],
+    motionAll: false,
     address: DEFAULT_MESH_ADDRESS,
     radioSocket: DEFAULT_RADIO_SOCKET,
     pollSeconds: DEFAULT_POLL_SECONDS,
@@ -215,7 +224,10 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
       keysFile,
       lights: namedAddresses(m.lights, 'mesh.lights', errors),
       motionSensors: namedAddresses(m.motionSensors, 'mesh.motionSensors', errors),
-      companions: companions(m.companions, errors),
+      companions: addresses(m.companions, 'mesh.companions', errors),
+      discover: m.discover !== false,
+      hide: addresses(m.hide, 'mesh.hide', errors),
+      motionAll: m.motionAll === true,
       address,
       radioSocket: text(m.radioSocket) ?? DEFAULT_RADIO_SOCKET,
       pollSeconds,
