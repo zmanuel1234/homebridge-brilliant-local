@@ -113,6 +113,15 @@
     else delete entry.hide;
   }
 
+  /** A panel's own motion sensor shown in Home, or not. */
+  function setPanelMotion(config, host, on) {
+    var p = panels(config);
+    var entry = p.devices.find(function (d) { return d && d.host === host; });
+    if (!entry) return;
+    if (on) entry.motion = true;
+    else delete entry.motion;
+  }
+
   /** A switch left out of Home entirely, or not. */
   function setHidden(config, address, hidden) {
     var m = mesh(config);
@@ -134,5 +143,6 @@
     setHidden: setHidden,
     renameMotion: renameMotion,
     setPanelLightHidden: setPanelLightHidden,
+    setPanelMotion: setPanelMotion,
   };
 })(globalThis);

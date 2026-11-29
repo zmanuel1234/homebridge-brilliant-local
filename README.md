@@ -117,7 +117,8 @@ copy for the radio service:
 
 Each panel row also has **Install the agent**: untick it to only read the switches from that
 panel, installing nothing (for the switches alone). Once a panel's agent runs, its own lights are
-listed under it, each with a tick to show or hide it in Home.
+listed under it, each with a tick to show or hide it in Home, plus a tick for the panel's own
+motion sensor.
 
 Passwords are used once, for that step, and never kept or logged. Everything the card fills in is
 on the **Settings** tab, where you can change it. **Nothing is saved until you press
