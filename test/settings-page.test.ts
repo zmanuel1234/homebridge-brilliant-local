@@ -182,6 +182,7 @@ interface Edits {
   setHidden(c: Config, address: number, hidden: boolean): void;
   renameMotion(c: Config, address: number, value: string, fallback: string): void;
   setPanelLightHidden(c: Config, host: string, light: string, hidden: boolean): void;
+  setPanelMotion(c: Config, host: string, on: boolean): void;
 }
 type Config = Record<string, unknown>;
 /** A value inside the settings, by a dotted path ("panels.devices.0.port"). */
@@ -286,6 +287,15 @@ test('page edits: a panel\'s own light is hidden and shown again by name, case i
   assert.equal(at(c, 'panels.devices.1.hide'), undefined);
   edits.setPanelLightHidden(c, '192.0.2.99', 'X', true);
   assert.equal((at(c, 'panels.devices') as unknown[]).length, 2, 'an unknown panel is left alone');
+});
+
+test('page edits: a panel\'s motion sensor is turned on and off on that panel only', () => {
+  const c: Config = { panels: { devices: [{ name: 'A', host: '192.0.2.10', token: TOKEN_A }, { name: 'B', host: '192.0.2.11', token: TOKEN_B, motion: true }] } };
+  edits.setPanelMotion(c, '192.0.2.10', true);
+  edits.setPanelMotion(c, '192.0.2.11', false);
+  assert.equal(at(c, 'panels.devices.0.motion'), true);
+  assert.equal(at(c, 'panels.devices.1.motion'), undefined);
+  assert.deepEqual(clean(c).settings.panels.devices.map((d) => d.motion), [true, false]);
 });
 
 test('panel lights: listed from the panel\'s agent with the token in the settings; no token or a bad address is refused', async () => {
