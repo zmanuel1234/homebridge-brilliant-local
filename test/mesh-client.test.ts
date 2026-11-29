@@ -337,3 +337,48 @@ test('client: a newer set of the same kind supersedes an older one still retryin
   assert.equal(levelsSent.filter((l) => l === 300).length, 1, 'the older level was never sent again');
   assert.equal(await on, true, 'the on/off command is untouched');
 });
+
+test('client: "off" and a level contradict each other, so each supersedes the other; "on" and a level go together', async () => {
+  const { mesh, client } = setup({ attempts: 4 });
+  const sw = mesh.addSwitch(34, { silent: true });
+  const off = client.setOnOff(34, false);
+  await new Promise((r) => setTimeout(r, 5));
+  const level = client.setLevel(34, 600); // dragging up turns the light on: the pending "off" must not win
+  await assert.rejects(off, SupersededError);
+  const off2 = client.setOnOff(34, false);
+  await assert.rejects(level, SupersededError, 'and "off" stops a pending level');
+  sw.silent = false;
+  assert.equal(await off2, false);
+  const on = client.setOnOff(34, true);
+  const level2 = client.setLevel(34, 300);
+  assert.equal(await on, true);
+  assert.equal(await level2, 300);
+});
+
+test('client: a set superseded during its last pause after a radio error ends as superseded, not as a failure', async () => {
+  const { mesh, client } = setup({ attempts: 1 });
+  mesh.addSwitch(34);
+  const realSend = mesh.send.bind(mesh);
+  let failNext = true;
+  mesh.send = (pdu: Buffer) => {
+    if (failNext) {
+      failNext = false;
+      return Promise.reject(new Error('adapter busy'));
+    }
+    return realSend(pdu);
+  };
+  const first = client.setLevel(34, 200); // its only try fails on the radio, then it pauses
+  await new Promise((r) => setTimeout(r, 20));
+  const second = client.setLevel(34, 800);
+  await assert.rejects(first, SupersededError);
+  assert.equal(await second, 800);
+});
+
+test('client: transaction ids skip 0 (read replies may end in 0)', async () => {
+  const { mesh, client } = setup();
+  const sw = mesh.addSwitch(34);
+  for (let i = 0; i < 300; i++) await client.setOnOff(34, i % 2 === 0);
+  const tids = sw.received.map((a) => a[3]);
+  assert.ok(!tids.includes(0));
+  assert.equal(new Set(tids).size, 255);
+});

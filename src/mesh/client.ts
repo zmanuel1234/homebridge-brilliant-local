@@ -86,6 +86,8 @@ export class SupersededError extends Error {
 interface SetAnswer {
   /** "onoff" or "level": a newer set of the same kind supersedes this one. */
   kind: 'onoff' | 'level';
+  /** An on/off set "off": it and a level set contradict each other, so each supersedes the other. */
+  off?: boolean;
   tid: number;
   shows: (status: msg.Status) => boolean;
 }
@@ -94,6 +96,8 @@ interface SetAnswer {
 interface Turn {
   superseded: boolean;
   cancel?: () => void;
+  /** This set turns the light off (an on/off set "off"). */
+  off: boolean;
 }
 
 /** A level status this close to the level asked for confirms it (0.5 %). */
@@ -149,6 +153,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     const tid = this.nextTid();
     const reply = await this.request(target, msg.onOffSet(on, tid), msg.OP_ONOFF_STATUS, on ? 'on' : 'off', {
       kind: 'onoff',
+      off: !on,
       tid,
       shows: (s) => s.kind === 'onoff' && s.on === on,
     });
@@ -195,12 +200,21 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
       : (m, opcode) => opcode === replyOpcode && m.dst === this.address;
     if (!set) return this.attemptAll(target, access, what, answers);
     const key = `${target}:${set.kind}`;
-    const previous = this.turns.get(key);
-    if (previous) {
-      previous.superseded = true;
-      previous.cancel?.();
+    const supersede = (t: Turn | undefined) => {
+      if (!t) return;
+      t.superseded = true;
+      t.cancel?.();
+    };
+    supersede(this.turns.get(key));
+    // On/off and level sets go together (Home sends On and Brightness at once), except when they
+    // contradict: "off" and a level (which turns the light on) give way to each other.
+    if (set.kind === 'level') {
+      const onoff = this.turns.get(`${target}:onoff`);
+      if (onoff?.off) supersede(onoff);
+    } else if (set.off) {
+      supersede(this.turns.get(`${target}:level`));
     }
-    const turn: Turn = { superseded: false };
+    const turn: Turn = { superseded: false, off: set.off === true };
     this.turns.set(key, turn);
     try {
       return await this.attemptAll(target, access, what, answers, turn);
@@ -240,6 +254,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
       if (m) return m;
       if (turn?.superseded) throw new SupersededError(target);
     }
+    if (turn?.superseded) throw new SupersededError(target);
     throw lastError instanceof Error && !this.radio.isUp ? lastError : new MeshTimeoutError(target);
   }
 
@@ -304,8 +319,9 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     return status as Extract<msg.Status, { kind: K }>;
   }
 
+  /** 1–255: 0 is left out, as replies to reads may end in 0 where a set's reply carries its TID. */
   private nextTid(): number {
-    this.tid = (this.tid + 1) & 0xff;
+    this.tid = (this.tid % 255) + 1;
     return this.tid;
   }
 

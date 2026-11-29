@@ -28,10 +28,12 @@ export class ToHome<T extends boolean | number> {
     }
   }
 
-  /** A value Home already has (it just asked for it): no update needed for it. */
-  known(value: T): void {
-    this.told = value;
-    if (!this.timer) this.latest = value;
+  /**
+   * Home's value is no longer the last one sent (a command failed, or Home was shown No
+   * Response): the next report goes to Home whatever its value.
+   */
+  forget(): void {
+    this.told = undefined;
   }
 
   stop(): void {

@@ -5,15 +5,17 @@ import { ToHome } from '../src/toHome.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-test('to Home: only changes are sent; a value Home asked for itself is not echoed back', () => {
+test('to Home: only changes are sent; after a failure (Home shown an error) the next report always is', () => {
   const sent: boolean[] = [];
   const on = new ToHome<boolean>((v) => sent.push(v), 0);
   on.set(true);
   on.set(true);
   on.set(false);
-  on.known(true); // Home just asked for on
-  on.set(true);
+  on.set(false);
   assert.deepEqual(sent, [true, false]);
+  on.forget(); // a command failed: Home's value isn't the last one sent any more
+  on.set(false);
+  assert.deepEqual(sent, [true, false, false], 'the unchanged value goes to Home again');
 });
 
 test('to Home: a burst of dimming reports becomes a few updates, ending on the final value', async () => {

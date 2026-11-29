@@ -86,7 +86,11 @@ export class MeshLight {
 
   /** A command that fails after Home got its answer: No Response until the switch reports again. */
   private late(characteristic: 'On' | 'Brightness'): (err: unknown) => void {
-    return (err) => this.service.updateCharacteristic(this.api.hap.Characteristic[characteristic], err as Error);
+    return (err) => {
+      // Home now shows No Response: the next report must reach it, even an unchanged value.
+      (characteristic === 'On' ? this.homeOn : this.homeBrightness).forget();
+      this.service.updateCharacteristic(this.api.hap.Characteristic[characteristic], err as Error);
+    };
   }
 
   private setOn(value: CharacteristicValue): Promise<void> {
@@ -94,7 +98,6 @@ export class MeshLight {
     if (!this.link.isUp) return Promise.reject(this.unavailable());
     const asked = Date.now();
     this.log.debug(`[${this.light.name}] Home asked: ${want ? 'on' : 'off'}.`);
-    this.homeOn.known(want);
     const work = this.link.client.setOnOff(this.light.address, want).then(
       (on) => {
         this.on = on;
@@ -106,6 +109,7 @@ export class MeshLight {
           return;
         }
         this.log.warn(`[${this.light.name}] Couldn't turn ${want ? 'on' : 'off'} (after ${Date.now() - asked} ms): ${err.message}.`);
+        this.homeOn.forget();
         throw this.unavailable();
       },
     );
@@ -125,7 +129,6 @@ export class MeshLight {
         this.pendingBrightness = { value: percent, done: [done], asked: Date.now() };
       }
       this.log.debug(`[${this.light.name}] Home asked: ${percent} %.`);
-      if (percent > 0) this.homeBrightness.known(percent);
       if (this.brightnessTimer) clearTimeout(this.brightnessTimer);
       this.brightnessTimer = setTimeout(() => void this.sendBrightness(), this.brightnessDelayMs);
     });
@@ -154,6 +157,7 @@ export class MeshLight {
         return;
       }
       this.log.warn(`[${this.light.name}] Couldn't set the brightness to ${pending.value} % (after ${Date.now() - pending.asked} ms): ${(err as Error).message}.`);
+      this.homeBrightness.forget();
       error = this.unavailable();
     }
     for (const done of pending.done) done(error);

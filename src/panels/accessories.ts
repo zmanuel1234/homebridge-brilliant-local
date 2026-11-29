@@ -100,18 +100,22 @@ export class PanelLight {
   }
 
   private late(characteristic: 'On' | 'Brightness'): (err: unknown) => void {
-    return (err) => this.service.updateCharacteristic(this.api.hap.Characteristic[characteristic], err as Error);
+    return (err) => {
+      // Home now shows No Response: the next report must reach it, even an unchanged value.
+      (characteristic === 'On' ? this.homeOn : this.homeBrightness).forget();
+      this.service.updateCharacteristic(this.api.hap.Characteristic[characteristic], err as Error);
+    };
   }
 
   private setOn(value: CharacteristicValue): Promise<void> {
     const on = value === true || value === 1;
     const asked = Date.now();
     this.log.debug(`[${this.load.name}] Home asked: ${on ? 'on' : 'off'}.`);
-    this.homeOn.known(on);
     const work = this.client.set(this.load.id, { on }).then(
       () => this.log.debug(`[${this.load.name}] ${on ? 'On' : 'Off'}: the panel answered ${Date.now() - asked} ms after Home asked.`),
       (err: Error) => {
         this.log.warn(`[${this.load.name}] Couldn't turn ${on ? 'on' : 'off'} (after ${Date.now() - asked} ms): ${err.message}.`);
+        this.homeOn.forget();
         throw this.unavailable();
       },
     );
@@ -130,7 +134,6 @@ export class PanelLight {
         this.pending = { value: percent, done: [done], asked: Date.now() };
       }
       this.log.debug(`[${this.load.name}] Home asked: ${percent} %.`);
-      if (percent > 0) this.homeBrightness.known(percent);
       if (this.brightnessTimer) clearTimeout(this.brightnessTimer);
       this.brightnessTimer = setTimeout(() => void this.sendBrightness(), this.brightnessDelayMs);
     });
@@ -152,6 +155,7 @@ export class PanelLight {
       );
     } catch (err) {
       this.log.warn(`[${this.load.name}] Couldn't set the brightness to ${pending.value} % (after ${Date.now() - pending.asked} ms): ${(err as Error).message}.`);
+      this.homeBrightness.forget();
       error = this.unavailable();
     }
     for (const done of pending.done) done(error);
