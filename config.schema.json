@@ -3,7 +3,7 @@
   "pluginType": "platform",
   "singular": true,
   "strictValidation": false,
-  "headerDisplay": "Unofficial local control of Brilliant switches and panels. Not affiliated with Brilliant NextGen. Read the README's warnings before turning anything on.",
+  "headerDisplay": "Local control of Brilliant smart switches (over Bluetooth mesh) and panels, with no Brilliant cloud. Unofficial: not affiliated with Brilliant NextGen. Read the [README](https://github.com/zmanuel1234/homebridge-brilliant-local#readme) first: the switches need the radio helper and the mesh keys, the panels need the panel agent.",
   "schema": {
     "type": "object",
     "required": [
@@ -156,5 +156,92 @@
         }
       }
     }
-  }
+  },
+  "footerDisplay": "Problems? [Open an issue](https://github.com/zmanuel1234/homebridge-brilliant-local/issues).",
+  "layout": [
+    {
+      "type": "fieldset",
+      "title": "Brilliant switches (Bluetooth mesh)",
+      "items": [
+        "mesh.enabled",
+        {
+          "key": "mesh.keysFile",
+          "condition": {
+            "functionBody": "return !!(model.mesh && model.mesh.enabled);"
+          }
+        },
+        {
+          "key": "mesh.lights",
+          "type": "array",
+          "buttonText": "Add light",
+          "condition": {
+            "functionBody": "return !!(model.mesh && model.mesh.enabled);"
+          },
+          "items": [
+            {
+              "key": "mesh.lights[].address",
+              "type": "number"
+            },
+            "mesh.lights[].name"
+          ]
+        },
+        {
+          "key": "mesh.motionSensors",
+          "type": "array",
+          "buttonText": "Add motion sensor",
+          "condition": {
+            "functionBody": "return !!(model.mesh && model.mesh.enabled);"
+          },
+          "items": [
+            {
+              "key": "mesh.motionSensors[].address",
+              "type": "number"
+            },
+            "mesh.motionSensors[].name"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Panels (experimental)",
+      "items": [
+        "panels.enabled",
+        {
+          "key": "panels.devices",
+          "type": "array",
+          "buttonText": "Add panel",
+          "condition": {
+            "functionBody": "return !!(model.panels && model.panels.enabled);"
+          },
+          "items": [
+            "panels.devices[].name",
+            "panels.devices[].host",
+            {
+              "key": "panels.devices[].port",
+              "type": "number"
+            },
+            "panels.devices[].token",
+            "panels.devices[].motion"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Advanced",
+      "expandable": true,
+      "items": [
+        {
+          "key": "mesh.pollSeconds",
+          "type": "number"
+        },
+        {
+          "key": "mesh.address",
+          "type": "number"
+        },
+        "mesh.radioSocket"
+      ]
+    }
+  ]
 }

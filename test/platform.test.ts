@@ -320,7 +320,7 @@ function definePlatformTests(hap: Hap): void {
     const { accessory, api, lines } = homebridge({ mesh: MESH }, { sim });
     const on = char(accessory('Master Hallway'), hap.Service.Lightbulb, hap.Characteristic.On);
     await assert.rejects(on.handleSetRequest(true), noResponse);
-    assert.match(lines.join('\n'), /Master Hallway: couldn't turn on: switch 31 didn't answer/);
+    assert.match(lines.join('\n'), /\[Master Hallway\] Couldn't turn on: switch 31 didn't answer/);
     await char(accessory('Stairway Chandelier'), hap.Service.Lightbulb, hap.Characteristic.On).handleSetRequest(true);
     api.emit('shutdown');
   });

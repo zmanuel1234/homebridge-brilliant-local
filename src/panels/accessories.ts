@@ -83,7 +83,7 @@ export class PanelLight {
     try {
       await this.client.set(this.load.id, { on });
     } catch (err) {
-      this.log.warn(`${this.load.name}: couldn't turn ${on ? 'on' : 'off'}: ${(err as Error).message}`);
+      this.log.warn(`[${this.load.name}] Couldn't turn ${on ? 'on' : 'off'}: ${(err as Error).message}.`);
       throw this.unavailable();
     }
   }
@@ -114,7 +114,7 @@ export class PanelLight {
       if (pending.value === 0) await this.client.set(this.load.id, { on: false });
       else await this.client.set(this.load.id, { level: Math.max(1, Math.round((pending.value / 100) * this.load.max)) });
     } catch (err) {
-      this.log.warn(`${this.load.name}: couldn't set brightness ${pending.value}%: ${(err as Error).message}`);
+      this.log.warn(`[${this.load.name}] Couldn't set the brightness to ${pending.value} %: ${(err as Error).message}.`);
       error = this.unavailable();
     }
     for (const done of pending.done) done(error);

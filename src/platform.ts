@@ -99,7 +99,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     const stale = [...this.accessories.values()].filter((a) => !wanted.has(a.UUID));
     if (stale.length) {
       for (const accessory of stale) {
-        this.log.info('Removing accessory no longer configured:', accessory.displayName);
+        this.log.info(`Removed "${accessory.displayName}": it's no longer in the settings.`);
         this.accessories.delete(accessory.UUID);
       }
       this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, stale);
@@ -160,8 +160,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         this.panelMotion.set(accessory.UUID, new PanelMotion(this.api, client, accessory, ctx.name ?? accessory.displayName));
       }
     }
-    client.on('up', () => this.log.info(`Panel ${panel.name}: connected.`));
-    client.on('down', (reason) => this.log.warn(`Panel ${panel.name}: not connected (${reason}); its lights show as not responding until it's back.`));
+    client.on('up', () => this.log.info(`[${panel.name}] Connected to the panel agent.`));
+    client.on('down', (reason) => this.log.warn(`[${panel.name}] Not connected to the panel agent (${reason}); its lights show as not responding until it's back.`));
     client.on('state', (state) => this.panelState(panel, client, state));
     client.start();
   }
@@ -201,7 +201,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       motion.update(state.motion);
     }
     if (added.length) {
-      this.log.info(`Panel ${panel.name}: adding ${added.map((a) => a.displayName).join(', ')}.`);
+      this.log.info(`[${panel.name}] Adding ${added.map((a) => `"${a.displayName}"`).join(', ')}.`);
       this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, added);
     }
     // Loads the panel no longer has.
@@ -211,7 +211,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     });
     if (gone.length) {
       for (const a of gone) {
-        this.log.info(`Panel ${panel.name}: removing ${a.displayName}, which the panel no longer has.`);
+        this.log.info(`[${panel.name}] Removed "${a.displayName}": the panel no longer has it.`);
         this.accessories.delete(a.UUID);
         this.panelLights.delete(a.UUID);
         this.panelMotion.delete(a.UUID);

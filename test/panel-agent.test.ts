@@ -159,7 +159,7 @@ test('agent: through the platform, the panel\'s lights appear in Home and work; 
     agent = await startAgent(port);
     for (let i = 0; i < 200 && !platform.panelClients[0].isUp; i++) await sleep(50);
     assert.equal(platform.panelClients[0].isUp, true, 'reconnected after the agent restarted');
-    assert.match(lines.join('\n'), /Panel Living Room: connected/);
+    assert.match(lines.join('\n'), /\[Living Room\] Connected to the panel agent/);
   } finally {
     api.emit('shutdown');
     agent.kill();
