@@ -1,13 +1,28 @@
-// The settings checks and the platform's start-up, on Homebridge's own HAP library.
+// The settings checks, and the whole platform on Homebridge's own HAP library: HomeKit values
+// set and read through the plugin, encrypted onto a simulated mesh, answered by simulated
+// Brilliant switches.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { createRequire } from 'node:module';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { API, Logging, PlatformAccessory, PlatformConfig } from 'homebridge';
 import type * as HapNodejs from '@homebridge/hap-nodejs';
-import { DEFAULT_NAME, DEFAULT_PANEL_PORT, isMeshAddress, parseSettings } from '../src/config.js';
+import {
+  DEFAULT_MESH_ADDRESS,
+  DEFAULT_NAME,
+  DEFAULT_PANEL_PORT,
+  DEFAULT_POLL_SECONDS,
+  DEFAULT_RADIO_SOCKET,
+  isMeshAddress,
+  parseSettings,
+} from '../src/config.js';
+import { MeshMotionSensor } from '../src/accessories.js';
 import { BrilliantLocalPlatform } from '../src/platform.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from '../src/settings.js';
+import { SimulatedMesh } from './helpers/simulated-mesh.js';
 
 test('settings: nothing configured means both parts off, with no errors', () => {
   const { settings, errors } = parseSettings({ platform: PLATFORM_NAME });
@@ -17,7 +32,7 @@ test('settings: nothing configured means both parts off, with no errors', () => 
   assert.equal(settings.panels.enabled, false);
 });
 
-test('settings: a full mesh section is read as given', () => {
+test('settings: a full mesh section is read as given, with defaults for the rest', () => {
   const { settings, errors } = parseSettings({
     name: 'Brilliant',
     mesh: {
@@ -36,7 +51,21 @@ test('settings: a full mesh section is read as given', () => {
       { address: 12, name: 'Hallway motion' },
       { address: 15, name: 'Stairs motion' },
     ],
+    address: DEFAULT_MESH_ADDRESS,
+    radioSocket: DEFAULT_RADIO_SOCKET,
+    pollSeconds: DEFAULT_POLL_SECONDS,
   });
+});
+
+test('settings: the plugin address, radio socket and poll interval can be changed, within limits', () => {
+  const ok = parseSettings({ mesh: { keysFile: '/k', address: 30000, radioSocket: '/tmp/r.sock', pollSeconds: 0 } });
+  assert.deepEqual(ok.errors, []);
+  assert.deepEqual([ok.settings.mesh.address, ok.settings.mesh.radioSocket, ok.settings.mesh.pollSeconds], [30000, '/tmp/r.sock', 0]);
+  const bad = parseSettings({ mesh: { keysFile: '/k', address: 0x8000, pollSeconds: 5 } });
+  assert.equal(bad.errors.length, 2);
+  assert.deepEqual([bad.settings.mesh.address, bad.settings.mesh.pollSeconds], [DEFAULT_MESH_ADDRESS, DEFAULT_POLL_SECONDS]);
+  const clash = parseSettings({ mesh: { keysFile: '/k', address: 12, lights: [{ address: 12, name: 'Hall' }] } });
+  assert.match(clash.errors.join('\n'), /also a switch's address/);
 });
 
 test('settings: the mesh stays off without a keys file', () => {
@@ -87,6 +116,7 @@ test('settings: panels need a name, host and token; the port has a default', () 
 });
 
 type Hap = typeof HapNodejs;
+type HapAccessory = HapNodejs.Accessory;
 const require = createRequire(import.meta.url);
 let hap: Hap | null = null;
 let loadError = '';
@@ -102,47 +132,232 @@ if (!hap) {
   definePlatformTests(hap);
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Every platform a test starts is shut down after it, pass or fail, so no timer outlives it. */
+const started: EventEmitter[] = [];
+test.afterEach(() => {
+  for (const api of started.splice(0)) api.emit('shutdown');
+});
+
 function definePlatformTests(hap: Hap): void {
-  function homebridge(config: Record<string, unknown>) {
+  const MESH = {
+    enabled: true,
+    keysFile: '/not/used/in/tests.json',
+    lights: [
+      { address: 31, name: 'Main Hallway' },
+      { address: 34, name: 'Stairway Pendant' },
+    ],
+    motionSensors: [
+      { address: 31, name: 'Main Hallway Motion' },
+      { address: 35, name: 'Stairs Top Motion' },
+    ],
+  };
+
+  function homebridge(config: Record<string, unknown>, options: { cached?: PlatformAccessory[]; sim?: SimulatedMesh; real?: boolean } = {}) {
     const api = new EventEmitter() as EventEmitter & Record<string, unknown>;
-    const unregistered: PlatformAccessory[] = [];
+    const calls = { registered: [] as PlatformAccessory[], updated: [] as PlatformAccessory[], unregistered: [] as PlatformAccessory[] };
     const lines: string[] = [];
     api.hap = hap;
-    api.unregisterPlatformAccessories = (plugin: string, platform: string, list: PlatformAccessory[]) => {
+    api.user = { storagePath: () => mkdtempSync(join(tmpdir(), 'hb-')) };
+    api.platformAccessory = function (name: string, uuid: string): PlatformAccessory {
+      return Object.assign(new hap.Accessory(name, uuid), { context: {}, updateDisplayName: () => {} }) as unknown as PlatformAccessory;
+    };
+    api.registerPlatformAccessories = (plugin: string, platform: string, list: PlatformAccessory[]) => {
       assert.equal(plugin, PLUGIN_NAME);
       assert.equal(platform, PLATFORM_NAME);
-      unregistered.push(...list);
+      calls.registered.push(...list);
     };
+    api.updatePlatformAccessories = (list: PlatformAccessory[]) => calls.updated.push(...list);
+    api.unregisterPlatformAccessories = (_p: string, _n: string, list: PlatformAccessory[]) => calls.unregistered.push(...list);
     const log = Object.fromEntries(
       ['info', 'warn', 'error', 'debug'].map((level) => [level, (...args: unknown[]) => lines.push(`${level}: ${args.join(' ')}`)]),
     ) as unknown as Logging;
-    const platform = new BrilliantLocalPlatform(log, { platform: PLATFORM_NAME, ...config } as PlatformConfig, api as unknown as API);
-    return { api, platform, unregistered, lines };
+    const sim = options.sim ?? new SimulatedMesh();
+    const overrides = options.real ? {} : { radio: sim, credentials: sim.creds, sequence: { n: 1, take(c = 1) { const f = this.n; this.n += c; return f; } }, pollGapMs: 1, replyTimeoutMs: 40, attempts: 2 };
+    started.push(api);
+    const platform = new BrilliantLocalPlatform(log, { platform: PLATFORM_NAME, ...config } as PlatformConfig, api as unknown as API, overrides);
+    for (const a of options.cached ?? []) platform.configureAccessory(a);
+    api.emit('didFinishLaunching');
+    const accessory = (name: string) => {
+      const a = [...platform.accessories.values()].find((x) => x.displayName === name);
+      assert.ok(a, `accessory ${name}`);
+      return a as unknown as HapAccessory;
+    };
+    return { api, platform, calls, lines, sim, accessory };
   }
 
+  /** HAP rejects a failed read or write with the bare status code: "No Response" in Home. */
+  const noResponse = (err: unknown) => err === hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE;
+  const light = (a: HapAccessory) => a.getService(hap.Service.Lightbulb)!;
+  const char = (a: HapAccessory, service: typeof hap.Service.Lightbulb | typeof hap.Service.MotionSensor, c: typeof hap.Characteristic.On) =>
+    a.getService(service)!.getCharacteristic(c);
+
   test('platform: reports what is configured, and never logs a panel token', () => {
-    const { api, lines } = homebridge({
-      mesh: { enabled: true, keysFile: '/k.json', lights: [{ address: 12, name: 'Hallway' }] },
+    const { lines } = homebridge({
       panels: { enabled: true, devices: [{ name: 'Family room', host: '192.0.2.10', token: 'very-secret-token' }] },
     });
-    api.emit('didFinishLaunching');
     const log = lines.join('\n');
-    assert.match(log, /Mesh: 1 light\(s\) and 0 motion sensor\(s\)/);
+    assert.match(log, /Mesh: off/);
     assert.match(log, /Panels \(experimental\): 1 configured \(Family room\)/);
     assert.doesNotMatch(log, /very-secret-token/);
   });
 
-  test('platform: settings problems are logged as errors', () => {
-    const { lines } = homebridge({ mesh: { enabled: true } });
-    assert.match(lines.join('\n'), /^error: Settings: mesh\.keysFile is required/m);
+  test('platform: a missing keys file is an error in the log, and the mesh stays off', () => {
+    const { lines, calls, platform } = homebridge({ mesh: MESH }, { real: true });
+    assert.match(lines.join('\n'), /^error: Mesh: the keys file \/not\/used\/in\/tests\.json doesn't exist\. The mesh switches stay off\./m);
+    assert.equal(calls.registered.length, 0);
+    assert.equal(platform.mesh, null);
   });
 
-  test('platform: accessories left in the cache are removed', () => {
-    const { api, platform, unregistered } = homebridge({});
-    const old = Object.assign(new hap.Accessory('Old', hap.uuid.generate('old')), { context: {} }) as unknown as PlatformAccessory;
-    platform.configureAccessory(old);
-    api.emit('didFinishLaunching');
-    assert.deepEqual(unregistered, [old]);
-    assert.equal(platform.accessories.size, 0);
+  test('platform: lights and motion sensors are registered with their services and names', () => {
+    const { calls, accessory, api } = homebridge({ mesh: MESH });
+    assert.deepEqual(calls.registered.map((a) => a.displayName).sort(), ['Main Hallway', 'Main Hallway Motion', 'Stairs Top Motion', 'Stairway Pendant']);
+    const hall = accessory('Main Hallway');
+    assert.ok(light(hall).testCharacteristic(hap.Characteristic.Brightness));
+    assert.equal(hall.getService(hap.Service.AccessoryInformation)?.getCharacteristic(hap.Characteristic.Manufacturer).value, 'Brilliant');
+    assert.equal(hall.getService(hap.Service.AccessoryInformation)?.getCharacteristic(hap.Characteristic.SerialNumber).value, 'mesh-31');
+    assert.ok(accessory('Stairs Top Motion').getService(hap.Service.MotionSensor));
+    api.emit('shutdown');
+  });
+
+  test('platform: the first poll reads every light\'s state from the switches', async () => {
+    const sim = new SimulatedMesh();
+    sim.addSwitch(31, { on: true, level: 780 });
+    sim.addSwitch(34, { on: false, level: 1000 });
+    const { accessory, api } = homebridge({ mesh: MESH }, { sim });
+    await sleep(200);
+    assert.equal(char(accessory('Main Hallway'), hap.Service.Lightbulb, hap.Characteristic.On).value, true);
+    assert.equal(char(accessory('Main Hallway'), hap.Service.Lightbulb, hap.Characteristic.Brightness).value, 78);
+    assert.equal(char(accessory('Stairway Pendant'), hap.Service.Lightbulb, hap.Characteristic.On).value, false);
+    api.emit('shutdown');
+  });
+
+  test('platform: turning a light on and off in Home switches the real switch', async () => {
+    const sim = new SimulatedMesh();
+    const sw = sim.addSwitch(31);
+    sim.addSwitch(34);
+    const { accessory, api } = homebridge({ mesh: MESH }, { sim });
+    const on = char(accessory('Main Hallway'), hap.Service.Lightbulb, hap.Characteristic.On);
+    await on.handleSetRequest(true);
+    assert.equal(sw.on, true);
+    assert.equal(await on.handleGetRequest(), true);
+    await on.handleSetRequest(false);
+    assert.equal(sw.on, false);
+    api.emit('shutdown');
+  });
+
+  test('platform: a moving brightness slider sends only the value it rests on; 0 % turns the light off', async () => {
+    const sim = new SimulatedMesh();
+    const sw = sim.addSwitch(31, { on: true });
+    sim.addSwitch(34);
+    const { accessory, api } = homebridge({ mesh: MESH }, { sim });
+    await sleep(150); // the first poll
+    const before = sw.received.length;
+    const brightness = char(accessory('Main Hallway'), hap.Service.Lightbulb, hap.Characteristic.Brightness);
+    await Promise.all([brightness.handleSetRequest(20), brightness.handleSetRequest(45), brightness.handleSetRequest(63)]);
+    const sets = sw.received.slice(before).filter((a) => a[0] === 0x82 && a[1] === 0x06);
+    assert.equal(sets.length, 1, 'one Level Set');
+    assert.equal(sw.level, 630);
+    await brightness.handleSetRequest(0);
+    assert.equal(sw.on, false);
+    api.emit('shutdown');
+  });
+
+  test('platform: a change at the wall or on a panel shows in Home at once', async () => {
+    const sim = new SimulatedMesh();
+    sim.addSwitch(31);
+    sim.addSwitch(34);
+    const { accessory, api } = homebridge({ mesh: MESH }, { sim });
+    await sleep(150);
+    sim.from(34, 41, Buffer.from('8204016b0207', 'hex')); // the switch tells panel 1 it's on
+    sim.from(34, 41, Buffer.from('8208f401040029', 'hex')); // at 50 %
+    const chandelier = accessory('Stairway Pendant');
+    assert.equal(char(chandelier, hap.Service.Lightbulb, hap.Characteristic.On).value, true);
+    assert.equal(char(chandelier, hap.Service.Lightbulb, hap.Characteristic.Brightness).value, 50);
+    api.emit('shutdown');
+  });
+
+  test('platform: motion from a switch\'s broadcast, and its end', () => {
+    const { sim, accessory, api } = homebridge({ mesh: MESH });
+    const motion = char(accessory('Stairs Top Motion'), hap.Service.MotionSensor, hap.Characteristic.MotionDetected);
+    sim.from(35, 0xffff, Buffer.from('c12008130c0100', 'hex'));
+    assert.equal(motion.value, true);
+    sim.from(35, 0xffff, Buffer.from('c12008130c0000', 'hex'));
+    assert.equal(motion.value, false);
+    api.emit('shutdown');
+  });
+
+  test('platform: with the radio helper down, Home shows "No Response" and commands fail', async () => {
+    const sim = new SimulatedMesh();
+    sim.addSwitch(31);
+    sim.addSwitch(34);
+    const { accessory, api } = homebridge({ mesh: MESH }, { sim });
+    await sleep(150);
+    sim.isUp = false;
+    sim.emit('down', 'test');
+    const on = char(accessory('Main Hallway'), hap.Service.Lightbulb, hap.Characteristic.On);
+    await assert.rejects(on.handleGetRequest(), noResponse);
+    await assert.rejects(on.handleSetRequest(true), noResponse);
+    assert.equal(char(accessory('Stairs Top Motion'), hap.Service.MotionSensor, hap.Characteristic.StatusActive).value, false);
+    api.emit('shutdown');
+  });
+
+  test('platform: a switch that doesn\'t answer makes that command fail, not the plugin', async () => {
+    const sim = new SimulatedMesh();
+    sim.addSwitch(31, { silent: true });
+    sim.addSwitch(34);
+    const { accessory, api, lines } = homebridge({ mesh: MESH }, { sim });
+    const on = char(accessory('Main Hallway'), hap.Service.Lightbulb, hap.Characteristic.On);
+    await assert.rejects(on.handleSetRequest(true), noResponse);
+    assert.match(lines.join('\n'), /Main Hallway: couldn't turn on: switch 31 didn't answer/);
+    await char(accessory('Stairway Pendant'), hap.Service.Lightbulb, hap.Characteristic.On).handleSetRequest(true);
+    api.emit('shutdown');
+  });
+
+  test('platform: cached accessories are reused; ones no longer configured are removed', () => {
+    const uuid = (kind: string, address: number) => hap.uuid.generate(`${PLUGIN_NAME}:mesh-${kind}:${address}`);
+    const cachedLight = Object.assign(new hap.Accessory('Old name', uuid('light', 31)), { context: {}, updateDisplayName() {} }) as unknown as PlatformAccessory;
+    const gone = Object.assign(new hap.Accessory('Removed', uuid('light', 99)), { context: {} }) as unknown as PlatformAccessory;
+    const { calls, api } = homebridge({ mesh: MESH }, { cached: [cachedLight, gone] });
+    assert.ok(calls.updated.includes(cachedLight));
+    assert.ok(!calls.registered.includes(cachedLight), 'not registered twice');
+    assert.deepEqual(cachedLight.context, { kind: 'light', address: 31, name: 'Main Hallway' });
+    assert.deepEqual(calls.unregistered, [gone]);
+    api.emit('shutdown');
+  });
+
+  test('platform: shutdown closes the radio connection', () => {
+    const { sim, api } = homebridge({ mesh: MESH });
+    api.emit('shutdown');
+    assert.equal(sim.isUp, false);
+  });
+
+  test('motion sensor: cleared after a while if the switch\'s "motion ended" is never heard', async () => {
+    const sim = new SimulatedMesh();
+    const fakeLink = { isUp: true, radio: sim, client: new EventEmitter() } as unknown as ConstructorParameters<typeof MeshMotionSensor>[1];
+    const accessory = new hap.Accessory('Motion', hap.uuid.generate('m')) as unknown as PlatformAccessory;
+    const sensor = new MeshMotionSensor({ hap } as unknown as API, fakeLink, accessory, { address: 35, name: 'Motion' }, 30);
+    const detected = (accessory as unknown as HapAccessory).getService(hap.Service.MotionSensor)!.getCharacteristic(hap.Characteristic.MotionDetected);
+    (fakeLink.client as unknown as EventEmitter).emit('motion', 35, true);
+    assert.equal(detected.value, true);
+    await sleep(60);
+    assert.equal(detected.value, false);
+    sensor.stop();
+  });
+
+  test('platform: the radio coming up triggers a read of every light', async () => {
+    const sim = new SimulatedMesh();
+    const sw = sim.addSwitch(31);
+    sim.addSwitch(34);
+    sim.isUp = false;
+    const { api } = homebridge({ mesh: MESH }, { sim });
+    await sleep(50);
+    assert.equal(sw.received.length, 0, 'nothing sent while down');
+    sim.isUp = true;
+    sim.emit('up');
+    await once(sim, 'pdu');
+    await sleep(100);
+    assert.ok(sw.received.length >= 2, 'on/off and level read');
+    api.emit('shutdown');
   });
 }
