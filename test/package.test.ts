@@ -77,8 +77,17 @@ test('settings form: every list starts empty (a blank row with required fields s
     for (const [k, v] of Object.entries(props)) {
       if (v.type === 'array') {
         arrays.push(prefix + k);
-        assert.deepEqual(v.default, [], `${prefix + k} defaults to an empty list`);
-        if (v.items?.properties) walk(v.items.properties, `${prefix + k}[].`);
+        if (!prefix.includes('[]')) assert.deepEqual(v.default, [], `${prefix + k} defaults to an empty list`);
+        if (v.items?.properties) {
+          // Nothing inside a row has a default: the form fills a blank row with defaults, which
+          // then saves as a half-filled entry (a panel with only a port) and fails validation.
+          // Nor a rule a blank row would fail (the plugin checks rows itself, and skips blank ones).
+          for (const [field, f] of Object.entries(v.items.properties) as [string, SchemaProp & { required?: unknown; pattern?: unknown; minLength?: unknown }][]) {
+            assert.equal(f.default, undefined, `${prefix + k}[].${field} has no default`);
+            for (const rule of ['required', 'pattern', 'minLength'] as const) assert.equal(f[rule], undefined, `${prefix + k}[].${field} has no ${rule}`);
+          }
+          walk(v.items.properties, `${prefix + k}[].`);
+        }
       } else if (v.type === 'object' && v.properties) walk(v.properties, `${prefix + k}.`);
     }
   };

@@ -71,13 +71,11 @@
                   "title": "Mesh address",
                   "type": "integer",
                   "minimum": 1,
-                  "maximum": 32767,
-                  "required": true
+                  "maximum": 32767
                 },
                 "name": {
                   "title": "Name",
-                  "type": "string",
-                  "required": true
+                  "type": "string"
                 }
               }
             },
@@ -95,13 +93,11 @@
                   "title": "Mesh address",
                   "type": "integer",
                   "minimum": 1,
-                  "maximum": 32767,
-                  "required": true
+                  "maximum": 32767
                 },
                 "name": {
                   "title": "Name",
-                  "type": "string",
-                  "required": true
+                  "type": "string"
                 }
               }
             },
@@ -162,33 +158,29 @@
               "properties": {
                 "name": {
                   "title": "Name",
-                  "type": "string",
-                  "required": true
+                  "type": "string"
                 },
                 "host": {
                   "title": "Address",
                   "description": "The panel's IP address or host name.",
-                  "type": "string",
-                  "required": true
+                  "type": "string"
                 },
                 "port": {
                   "title": "Agent port",
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 65535,
-                  "default": 38765
+                  "placeholder": 38765,
+                  "description": "Leave empty for 38765."
                 },
                 "token": {
                   "title": "Agent token",
-                  "description": "The 64-character secret the agent was installed with. The Setup card fills it in.",
-                  "type": "string",
-                  "required": true,
-                  "pattern": "^[0-9a-fA-F]{64}$"
+                  "description": "The 64-character secret the agent was installed with (64 hex characters). The Setup card fills it in.",
+                  "type": "string"
                 },
                 "motion": {
                   "title": "Show the panel's motion sensor",
-                  "type": "boolean",
-                  "default": false
+                  "type": "boolean"
                 },
                 "hide": {
                   "title": "Hide these lights",
@@ -197,8 +189,7 @@
                   "items": {
                     "title": "Light name",
                     "type": "string"
-                  },
-                  "default": []
+                  }
                 }
               }
             },
