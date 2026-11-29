@@ -90,7 +90,7 @@ export class MeshLink {
     this.client.on('replay', (address, ignored) => {
       const name = devices.find((d) => d.address === address)?.name;
       o.log.warn(
-        `Mesh: ignoring old messages from ${name ? `"${name}" (${address})` : address} (${ignored} so far, each over 64 messages older than its newest): ` +
+        `Mesh: ignoring old messages from ${name ? `"${name}" (${address})` : address} (${ignored} so far, each 64 or more sequence numbers older than its newest): ` +
           "a replay, or that switch was reset. If it was reset, its state in Home won't update until the plugin's child bridge (or Homebridge) restarts.",
       );
     });

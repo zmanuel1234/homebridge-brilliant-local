@@ -4,7 +4,7 @@
 
 Fixes false "ignoring old messages" warnings.
 
-- Messages a switch sent a moment earlier that arrive late through other switches are no longer treated as replays and dropped (they were, with a warning that the switch's state wouldn't update; newer messages still did). Only messages more than 64 older than a switch's newest count as replays now, and a late on/off or level report never undoes a newer one.
+- Messages a switch sent a moment earlier that arrive late through other switches are no longer treated as replays and dropped (they were, with a warning that the switch's state wouldn't update; newer messages still did). Replay protection now remembers exactly which of each switch's last 64 messages it has taken: a late one is taken once, anything older is refused, and a late report never undoes a newer one or confirms a command.
 
 ## 0.2.0-beta.11 - 2026-11-29
 

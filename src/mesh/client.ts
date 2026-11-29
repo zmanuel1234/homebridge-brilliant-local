@@ -106,19 +106,27 @@ const LEVEL_MATCH = 5;
 interface Waiter {
   from: number;
   /** Whether this message answers the command. */
-  answers: (m: AccessMessage, opcode: number, params: Buffer, status: msg.Status | null) => boolean;
+  /** `stale`: an older report of its kind, delivered late. */
+  answers: (m: AccessMessage, opcode: number, params: Buffer, status: msg.Status | null, stale: boolean) => boolean;
   done: (m: AccessMessage) => void;
 }
 
 /** How many sequence numbers per source are remembered to drop relayed duplicates. */
-const SEEN_PER_SOURCE = 64;
-
 /**
- * How far behind a source's newest message a message may arrive and still be taken: relays deliver
- * a source's messages out of order. Within this window duplicates are already dropped (by the
- * per-source list above), so only messages older than this count as replays.
+ * Replay protection window, in network sequence numbers per source: relays deliver a source's
+ * messages out of order, so a message up to this far behind the newest is taken once (its exact
+ * number is remembered); anything older, or a number already taken, is refused.
  */
-const REPLAY_WINDOW = SEEN_PER_SOURCE;
+const REPLAY_WINDOW = 64;
+const WINDOW_MASK = (1n << BigInt(REPLAY_WINDOW)) - 1n;
+
+/** Per source: the newest network sequence number taken, and which of the 63 before it were too. */
+interface ReplayWindow {
+  iv: number;
+  top: number;
+  /** Bit d set: sequence number top - d was taken. */
+  taken: bigint;
+}
 
 export class MeshClient extends EventEmitter<MeshClientEvents> {
   readonly address: number;
@@ -126,9 +134,8 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   private readonly replyTimeoutMs: number;
   private readonly attempts: number;
   private readonly decoder: AccessDecoder;
-  private readonly seen = new Map<number, number[]>();
-  /** Per source, the newest message heard (IV index, then sequence number): anything not newer is a replay. */
-  private readonly newest = new Map<number, { iv: number; seq: number }>();
+  /** Per source, the replay window (a sliding bitmap anchored at the newest sequence number). */
+  private readonly windows = new Map<number, ReplayWindow>();
   /** Per source and message kind (opcode), the newest taken: a late, older status of that kind changes nothing. */
   private readonly newestByKind = new Map<string, { iv: number; seq: number }>();
   private readonly replays = new Map<number, { ignored: number; reportedAt: number }>();
@@ -204,8 +211,10 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   private async request(target: number, access: Buffer, replyOpcode: number, what: string, set?: SetAnswer): Promise<AccessMessage> {
     if (this.neverSend.has(target)) throw new RefusedTargetError(target);
     const answers: Waiter['answers'] = set
-      ? (m, opcode, params, status) =>
-          opcode === replyOpcode && ((status !== null && set.shows(status)) || (m.dst === this.address && msg.statusTid(opcode, params) === set.tid))
+      ? (m, opcode, params, status, stale) =>
+          opcode === replyOpcode &&
+          // A late, older report showing the value proves nothing about now: only this command's own TID does.
+          ((!stale && status !== null && set.shows(status)) || (m.dst === this.address && msg.statusTid(opcode, params) === set.tid))
       : (m, opcode) => opcode === replyOpcode && m.dst === this.address;
     if (!set) return this.attemptAll(target, access, what, answers);
     const key = `${target}:${set.kind}`;
@@ -340,47 +349,62 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     const signal = typeof rssi === 'number' && rssi < 0 && rssi >= -127 ? rssi : null;
     const n = decodeNetworkPdu(this.creds, pdu);
     if (!n || n.src === this.address) return;
-    // Relays repeat messages; keep only the first copy of each (source, sequence number).
-    const seen = this.seen.get(n.src) ?? [];
-    if (seen.includes(n.seq)) return;
-    seen.push(n.seq);
-    if (seen.length > SEEN_PER_SOURCE) seen.shift();
-    this.seen.set(n.src, seen);
-    const m = this.decoder.decode(n);
-    if (!m) return;
-    // Replay protection: a message far older than the newest from its source (a recording played
-    // back later) is ignored. A message only a little older is a relay delivering late, and is
-    // taken (a copy already handled was dropped above). A segmented message counts by its newest
-    // segment (one resent after a later message is still new).
-    const last = this.newest.get(m.src);
-    if (last && (n.ivIndex < last.iv || (n.ivIndex === last.iv && m.newest + REPLAY_WINDOW <= last.seq))) {
-      const r = this.replays.get(m.src) ?? { ignored: 0, reportedAt: -Infinity };
+    // Replay protection and duplicates, per network PDU, before anything is decoded or kept: each
+    // (source, IV index, sequence number) is taken once, and only within the window.
+    const verdict = this.admit(n.src, n.ivIndex, n.seq);
+    if (verdict === 'duplicate') return; // a relayed copy of one already taken
+    if (verdict === 'replay') {
+      const r = this.replays.get(n.src) ?? { ignored: 0, reportedAt: -Infinity };
       r.ignored++;
       if (Date.now() - r.reportedAt >= 3_600_000) {
         r.reportedAt = Date.now();
-        this.emit('replay', m.src, r.ignored);
+        this.emit('replay', n.src, r.ignored);
       }
-      this.replays.set(m.src, r);
+      this.replays.set(n.src, r);
       return;
     }
-    const late = !!last && n.ivIndex === last.iv && m.newest <= last.seq;
-    if (!late) this.newest.set(m.src, { iv: n.ivIndex, seq: m.newest });
+    const m = this.decoder.decode(n);
+    if (!m) return;
     this.handle(m, signal, n.ivIndex);
   }
 
-  private handle(m: AccessMessage, rssi: number | null, ivIndex = 0): void {
+  /** The sliding-window check (as IPsec's): new, a duplicate, or a replay (too old). */
+  private admit(src: number, iv: number, seq: number): 'new' | 'duplicate' | 'replay' {
+    const w = this.windows.get(src);
+    if (!w || iv > w.iv) {
+      this.windows.set(src, { iv, top: seq, taken: 1n });
+      return 'new';
+    }
+    if (iv < w.iv) return 'replay';
+    const d = w.top - seq;
+    if (d < 0) {
+      const shift = -d;
+      w.taken = shift >= REPLAY_WINDOW ? 1n : ((w.taken << BigInt(shift)) | 1n) & WINDOW_MASK;
+      w.top = seq;
+      return 'new';
+    }
+    if (d >= REPLAY_WINDOW) return 'replay';
+    const bit = 1n << BigInt(d);
+    if (w.taken & bit) return 'duplicate';
+    w.taken |= bit;
+    return 'new';
+  }
+
+  private handle(m: AccessMessage, rssi: number | null, ivIndex: number): void {
     this.emit('message', m);
     const split = splitOpcode(m.access);
     if (!split) return;
     const status = msg.parseStatus(split.opcode, split.params);
     // A status older than one of the same kind already taken from that source (a relay delivering
     // late) mustn't undo the newer state: it can still answer a command, but changes nothing.
-    const kind = `${m.src}:${split.opcode}`;
+    // Brilliant's vendor reports share one opcode across properties (motion, temperature...): each
+    // property counts as its own kind.
+    const kind = `${m.src}:${split.opcode}${status?.kind === 'property' ? `:${status.property}` : ''}`;
     const before = this.newestByKind.get(kind);
-    const stale = !!before && ivIndex === before.iv && m.newest < before.seq;
+    const stale = !!before && ivIndex === before.iv && m.newest <= before.seq;
     if (!stale) this.newestByKind.set(kind, { iv: ivIndex, seq: m.newest });
     // Every command this message answers (a set's value can answer a set and a read alike).
-    for (const w of [...this.waiters]) if (w.from === m.src && w.answers(m, split.opcode, split.params, status)) w.done(m);
+    for (const w of [...this.waiters]) if (w.from === m.src && w.answers(m, split.opcode, split.params, status, stale)) w.done(m);
     this.trace?.({ kind: 'heard', src: m.src, dst: m.dst, rssi, status, access: m.access });
     if (!status || stale) return;
     if (status.kind === 'onoff') this.emit('onoff', m.src, status.on);

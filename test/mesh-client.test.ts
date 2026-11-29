@@ -408,3 +408,63 @@ test('client: a late, older on/off report never undoes a newer one', () => {
   mesh.from(38, 0xffff, Buffer.from('8204016b0207', 'hex')); // seq 799, late: on (older)
   assert.deepEqual(seen, [false], 'the light stays off in Home');
 });
+
+test('replay window: a flood of old replays cannot make room for replaying a recent message', () => {
+  const { mesh, client } = setup();
+  const events: string[] = [];
+  client.on('motion', (a, d) => events.push(`${a} ${d}`));
+  mesh.switchSeq = 100;
+  const old = Array.from({ length: 70 }, () => mesh.from(37, 0xffff, Buffer.from('c12008130c0000', 'hex'))); // 100..169
+  mesh.switchSeq = 500;
+  const recent = mesh.from(37, 0xffff, Buffer.from('c12008130c0100', 'hex')); // 500: motion
+  events.length = 0;
+  for (const pdu of old) mesh.emit('pdu', pdu, -70); // all far outside the window
+  mesh.emit('pdu', recent, -70); // the recent one again
+  assert.deepEqual(events, [], 'nothing is taken twice');
+});
+
+test('replay window: exactly 63 behind the newest is taken, 64 behind is refused', () => {
+  const { mesh, client } = setup();
+  const heard: number[] = [];
+  const replays: number[] = [];
+  client.on('level', (_a, l) => heard.push(l));
+  client.on('replay', (a) => replays.push(a));
+  const level = (l: number) => {
+    const b = Buffer.from([0x82, 0x08, 0, 0, 0x04, 0x00, 0x29, 0x01]);
+    b.writeUInt16LE(l, 2);
+    return b;
+  };
+  mesh.switchSeq = 1000;
+  mesh.from(31, 0xffff, level(500));
+  mesh.switchSeq = 937; // 63 behind: a late relay
+  mesh.from(40, 0xffff, level(1)); // (another source, so the stale guard isn't involved)
+  mesh.switchSeq = 937;
+  mesh.from(31, 0xffff, level(510));
+  mesh.switchSeq = 936; // 64 behind: too old
+  mesh.from(31, 0xffff, level(520));
+  assert.deepEqual(heard, [500, 1], 'the 63-behind report is taken but, being older, changes nothing; the 64-behind one is refused');
+  assert.deepEqual(replays, [31]);
+});
+
+test('replay window: a late, older report never confirms a set (only the command\'s own TID could)', async () => {
+  const { mesh, client } = setup({ attempts: 1 });
+  mesh.addSwitch(38, { silent: true });
+  mesh.switchSeq = 510;
+  mesh.from(38, 0xffff, Buffer.from('8204006b0207', 'hex')); // 510: off
+  const pending = client.setOnOff(38, true);
+  await new Promise((r) => setTimeout(r, 5));
+  mesh.switchSeq = 505;
+  mesh.from(38, 0xffff, Buffer.from('8204016b0207', 'hex')); // 505, late: "on" from before
+  await assert.rejects(pending, MeshTimeoutError);
+});
+
+test('replay window: a late motion report is taken even after a newer temperature report (one opcode, two properties)', () => {
+  const { mesh, client } = setup();
+  const motion: boolean[] = [];
+  client.on('motion', (_a, d) => motion.push(d));
+  mesh.switchSeq = 700;
+  mesh.from(37, 0xffff, Buffer.from('c12008130d1500', 'hex')); // 700: temperature
+  mesh.switchSeq = 699;
+  mesh.from(37, 0xffff, Buffer.from('c12008130c0100', 'hex')); // 699, late: motion
+  assert.deepEqual(motion, [true]);
+});
