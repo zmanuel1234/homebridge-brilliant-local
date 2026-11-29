@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Security hardening for the radio service and the panel agent. After updating, run the radio service command from the Setup tab again and install each panel's agent again.
+
+- **Radio service:** the helper runs from a root-owned copy (`/usr/local/lib/brilliant-mesh`) instead of the plugin's folder, in a tighter sandbox (only Bluetooth and its own socket, no other network, no access to home folders). The Setup tab shows **Update** when the copy is older than the plugin's helper, and the Pi update script says when to re-run the command.
+- **Panel agent:** only the Homebridge computer may connect (the address the install logged in from), at most two connections at once from it, and handshakes must finish within 5 seconds. The agent's service drops the capabilities it never needs.
+- The install scripts check the panel address before using it, and the Pi update script installs without running package scripts.
+
 ## 0.2.0-beta.7 - 2026-11-29
 
 The settings page splits into Setup and Settings tabs, and each panel's motion sensor can be turned on from Setup.

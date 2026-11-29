@@ -442,13 +442,43 @@ class Hardening(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await again.recv())['ev'], 'state', 'room again once one leaves')
 
     async def test_handshakes_in_progress_are_capped(self):
-        pending = []
-        for _ in range(a.MAX_HANDSHAKES):
+        # Overall (with the per-address limit lifted, as if they came from many devices)
+        saved = a.MAX_HANDSHAKES_PER_IP
+        a.MAX_HANDSHAKES_PER_IP = 100
+        try:
+            pending = []
+            for _ in range(a.MAX_HANDSHAKES):
+                c = await self.connect()
+                await c.raw()  # hello, then nothing
+                pending.append(c)
+            extra = await self.connect()
+            self.assertEqual(await asyncio.wait_for(extra.r.read(), 3), b'')
+        finally:
+            a.MAX_HANDSHAKES_PER_IP = saved
+
+    async def test_one_address_cannot_take_every_login_slot(self):
+        for _ in range(a.MAX_HANDSHAKES_PER_IP):
             c = await self.connect()
             await c.raw()  # hello, then nothing
-            pending.append(c)
         extra = await self.connect()
-        self.assertEqual(await asyncio.wait_for(extra.r.read(), 3), b'')
+        self.assertEqual(await asyncio.wait_for(extra.r.read(), 3), b'', 'a third unfinished login from the same address is refused')
+        self.assertLess(a.MAX_HANDSHAKES_PER_IP, a.MAX_HANDSHAKES)
+
+    async def test_an_unfinished_login_ends_after_the_handshake_time(self):
+        self.assertLessEqual(a.HANDSHAKE_S, 5.0)
+
+    async def test_only_the_allowed_address_may_connect(self):
+        self.agent.allow = {'192.0.2.1'}
+        c = await self.connect()
+        self.assertEqual(await asyncio.wait_for(c.r.read(), 3), b'', 'any other address is closed at once, before any login')
+        self.agent.allow = {'127.0.0.1'}
+        ok = await self.connect()
+        await ok.login()
+        self.assertEqual((await ok.recv())['ev'], 'state')
+
+    def test_allow_takes_only_ip_addresses(self):
+        with self.assertRaises(SystemExit):
+            a.main(['--allow', 'not-an-address', '--token-file', '/nonexistent'])
 
 
 class Token(unittest.TestCase):

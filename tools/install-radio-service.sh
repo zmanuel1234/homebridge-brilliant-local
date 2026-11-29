@@ -1,12 +1,19 @@
 #!/bin/sh
-# Installs (or updates) the radio helper's service for homebridge-brilliant-local, once, with sudo:
+# Installs (or updates) the radio helper's service for homebridge-brilliant-local, with sudo:
 #
 #   sudo sh <plugin folder>/tools/install-radio-service.sh <user Homebridge runs as>
 #
 # The plugin's settings page shows this command with the right folder and user, ready to copy into
-# the Homebridge UI's Terminal. It writes one file, /etc/systemd/system/brilliant-mesh-radio.service,
-# made from helper/brilliant-mesh-radio.service: the helper runs as that user, from this plugin
-# folder, with only the two Bluetooth permissions it needs. Running it again is safe.
+# the Homebridge UI's Terminal. Run it once, and again after an update that changed the helper
+# (update-pi.sh and the plugin's log say so). Running it again is safe.
+#
+# What it does, as root:
+#   1. copies the helper into /usr/local/lib/brilliant-mesh/ (root-owned): the service never runs a
+#      file that Homebridge's user, or a plugin running as that user, could change;
+#   2. writes /etc/systemd/system/brilliant-mesh-radio.service from the text below (not from a
+#      file in the plugin's folder): the helper runs as that user, with only the two Bluetooth
+#      permissions it needs, in a tight sandbox;
+#   3. starts it, and waits for its socket.
 set -eu
 
 user="${1:-}"
@@ -22,32 +29,69 @@ case "$group" in
 esac
 
 dir="$(cd "$(dirname "$0")/.." && pwd)"
-helper="$dir/helper/brilliant_mesh_radio.py"
-template="$dir/helper/brilliant-mesh-radio.service"
-for f in "$helper" "$template"; do
-  [ -f "$f" ] || { echo "$f is missing: reinstall the plugin." >&2; exit 1; }
-done
-# Only plain characters: the path goes through sed and into the service file (where % and $ expand).
-case "$dir" in
-  *[!A-Za-z0-9/._@+-]*) echo "The plugin folder's path has characters a service file can't use: $dir" >&2; exit 1 ;;
+source="$dir/helper/brilliant_mesh_radio.py"
+[ -f "$source" ] || { echo "$source is missing: reinstall the plugin." >&2; exit 1; }
+python="$(command -v python3 || true)"
+[ -n "$python" ] || { echo "python3 is missing: sudo apt install python3" >&2; exit 1; }
+case "$python" in
+  *[!A-Za-z0-9/._-]*) echo "python3's path has characters a service file can't use: $python" >&2; exit 1 ;;
 esac
-command -v python3 >/dev/null 2>&1 || { echo "python3 is missing: sudo apt install python3" >&2; exit 1; }
+"$python" -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$source" \
+  || { echo "$source isn't valid Python: reinstall the plugin." >&2; exit 1; }
 
-# A plugin under a home folder must stay readable by the service.
-protect=yes
-case "$helper" in /home/* | /root/*) protect=read-only ;; esac
+# 1. The helper, root-owned
+lib=/usr/local/lib/brilliant-mesh
+install -d -m 755 -o root -g root "$lib"
+install -m 644 -o root -g root "$source" "$lib/brilliant_mesh_radio.py.new"
+mv "$lib/brilliant_mesh_radio.py.new" "$lib/brilliant_mesh_radio.py"
 
+# 2. The service
 unit=/etc/systemd/system/brilliant-mesh-radio.service
-sed -e "s#^User=.*#User=$user#" \
-    -e "s#^Group=.*#Group=$group#" \
-    -e "s#^ExecStart=/usr/bin/python3 [^ ]*#ExecStart=$(command -v python3) $helper#" \
-    -e "s#^ProtectHome=yes\$#ProtectHome=$protect#" \
-    "$template" > "$unit.new"
-# The template must have matched: otherwise its defaults (another user, another folder) would be installed.
-for line in "User=$user" "Group=$group" "ProtectHome=$protect"; do
-  grep -qxF "$line" "$unit.new" || { rm -f "$unit.new"; echo "The service template didn't match ($line): reinstall the plugin." >&2; exit 1; }
-done
-grep -qF "ExecStart=$(command -v python3) $helper --socket" "$unit.new" || { rm -f "$unit.new"; echo "The service template didn't match (ExecStart): reinstall the plugin." >&2; exit 1; }
+cat > "$unit.new" <<EOF
+# The radio helper for homebridge-brilliant-local. Written by tools/install-radio-service.sh:
+# run that again rather than editing this file.
+[Unit]
+Description=Bluetooth mesh radio for homebridge-brilliant-local
+After=bluetooth.service
+Wants=bluetooth.service
+
+[Service]
+User=$user
+Group=$group
+ExecStart=$python $lib/brilliant_mesh_radio.py --socket /run/brilliant-mesh/radio.sock
+RuntimeDirectory=brilliant-mesh
+RuntimeDirectoryMode=0750
+UMask=0007
+Restart=always
+RestartSec=5
+
+# Raw Bluetooth (HCI) access, and nothing else
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_BLUETOOTH
+IPAddressDeny=any
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
+EOF
 chmod 644 "$unit.new"
 mv "$unit.new" "$unit"
 systemctl daemon-reload

@@ -137,11 +137,14 @@ sudo sh /var/lib/homebridge/node_modules/homebridge-brilliant-local/tools/instal
 ```
 
 The last word is the user Homebridge runs as (the settings page fills it in).
-It writes one file, `/etc/systemd/system/brilliant-mesh-radio.service`, and starts the service:
-it runs as that user, with only the two Bluetooth permissions it needs, never sees the mesh keys,
-and systemd restarts it if it stops. Running it again is safe. Its log:
-`journalctl -u brilliant-mesh-radio`. The plugin itself never writes outside Homebridge's storage
-folder, which is why this one step is a command.
+It copies the helper into `/usr/local/lib/brilliant-mesh/` (owned by root, so nothing running as
+Homebridge's user can change what the service runs), writes
+`/etc/systemd/system/brilliant-mesh-radio.service` and starts it: the helper runs as that user,
+with only the two Bluetooth permissions it needs, in a tight sandbox (no network, a read-only
+system, no access to other processes or devices), never sees the mesh keys, and systemd restarts
+it if it stops. Run it again after an update that changed the helper (the update script and the
+plugin's log say so); running it again is safe. Its log: `journalctl -u brilliant-mesh-radio`.
+The plugin itself never writes outside Homebridge's storage folder, which is why this one step is a command.
 
 ### 3. Switches: the keys file
 
@@ -301,6 +304,11 @@ A panel entry looks like this:
 - The plugin and each agent share a random token, made by the install script. It never crosses
   the network: each connection starts with a challenge-response in both directions, and every
   message is signed and numbered, so nothing can be forged, replayed or injected.
+- Only the Homebridge computer may connect to an agent: the install records the address the
+  panel sees the install's login from, and the agent refuses every other address (and more than
+  two connections at once from one address). If Homebridge moves to another address, install
+  the agent again. The agent runs sandboxed on the panel: no kernel, module or network-admin
+  capabilities, and the panel's system folders are read-only to it.
 
 - A panel's lights are tied to the panel's **name in the settings**: renaming it there makes new
   accessories (set up rooms and automations again). A light the panel stops reporting shows

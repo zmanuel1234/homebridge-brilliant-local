@@ -22,6 +22,7 @@ REMOTE=/var/brilliant-local-agent
 
 if [ "${1:-}" = "--uninstall" ]; then
   host="${2:?usage: $0 --uninstall <panel address>}"
+  case "$host" in ''|-*|*[!A-Za-z0-9.:-]*) echo "The panel address must be an IP address or host name." >&2; exit 1 ;; esac
   # shellcheck disable=SC2029 # $REMOTE is meant to expand here, on this computer
   ssh "root@$host" "systemctl disable --now brilliant-local-agent 2>/dev/null || true; rm -f /etc/systemd/system/brilliant-local-agent.service; systemctl daemon-reload; rm -rf $REMOTE"
   echo "Removed the agent from $host. Its token stays in $TOKENS (delete it if you like)."
@@ -30,6 +31,7 @@ fi
 
 host="${1:?usage: $0 <panel address> [port]}"
 port="${2:-38765}"
+case "$host" in ''|-*|*[!A-Za-z0-9.:-]*) echo "The panel address must be an IP address or host name." >&2; exit 1 ;; esac
 case "$port" in ''|*[!0-9]*) echo "The port must be a number." >&2; exit 1 ;; esac
 for f in brilliant_local_agent.py brilliant-local-agent.service; do
   [ -f "$AGENT_DIR/$f" ] || { echo "$AGENT_DIR/$f is missing: install or update the plugin first (or set AGENT_DIR)." >&2; exit 1; }
@@ -62,6 +64,10 @@ chmod 700 $REMOTE
 chmod 600 $REMOTE/token $REMOTE/brilliant_local_agent.py
 chmod 644 $REMOTE/brilliant-local-agent.service
 mv $REMOTE/brilliant-local-agent.service /etc/systemd/system/brilliant-local-agent.service
+# Only this computer may connect to the agent: the address the panel sees this login from.
+allow=\${SSH_CLIENT%% *}
+case \"\$allow\" in ''|*[!0-9a-fA-F.:]*) echo \"can't tell this computer's address (SSH_CLIENT)\" >&2; exit 1 ;; esac
+sed -i \"s#--token-file $REMOTE/token#--token-file $REMOTE/token --allow \$allow#\" /etc/systemd/system/brilliant-local-agent.service
 systemctl daemon-reload
 systemctl enable brilliant-local-agent
 since=\$(date '+%Y-%m-%d %H:%M:%S')

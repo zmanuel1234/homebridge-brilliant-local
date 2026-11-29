@@ -80,6 +80,10 @@ chmod 700 ${REMOTE}
 chmod 600 ${REMOTE}/token ${REMOTE}/brilliant_local_agent.py
 chmod 644 ${REMOTE}/brilliant-local-agent.service
 mv ${REMOTE}/brilliant-local-agent.service /etc/systemd/system/brilliant-local-agent.service
+# Only this computer may connect to the agent: the address the panel sees this login from.
+allow=\${SSH_CLIENT%% *}
+case "$allow" in ''|*[!0-9a-fA-F.:]*) echo "can't tell Homebridge's address (SSH_CLIENT)" >&2; exit 1 ;; esac
+sed -i "s#--token-file ${REMOTE}/token#--token-file ${REMOTE}/token --allow $allow#" /etc/systemd/system/brilliant-local-agent.service
 systemctl daemon-reload
 systemctl enable brilliant-local-agent >/dev/null
 since=$(date '+%Y-%m-%d %H:%M:%S')
