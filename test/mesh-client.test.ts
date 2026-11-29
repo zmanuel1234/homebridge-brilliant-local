@@ -1,0 +1,173 @@
+// The mesh client, keys file, sequence store and message formats, against simulated switches.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MeshClient, MeshTimeoutError } from '../src/mesh/client.js';
+import { loadKeysFile, parseKeys } from '../src/mesh/keys.js';
+import * as msg from '../src/mesh/messages.js';
+import { SequenceStore, SequenceExhaustedError, MAX_SEQ } from '../src/mesh/sequence.js';
+import { SimulatedMesh, SAMPLE_KEYS } from './helpers/simulated-mesh.js';
+
+const PLUGIN = 0x7f01;
+
+class Counter {
+  n = 1;
+  take(count = 1): number {
+    const first = this.n;
+    this.n += count;
+    return first;
+  }
+}
+
+function setup(options: { attempts?: number } = {}) {
+  const mesh = new SimulatedMesh();
+  const seq = new Counter();
+  const client = new MeshClient(mesh.creds, mesh, seq, { address: PLUGIN, replyTimeoutMs: 50, attempts: options.attempts ?? 4 });
+  return { mesh, client, seq };
+}
+
+test('client: on/off and brightness commands reach the switch and return its new state', async () => {
+  const { mesh, client } = setup();
+  const sw = mesh.addSwitch(31);
+  assert.equal(await client.setOnOff(31, true), true);
+  assert.equal(sw.on, true);
+  assert.equal(await client.setLevel(31, 780), 780);
+  assert.equal(sw.level, 780);
+  assert.equal(await client.getOnOff(31), true);
+  assert.equal(await client.getLevel(31), 780);
+  assert.equal(await client.setOnOff(31, false), false);
+  assert.equal(sw.on, false);
+});
+
+test('client: each transaction gets a new TID; retries of one command keep it, with new sequence numbers', async () => {
+  const { mesh, client, seq } = setup();
+  const sw = mesh.addSwitch(34, { drop: 2 });
+  await client.setOnOff(34, true);
+  assert.equal(sw.received.length, 3, 'two lost, the third answered');
+  const tids = sw.received.map((a) => a[3]);
+  assert.equal(new Set(tids).size, 1, 'same TID on every retry');
+  assert.equal(seq.n, 4, 'a fresh sequence number per transmission');
+  await client.setOnOff(34, false);
+  assert.notEqual(sw.received[3][3], tids[0], 'the next command has a new TID');
+});
+
+test('client: a switch that never answers fails with a timeout after every attempt', async () => {
+  const { mesh, client } = setup({ attempts: 3 });
+  const sw = mesh.addSwitch(36, { silent: true });
+  await assert.rejects(client.setOnOff(36, true), MeshTimeoutError);
+  assert.equal(sw.received.length, 3);
+});
+
+test('client: with the radio down, commands fail with the radio error', async () => {
+  const { mesh, client } = setup({ attempts: 2 });
+  mesh.addSwitch(31);
+  mesh.isUp = false;
+  await assert.rejects(client.setOnOff(31, true), /not connected/);
+});
+
+test('client: statuses sent to the panels update state too (wall and panel changes)', () => {
+  const { mesh, client } = setup();
+  const seen: string[] = [];
+  client.on('onoff', (a, on) => seen.push(`${a} on=${on}`));
+  client.on('level', (a, l) => seen.push(`${a} level=${l}`));
+  client.on('motion', (a, d) => seen.push(`${a} motion=${d}`));
+  mesh.from(38, 41, Buffer.from('8204016b0207', 'hex')); // to panel 1
+  mesh.from(38, 41, Buffer.from('82080e03040029', 'hex'));
+  mesh.from(31, 0xffff, Buffer.from('c12008130c0100', 'hex')); // motion broadcast
+  mesh.from(31, 0xffff, Buffer.from('c12008130c0000', 'hex'));
+  assert.deepEqual(seen, ['38 on=true', '38 level=782', '31 motion=true', '31 motion=false']);
+});
+
+test('client: relayed copies and the plugin\'s own messages are ignored', () => {
+  const { mesh, client } = setup();
+  let count = 0;
+  client.on('onoff', () => count++);
+  const pdu = mesh.from(38, 41, Buffer.from('8204016b0207', 'hex'));
+  mesh.emit('pdu', pdu, -80); // the same PDU relayed
+  mesh.emit('pdu', pdu, -90);
+  assert.equal(count, 1);
+  mesh.from(PLUGIN, 41, Buffer.from('8204016b0207', 'hex'));
+  assert.equal(count, 1);
+});
+
+test('client: a reply to someone else does not complete the plugin\'s own request', async () => {
+  const { mesh, client } = setup({ attempts: 1 });
+  mesh.addSwitch(50, { silent: true });
+  const pending = client.getOnOff(50);
+  mesh.from(50, 41, Buffer.from('8204006b0200', 'hex')); // answer to panel 1, not to the plugin
+  await assert.rejects(pending, MeshTimeoutError);
+});
+
+test('messages: formats match what the switches use', () => {
+  assert.equal(msg.onOffSet(true, 5).toString('hex'), '82020105');
+  assert.equal(msg.levelSet(1000, 6).toString('hex'), '8206e80306');
+  assert.equal(msg.levelSet(300, 1).toString('hex'), '82062c0101');
+  assert.equal(msg.propertyGet(0x0b).toString('hex'), 'c12008110b');
+  assert.equal(msg.propertySet(0x05, 32).toString('hex'), 'c120081205' + '2000', 'as sniffed from the Brilliant app');
+  assert.deepEqual(msg.parseStatus(0x8204, Buffer.from('016b0205', 'hex')), { kind: 'onoff', on: true });
+  assert.deepEqual(msg.parseStatus(0x8208, Buffer.from('0e03040029', 'hex')), { kind: 'level', level: 782 });
+  assert.deepEqual(msg.parseStatus(0xc12008, Buffer.from('130c0100', 'hex')), { kind: 'property', property: 0x0c, value: 1 });
+  assert.deepEqual(msg.parseStatus(0xc12008, Buffer.from('130520' + '0000', 'hex')), { kind: 'property', property: 0x05, value: 32 });
+  assert.equal(msg.parseStatus(0x8201, Buffer.alloc(0)), null);
+  assert.equal(msg.parseStatus(0x8204, Buffer.from('07', 'hex')), null);
+  assert.throws(() => msg.levelSet(1001, 0), RangeError);
+});
+
+test('messages: only the motion thresholds can ever be written', () => {
+  for (const dangerous of [0x03, 0x04, 0x1a, 0x27, 0x31, 0x32, 0x07, 0x19]) {
+    assert.throws(() => msg.propertySet(dangerous, 1), /not allowed/, `0x${dangerous.toString(16)}`);
+  }
+  assert.throws(() => msg.propertySet(0x05, 101), RangeError);
+});
+
+test('messages: brightness converts between HomeKit percent and Brilliant level', () => {
+  assert.equal(msg.percentToLevel(78), 780);
+  assert.equal(msg.percentToLevel(150), 1000);
+  assert.equal(msg.levelToPercent(782), 78);
+  assert.equal(msg.levelToPercent(1000), 100);
+  assert.equal(msg.levelToPercent(4), 0);
+});
+
+test('sequence: numbers are reserved on disk before use and never reused after a restart', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'seq-'));
+  const file = join(dir, 'sub', 'sequence.json');
+  const a = new SequenceStore(file, 10);
+  assert.equal(a.take(), 1);
+  assert.equal((JSON.parse(readFileSync(file, 'utf8')) as { reservedUpTo: number }).reservedUpTo, 11, 'reserved before 1 was handed out');
+  for (let i = 0; i < 5; i++) a.take();
+  assert.equal(a.take(3), 7);
+  const b = new SequenceStore(file, 10); // a restart (or a crash) mid-block
+  assert.ok(b.take() > 9, 'continues after everything handed out before');
+  writeFileSync(file, JSON.stringify({ reservedUpTo: MAX_SEQ - 1 }));
+  const c = new SequenceStore(file, 10);
+  assert.equal(c.take(), MAX_SEQ, 'the last valid number');
+  assert.throws(() => c.take(), SequenceExhaustedError);
+});
+
+test('keys: the file is checked, problems named, key values never in a message', () => {
+  const good = { net_key_index: 0, net_key: SAMPLE_KEYS.netKey.toString('hex'), app_key_index: 0, app_bound_net_index: 0, app_key: SAMPLE_KEYS.appKey.toString('hex'), iv_index: 0 };
+  assert.deepEqual(parseKeys(JSON.stringify(good)), SAMPLE_KEYS);
+  const bad = (change: object) => () => parseKeys(JSON.stringify({ ...good, ...change }));
+  assert.throws(bad({ net_key: 'abc' }), /net_key must be 32 hex/);
+  assert.throws(bad({ app_key: 7 }), /app_key must be 32 hex/);
+  assert.throws(bad({ iv_index: -1 }), /iv_index/);
+  assert.throws(bad({ net_key_index: 1 }), /only a mesh with one network key/);
+  assert.throws(() => parseKeys('{'), /not valid JSON/);
+  for (const thrown of [bad({ net_key: SAMPLE_KEYS.netKey.toString('hex') + 'ff' })]) {
+    try {
+      thrown();
+    } catch (err) {
+      assert.doesNotMatch((err as Error).message, /7dd7364c/);
+    }
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'keys-'));
+  const file = join(dir, 'mesh.json');
+  writeFileSync(file, JSON.stringify(good));
+  chmodSync(file, 0o644);
+  assert.match(loadKeysFile(file).warning ?? '', /chmod 600/);
+  chmodSync(file, 0o600);
+  assert.equal(loadKeysFile(file).warning, undefined);
+  assert.throws(() => loadKeysFile(join(dir, 'missing.json')), /doesn't exist/);
+});
