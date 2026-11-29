@@ -1,17 +1,46 @@
 # This repository only: the radio helper (helper/brilliant_mesh_radio.py) is Python, besides the
 # shared ci.yml (which runs the tests, Python ones included, with Ubuntu's Python 3.12). Like
 # matterbridge-wyze-robovac-plus's python.yml.
+#
+# To save Actions minutes (the repository is private; see ci.yml): pushes run this only on main, and a
+# pull request only when it touches the Python code, the TypeScript and tests that run it, the
+# dependencies or this workflow. Not a required check, so a pull request it skips can still merge.
 name: Python
 
 on:
   push:
+    branches: [main]
   pull_request:
+    paths:
+      - '**/*.py'
+      - 'helper/**'
+      - 'agent/**'
+      - 'tools/**'
+      - 'test/agent/**'
+      - 'test/helper/**'
+      - 'test/extract/**'
+      - 'test/vectors/**'
+      - 'test/radio-helper.test.ts'
+      - 'test/panel-agent.test.ts'
+      - 'test/extract-mesh.test.ts'
+      - 'test/setup.test.ts'
+      - 'test/helpers/**'
+      - 'src/**'                 # the TypeScript those tests run against the helper, agent and tools
+      - 'tsconfig.json'
+      - 'tsconfig.build.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/python.yml'
   workflow_dispatch:
   schedule:
     - cron: '17 6 * * 1'   # Mondays
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # In Debian with Python 3.9, the version Raspberry Pi OS 11 has (GitHub's own Ubuntu machines
