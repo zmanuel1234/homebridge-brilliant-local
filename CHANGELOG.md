@@ -8,6 +8,10 @@ A guided setup in the plugin's settings, and switches that set themselves up fro
 - With `mesh.discover` (on by default), each switch with a light becomes a dimmable light named as in the app, and companions are recognised and never sent a command. The settings still win, by address: `mesh.lights` renames a light, the new `mesh.hide` leaves a switch out, and `mesh.companions` marks one as a companion.
 - New `mesh.motionAll`: a motion sensor for every switch.
 - A keys file without the list (made by hand) works as before.
+- Panels: `panels.devices[].hide` (the form's "Hide these lights") leaves a panel's own lights out of Home by name, case ignored, for a load with nothing connected, say.
+- A switch listed as a companion can't be added as a light: it's refused with an error in the log, and can still show its motion sensor.
+- A panel's motion sensor shows No Response when the panel stops reporting it, and a switch's cached motion sensor shows "not active" while the switches can't start.
+- `scripts/install-panel-agent.sh` also works from a Mac (no GNU tar options).
 - A **Setup** card in the plugin's settings: it checks the radio service (and shows the command to install it), finds the panels on your network, sets each one up with its Root SSH password in one step (reads your switches into a private keys file, installs or reinstalls the panel agent, fills in the settings), reminds you while Root SSH is still on, and lists your switches to rename, add motion sensors or hide. Passwords are used once and never kept.
 - Every setting can be changed in the settings form: the platform's name was only in config.json (now under Advanced). A test keeps it that way.
 - Groundwork for the setup screen: finding the panels on the network (their own announcements), logging in to a panel with its Root SSH password, reading the switches, and installing the panel agent. New dependencies: `bonjour-service` and `ssh2`.
