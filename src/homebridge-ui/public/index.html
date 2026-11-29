@@ -31,8 +31,8 @@
 
 <!-- Two tabs: Setup (the guided steps, no settings form) and Settings (every setting, in the form) -->
 <ul class="nav nav-tabs mb-3" role="tablist">
-  <li class="nav-item"><button type="button" class="nav-link active" id="tabSetup" role="tab">Setup</button></li>
-  <li class="nav-item"><button type="button" class="nav-link" id="tabSettings" role="tab">Settings</button></li>
+  <li class="nav-item"><button type="button" class="nav-link active" id="tabSetup">Setup</button></li>
+  <li class="nav-item"><button type="button" class="nav-link" id="tabSettings">Settings</button></li>
 </ul>
 
 <div class="card mb-3" id="bl-setup">
@@ -267,7 +267,7 @@
       if (state && state.rootSsh) facts.push('Root SSH is ON: turn it off in the Brilliant app when you\'re done');
       if (other) facts.push('belongs to another Brilliant home');
 
-      // The name follows the settings (it may be changed in the form below) until typed here.
+      // The name follows the settings (it may be changed on the Settings tab) until typed here.
       if (!r.typed) {
         const announced = found.find((f) => f.host === host);
         r.name = device && device.name ? device.name : (announced && announced.label) || edits.freePanelName(config, offered);
@@ -497,15 +497,13 @@
       tab = which;
       $('tabSetup').classList.toggle('active', which === 'setup');
       $('tabSettings').classList.toggle('active', which === 'settings');
-      $('tabSetup').setAttribute('aria-selected', String(which === 'setup'));
-      $('tabSettings').setAttribute('aria-selected', String(which === 'settings'));
       $('bl-setup').classList.toggle('d-none', which !== 'setup');
       if (which === 'settings') homebridge.showSchemaForm();
       else homebridge.hideSchemaForm();
     }
     $('tabSetup').addEventListener('click', () => showTab('setup'));
     $('tabSettings').addEventListener('click', () => showTab('settings'));
-    // Homebridge ignores form calls until the page is ready: apply the tab again then.
+    // Applied again when Homebridge reports the page ready (harmless if it already took effect).
     homebridge.addEventListener('ready', () => showTab(tab));
     // Already set up (the switches or a panel on): open on Settings; otherwise on Setup.
     showTab((config.mesh && config.mesh.enabled) || (config.panels && config.panels.enabled) ? 'settings' : 'setup');
