@@ -31,9 +31,9 @@ body:
   - type: input
     id: device
     attributes:
-      label: Device and model
-      description: "What the plugin talks to."
-      placeholder: "Example device, model X1"
+      label: What it concerns
+      description: "Which part: the switches (Bluetooth mesh), a panel's lights, or the settings page; and the Brilliant hardware involved."
+      placeholder: "Switches: a 2-gang dimmer and its companion"
     validations:
       required: true
   - type: textarea
@@ -42,6 +42,12 @@ body:
       label: Plugin settings
       description: "The plugin's part of config.json (Homebridge UI → the plugin → JSON config). **Replace passwords, tokens and keys with xxx.**"
       render: json
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: "The plugin's settings → **Copy a report** (at the bottom of the Setup card), then paste here. Tokens, keys, passwords and network addresses are already left out; look it over first."
+      render: text
   - type: textarea
     id: log
     attributes:

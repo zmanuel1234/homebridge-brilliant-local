@@ -1,0 +1,238 @@
+// What the settings page asks the plugin's settings server to do. Each answer is { ok, message }
+// plus data; passwords are used for the one request they come with and never kept, logged or
+// sent back, and the mesh keys never leave the keys file.
+import { readFileSync, statSync } from 'node:fs';
+import { arch, platform, release } from 'node:os';
+import { isIPv4 } from 'node:net';
+import { join } from 'node:path';
+
+import { DEFAULT_PANEL_PORT } from '../config.js';
+import { parseDevices, type DiscoveredSwitch } from '../mesh/devices.js';
+import { discoverPanels, type FoundPanel } from '../setup/discover.js';
+import { writeKeysFile } from '../setup/files.js';
+import { helperStatus, installCommand, type HelperStatus } from '../setup/helper.js';
+import { installAgent, isOpen, newToken, pluginRoot, readMesh, uninstallAgent, type AgentInstall, type MeshRead } from '../setup/panel.js';
+import { connectPanel, type PanelShell } from '../setup/shell.js';
+
+export interface Deps {
+  storagePath: string;
+  discover: () => Promise<FoundPanel[]>;
+  connect: (host: string, password: string) => Promise<PanelShell>;
+  readMesh: (shell: PanelShell) => Promise<MeshRead>;
+  installAgent: (shell: PanelShell, token: string, port: number) => Promise<AgentInstall>;
+  uninstallAgent: (shell: PanelShell) => Promise<void>;
+  isOpen: (host: string, port: number) => Promise<boolean>;
+  helperStatus: () => Promise<HelperStatus>;
+  /** The command that installs the radio service, for the page to show. */
+  helperCommand: () => string;
+  writeKeysFile: (storagePath: string, text: string) => string;
+  /** For the report: this plugin's and the Homebridge UI's versions. */
+  versions: () => { plugin: string; ui: string };
+}
+
+export const realDeps = (storagePath: string): Deps => ({
+  storagePath,
+  discover: () => discoverPanels(),
+  connect: (host, password) => connectPanel(host, password),
+  readMesh: (shell) => readMesh(shell),
+  installAgent: (shell, token, port) => installAgent(shell, token, port),
+  uninstallAgent: (shell) => uninstallAgent(shell),
+  isOpen: (host, port) => isOpen(host, port),
+  helperStatus: () => helperStatus(),
+  helperCommand: () => installCommand(),
+  writeKeysFile,
+  versions: () => ({ plugin: (JSON.parse(readFileSync(join(pluginRoot(), 'package.json'), 'utf8')) as { version: string }).version, ui: 'unknown' }),
+});
+
+type Body = Record<string, unknown> | undefined;
+export interface Answer {
+  ok: boolean;
+  message: string;
+  [key: string]: unknown;
+}
+
+const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+
+function host(body: Body): string {
+  const h = typeof body?.host === 'string' ? body.host.trim() : '';
+  if (!isIPv4(h) && !HOST.test(h)) throw new Error("the panel's address isn't a valid IP address or host name");
+  return h;
+}
+
+function port(body: Body): number {
+  const p = body?.port ?? DEFAULT_PANEL_PORT;
+  if (!Number.isInteger(p) || (p as number) < 1 || (p as number) > 65535) throw new Error('the port must be a whole number from 1 to 65535');
+  return p as number;
+}
+
+function password(body: Body, what: string): string {
+  const p = body?.password;
+  if (typeof p !== 'string' || p === '') throw new Error(`enter ${what}`);
+  return p;
+}
+
+const fail = (err: unknown): Answer => ({ ok: false, message: err instanceof Error ? err.message : String(err) });
+
+export class SetupRoutes {
+  constructor(private readonly d: Deps) {}
+
+  get defaultKeysFile(): string {
+    return join(this.d.storagePath, 'brilliant-local', 'mesh.json');
+  }
+
+  /** Helper, panels (agent reachable, Root SSH on) and the switches the keys file lists. */
+  async status(body: Body): Promise<Answer> {
+    try {
+      const helper = await this.d.helperStatus();
+      const list = Array.isArray(body?.panels) ? (body.panels as Body[]) : [];
+      const panels = await Promise.all(
+        list.slice(0, 16).map(async (p) => {
+          try {
+            const h = host(p);
+            const [agent, rootSsh] = await Promise.all([this.d.isOpen(h, port(p)), this.d.isOpen(h, 22)]);
+            return { host: h, agent, rootSsh };
+          } catch {
+            return { host: typeof p?.host === 'string' ? p.host : '', agent: false, rootSsh: false };
+          }
+        }),
+      );
+      // Only a .json file named by its full path (the settings' keys file); only its switch list is read.
+      const asked = typeof body?.keysFile === 'string' ? body.keysFile.trim() : '';
+      const keysFile = asked.startsWith('/') && asked.endsWith('.json') ? asked : this.defaultKeysFile;
+      let switches: DiscoveredSwitch[] | null = null;
+      let keysProblem = '';
+      try {
+        switches = parseDevices(JSON.parse(readFileSync(keysFile, 'utf8')) as Record<string, unknown>).devices;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        keysProblem = code === 'ENOENT' ? 'no keys file yet' : code === 'EACCES' ? "the keys file can't be read" : 'the keys file is not valid';
+      }
+      return { ok: true, message: '', helper, helperCommand: this.d.helperCommand(), panels, switches, keysFile, keysProblem };
+    } catch (err) {
+      return fail(err);
+    }
+  }
+
+  /** The panels announcing themselves on this network, grouped by Brilliant home (1 = the most panels). */
+  async discover(): Promise<Answer> {
+    try {
+      const found = await this.d.discover();
+      const counts = new Map<string, number>();
+      for (const p of found) if (p.homeId) counts.set(p.homeId, (counts.get(p.homeId) ?? 0) + 1);
+      const homes = [...counts].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+      // The home ids themselves stay here: the page only needs to tell homes apart.
+      const panels = found.map((p) => ({ host: p.host, home: p.homeId ? homes.indexOf(p.homeId) + 1 : 0 }));
+      const message = found.length ? '' : 'No panels found. Check that the panels are on and on the same network as Homebridge, or enter an address.';
+      return { ok: true, message, panels };
+    } catch (err) {
+      return fail(`couldn't look for panels: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * One login to a panel: optionally reads the switches (writing the keys file), and installs or
+   * reinstalls the agent. Keeps the token given (the one already in the settings) or makes one.
+   */
+  async setUpPanel(body: Body): Promise<Answer> {
+    let shell: PanelShell | null = null;
+    // Kept when a later step fails: the keys file is written by then, and the page saves it.
+    const done: Record<string, unknown> = {};
+    try {
+      const h = host(body);
+      const p = port(body);
+      const pw = password(body, "the panel's Root SSH password");
+      const token = typeof body?.token === 'string' && /^[0-9a-f]{64}$/i.test(body.token) ? body.token.toLowerCase() : newToken();
+      shell = await this.d.connect(h, pw);
+      const answer: Answer = { ok: true, message: '', host: h, port: p, token };
+      if (body?.readSwitches === true) {
+        const read = await this.d.readMesh(shell);
+        answer.keysFile = done.keysFile = this.d.writeKeysFile(this.d.storagePath, read.text);
+        answer.switches = done.switches = read.devices;
+      }
+      if (body?.installAgent !== false) {
+        const agent = await this.d.installAgent(shell, token, p);
+        answer.agent = agent.active;
+        answer.agentLog = agent.log;
+      }
+      const parts = [answer.switches ? `found ${(answer.switches as unknown[]).length} switches` : '', answer.agent === true ? 'the agent is running' : answer.agent === false ? "the agent was installed but isn't running yet" : ''].filter(Boolean);
+      answer.message = `Done: ${parts.join(', ')}. Turn Root SSH off again in the Brilliant app.`;
+      return answer;
+    } catch (err) {
+      return { ...fail(err), ...done };
+    } finally {
+      shell?.close();
+    }
+  }
+
+  /**
+   * A report for an issue: versions, the radio service, the settings and the keys file's switches,
+   * and whether each panel's agent answers. Never includes tokens, keys, passwords or addresses
+   * on the home network (panels are numbered); the lights' names are included.
+   */
+  async report(body: Body): Promise<Answer> {
+    const lines: string[] = [];
+    const add = (s: string) => lines.push(s);
+    try {
+      const v = this.d.versions();
+      add(`homebridge-brilliant-local ${v.plugin}; Homebridge UI ${v.ui}; Node.js ${process.version}; ${platform()} ${release()} ${arch()}`);
+      const helper = await this.d.helperStatus();
+      add(`Radio service: ${helper.running ? 'running' : 'not running'}, socket ${helper.socket ? 'present' : 'missing'}`);
+      const config = body?.config && typeof body.config === 'object' ? (body.config as Record<string, unknown>) : {};
+      const mesh = config.mesh && typeof config.mesh === 'object' ? (config.mesh as Record<string, unknown>) : {};
+      // Only the settings known to be harmless, never paths outside Homebridge's storage.
+      const shown: Record<string, unknown> = {};
+      for (const key of ['enabled', 'discover', 'motionAll', 'hide', 'lights', 'motionSensors', 'companions', 'address', 'pollSeconds']) {
+        if (mesh[key] !== undefined) shown[key] = mesh[key];
+      }
+      const keysFile = typeof mesh.keysFile === 'string' && mesh.keysFile.trim() ? mesh.keysFile.trim() : '';
+      const storage = this.d.storagePath.replace(/\/+$/, '') + '/';
+      if (keysFile) shown.keysFile = keysFile.startsWith(storage) ? '<Homebridge storage>/' + keysFile.slice(storage.length) : '<elsewhere>';
+      if (mesh.radioSocket !== undefined) shown.radioSocket = mesh.radioSocket === '/run/brilliant-mesh/radio.sock' ? 'default' : 'changed';
+      add(`Switch settings: ${JSON.stringify(shown)}`);
+      if (keysFile) {
+        try {
+          const mode = (statSync(keysFile).mode & 0o777).toString(8);
+          const { devices, problems } = parseDevices(JSON.parse(readFileSync(keysFile, 'utf8')) as Record<string, unknown>);
+          add(`Keys file: readable, mode ${mode}, ${devices.length} switch(es)${problems.length ? `, problems: ${problems.join('; ')}` : ''}`);
+          for (const s of devices) add(`  ${s.address} ${s.role} ${s.name ?? '(no name)'}`);
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code;
+          add(`Keys file: ${code === 'ENOENT' ? 'missing' : code === 'EACCES' ? 'not readable' : 'not valid JSON'}`);
+        }
+      }
+      const panels = config.panels && typeof config.panels === 'object' ? (config.panels as Record<string, unknown>) : {};
+      const list = Array.isArray(panels.devices) ? (panels.devices as Body[]) : [];
+      add(`Panels: ${panels.enabled === true ? 'on' : 'off'}, ${list.length} configured`);
+      for (const [i, p] of list.entries()) {
+        let reach = 'address not valid';
+        try {
+          const h = host(p);
+          const pt = port(p);
+          const [agent, ssh] = await Promise.all([this.d.isOpen(h, pt), this.d.isOpen(h, 22)]);
+          reach = `agent ${agent ? 'answers' : 'not answering'} on port ${pt}, Root SSH ${ssh ? 'on' : 'off'}`;
+        } catch {
+          /* reported as not valid */
+        }
+        const token = typeof p?.token === 'string' && /^[0-9a-f]{64}$/i.test(p.token) ? 'set' : 'missing or not valid';
+        const hidden = Array.isArray(p?.hide) ? (p.hide as unknown[]).length : 0;
+        add(`  panel ${i + 1}: ${reach}; token ${token}; motion ${p?.motion === true ? 'on' : 'off'}; ${hidden} light(s) hidden`);
+      }
+      return { ok: true, message: 'Report ready. Tokens, keys, passwords and network addresses are left out; your lights\' names are in it.', report: lines.join('\n') };
+    } catch (err) {
+      return fail(`couldn't make the report: ${(err as Error).message}`);
+    }
+  }
+
+  async removeAgent(body: Body): Promise<Answer> {
+    let shell: PanelShell | null = null;
+    try {
+      shell = await this.d.connect(host(body), password(body, "the panel's Root SSH password"));
+      await this.d.uninstallAgent(shell);
+      return { ok: true, message: 'The agent was removed from the panel. Turn Root SSH off again in the Brilliant app.' };
+    } catch (err) {
+      return fail(err);
+    } finally {
+      shell?.close();
+    }
+  }
+}
