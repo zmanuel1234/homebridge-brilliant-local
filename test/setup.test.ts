@@ -57,9 +57,13 @@ test('discover: each panel once, by its announced id, with its IPv4 address and 
 
 // ------------------------------------------------------------------ SSH
 
+// One host key for every test server: ssh2's ed25519 key generation occasionally makes a key it
+// can't read back, so use ECDSA, made once.
+const HOST_KEY = ssh2.utils.generateKeyPairSync('ecdsa', { bits: 256 }).private;
+
 /** A local SSH server standing in for a panel: user root, one password, commands run by sh. */
 async function fakePanel(password: string, keyboard = false) {
-  const { private: hostKey } = ssh2.utils.generateKeyPairSync('ed25519');
+  const hostKey = HOST_KEY;
   const server = new ssh2.Server({ hostKeys: [hostKey] }, (client) => {
     client.on('authentication', (ctx) => {
       if (keyboard) {
