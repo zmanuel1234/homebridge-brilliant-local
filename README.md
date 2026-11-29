@@ -110,7 +110,11 @@ for you, without a terminal apart from one command to copy for the radio service
    says while Root SSH is still on, so you remember to turn it off. **Reinstall agent** after a
    panel update; **Remove agent** to take it off.
 3. **Switches:** every switch from the keys file, with its name in the Brilliant app: rename a
-   light, add a switch's motion sensor, or hide a switch.
+   light, add a switch's motion sensor and name it (companions too), or hide a switch.
+
+Each panel row also has **Install the agent**: untick it to only read the switches from that
+panel, installing nothing (for the switches alone). Once a panel's agent runs, its own lights are
+listed under it, each with a tick to show or hide it in Home.
 
 Passwords are used once, for that step, and never kept or logged. Everything the card fills in is
 in the settings form below it, where you can change it. **Nothing is saved until you press

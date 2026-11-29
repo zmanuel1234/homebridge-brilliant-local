@@ -15,6 +15,7 @@ import type * as HapNodejs from '@homebridge/hap-nodejs';
 import { PanelClient, type PanelState } from '../src/panels/client.js';
 import { BrilliantLocalPlatform } from '../src/platform.js';
 import { PLATFORM_NAME } from '../src/settings.js';
+import { readPanelLights } from '../src/homebridge-ui/routes.js';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const PYTHON = process.env.PYTHON || 'python3';
@@ -221,6 +222,19 @@ test('agent: a light hidden in the settings never appears in Home, and is remove
     assert.equal((lamp.context as { name: string }).name, 'Reading Lamp');
   } finally {
     api.emit('shutdown');
+    agent.kill();
+  }
+});
+
+test('settings page: a panel\'s own lights are listed from its agent, names only', { skip }, async () => {
+  const port = await freePort();
+  const agent = await startAgent(port);
+  try {
+    const lights = await readPanelLights('127.0.0.1', port, TOKEN);
+    assert.ok(lights.length > 0);
+    assert.ok(lights.every((n) => typeof n === 'string'));
+    await assert.rejects(readPanelLights('127.0.0.1', port, 'cd'.repeat(32), 3000), /didn't answer/);
+  } finally {
     agent.kill();
   }
 });
