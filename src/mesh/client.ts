@@ -50,6 +50,8 @@ export type MeshTrace =
       airMs: number;
       /** From going on the air to the switch's reply; null: no reply in time. */
       replyMs: number | null;
+      /** What confirmed it: the switch's reply to the plugin, or its announcement to everyone. */
+      via?: 'reply' | 'announcement';
       timeoutMs: number;
     }
   | { kind: 'heard'; src: number; dst: number; rssi: number | null; status: msg.Status | null; access: Buffer };
@@ -70,9 +72,41 @@ export class MeshTimeoutError extends Error {
   }
 }
 
+/**
+ * A newer command of the same kind for the same light took over before this one was confirmed:
+ * it stops retrying, since its retries would undo the newer change. Not a failure.
+ */
+export class SupersededError extends Error {
+  constructor(readonly target: number) {
+    super(`a newer command for switch ${target} took over`);
+  }
+}
+
+/** What answers a set: the value asked for (from anyone), or the plugin's own transaction id. */
+interface SetAnswer {
+  /** "onoff" or "level": a newer set of the same kind supersedes this one. */
+  kind: 'onoff' | 'level';
+  /** An on/off set "off": it and a level set contradict each other, so each supersedes the other. */
+  off?: boolean;
+  tid: number;
+  shows: (status: msg.Status) => boolean;
+}
+
+/** The newest set per light and kind: an older one still retrying gives way to it. */
+interface Turn {
+  superseded: boolean;
+  cancel?: () => void;
+  /** This set turns the light off (an on/off set "off"). */
+  off: boolean;
+}
+
+/** A level status this close to the level asked for confirms it (0.5 %). */
+const LEVEL_MATCH = 5;
+
 interface Waiter {
   from: number;
-  opcode: number;
+  /** Whether this message answers the command. */
+  answers: (m: AccessMessage, opcode: number, params: Buffer, status: msg.Status | null) => boolean;
   done: (m: AccessMessage) => void;
 }
 
@@ -92,6 +126,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   private readonly waiters = new Set<Waiter>();
   private readonly neverSend: ReadonlySet<number>;
   private tid = Math.floor(Math.random() * 256);
+  private readonly turns = new Map<string, Turn>();
   private readonly trace?: (event: MeshTrace) => void;
 
   constructor(
@@ -115,7 +150,13 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
 
   /** Turns a switch's output on or off; resolves with the state the switch reports. */
   async setOnOff(target: number, on: boolean): Promise<boolean> {
-    const reply = await this.request(target, msg.onOffSet(on, this.nextTid()), msg.OP_ONOFF_STATUS, on ? 'on' : 'off');
+    const tid = this.nextTid();
+    const reply = await this.request(target, msg.onOffSet(on, tid), msg.OP_ONOFF_STATUS, on ? 'on' : 'off', {
+      kind: 'onoff',
+      off: !on,
+      tid,
+      shows: (s) => s.kind === 'onoff' && s.on === on,
+    });
     return this.expect(reply, 'onoff').on;
   }
 
@@ -126,7 +167,12 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
 
   /** Sets a light's brightness level (0–1000); resolves with the level the switch reports. */
   async setLevel(target: number, level: number): Promise<number> {
-    const reply = await this.request(target, msg.levelSet(level, this.nextTid()), msg.OP_LEVEL_STATUS, `level ${level}`);
+    const tid = this.nextTid();
+    const reply = await this.request(target, msg.levelSet(level, tid), msg.OP_LEVEL_STATUS, `level ${level}`, {
+      kind: 'level',
+      tid,
+      shows: (s) => s.kind === 'level' && Math.abs(s.level - level) <= LEVEL_MATCH,
+    });
     return this.expect(reply, 'level').level;
   }
 
@@ -136,16 +182,55 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   }
 
   /**
-   * Sends a message and waits for the given reply from the target, sending again (with a new
-   * sequence number, the same transaction id) until it comes or the attempts run out.
+   * Sends a message and waits for the target's answer, sending again (with a new sequence number,
+   * the same transaction id) until it comes or the attempts run out.
+   *
+   * A read is answered by a status of its kind sent to the plugin. A set is answered by a status
+   * showing the value asked for, whoever it's sent to (the switch's reply to the plugin, or the
+   * announcement it sends everyone when it changes: whichever arrives first), or by a reply to the
+   * plugin carrying this command's transaction id. A reply to an older command isn't its answer.
+   * Only the newest set of each kind per light keeps going: a newer one supersedes it, so a stale
+   * retry can't undo the newer change.
    */
-  private async request(target: number, access: Buffer, replyOpcode: number, what = 'command'): Promise<AccessMessage> {
+  private async request(target: number, access: Buffer, replyOpcode: number, what: string, set?: SetAnswer): Promise<AccessMessage> {
     if (this.neverSend.has(target)) throw new RefusedTargetError(target);
+    const answers: Waiter['answers'] = set
+      ? (m, opcode, params, status) =>
+          opcode === replyOpcode && ((status !== null && set.shows(status)) || (m.dst === this.address && msg.statusTid(opcode, params) === set.tid))
+      : (m, opcode) => opcode === replyOpcode && m.dst === this.address;
+    if (!set) return this.attemptAll(target, access, what, answers);
+    const key = `${target}:${set.kind}`;
+    const supersede = (t: Turn | undefined) => {
+      if (!t) return;
+      t.superseded = true;
+      t.cancel?.();
+    };
+    supersede(this.turns.get(key));
+    // On/off and level sets go together (Home sends On and Brightness at once), except when they
+    // contradict: "off" and a level (which turns the light on) give way to each other.
+    if (set.kind === 'level') {
+      const onoff = this.turns.get(`${target}:onoff`);
+      if (onoff?.off) supersede(onoff);
+    } else if (set.off) {
+      supersede(this.turns.get(`${target}:level`));
+    }
+    const turn: Turn = { superseded: false, off: set.off === true };
+    this.turns.set(key, turn);
+    try {
+      return await this.attemptAll(target, access, what, answers, turn);
+    } finally {
+      if (this.turns.get(key) === turn) this.turns.delete(key);
+    }
+  }
+
+  private async attemptAll(target: number, access: Buffer, what: string, answers: Waiter['answers'], turn?: Turn): Promise<AccessMessage> {
     let lastError: unknown = null;
     for (let attempt = 1; attempt <= this.attempts; attempt++) {
+      if (turn?.superseded) throw new SupersededError(target);
       // Listening starts before the send (a fast reply isn't missed); the reply timeout only once
       // the radio has actually sent it, since the helper sends one message at a time.
-      const reply = this.waitFor(target, replyOpcode);
+      const reply = this.waitFor(target, answers);
+      if (turn) turn.cancel = reply.cancel;
       const asked = Date.now();
       let timing: { waitedMs: number; airMs: number };
       try {
@@ -160,13 +245,16 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
         continue;
       }
       const m = await reply.start(this.replyTimeoutMs);
-      if (this.trace) {
+      if (this.trace && (m || !turn?.superseded)) {
         const onAir = asked + timing.waitedMs;
         const replyMs = m ? Math.max(0, reply.arrivedAt() - onAir) : null;
-        this.trace({ kind: 'attempt', target, what, attempt, attempts: this.attempts, ...timing, replyMs, timeoutMs: this.replyTimeoutMs });
+        const via = m ? (m.dst === this.address ? 'reply' : 'announcement') : undefined;
+        this.trace({ kind: 'attempt', target, what, attempt, attempts: this.attempts, ...timing, replyMs, via, timeoutMs: this.replyTimeoutMs });
       }
       if (m) return m;
+      if (turn?.superseded) throw new SupersededError(target);
     }
+    if (turn?.superseded) throw new SupersededError(target);
     throw lastError instanceof Error && !this.radio.isUp ? lastError : new MeshTimeoutError(target);
   }
 
@@ -196,7 +284,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   /** Waits for a reply; the timeout runs from start(), so it can begin after the send. */
   private waitFor(
     from: number,
-    opcode: number,
+    answers: Waiter['answers'],
   ): { start: (timeoutMs: number) => Promise<AccessMessage | null>; cancel: () => void; arrivedAt: () => number } {
     let timer: NodeJS.Timeout | undefined;
     let arrived = 0;
@@ -210,7 +298,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
       this.waiters.delete(waiter);
       resolveStarted?.(m);
     };
-    const waiter: Waiter = { from, opcode, done: (m) => finish(m) };
+    const waiter: Waiter = { from, answers, done: (m) => finish(m) };
     this.waiters.add(waiter);
     return {
       start: (timeoutMs) =>
@@ -231,8 +319,9 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     return status as Extract<msg.Status, { kind: K }>;
   }
 
+  /** 1–255: 0 is left out, as replies to reads may end in 0 where a set's reply carries its TID. */
   private nextTid(): number {
-    this.tid = (this.tid + 1) & 0xff;
+    this.tid = (this.tid % 255) + 1;
     return this.tid;
   }
 
@@ -272,15 +361,9 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     this.emit('message', m);
     const split = splitOpcode(m.access);
     if (!split) return;
-    if (m.dst === this.address) {
-      for (const w of this.waiters) {
-        if (w.from === m.src && w.opcode === split.opcode) {
-          w.done(m);
-          break;
-        }
-      }
-    }
     const status = msg.parseStatus(split.opcode, split.params);
+    // Every command this message answers (a set's value can answer a set and a read alike).
+    for (const w of [...this.waiters]) if (w.from === m.src && w.answers(m, split.opcode, split.params, status)) w.done(m);
     this.trace?.({ kind: 'heard', src: m.src, dst: m.dst, rssi, status, access: m.access });
     if (!status) return;
     if (status.kind === 'onoff') this.emit('onoff', m.src, status.on);

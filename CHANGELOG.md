@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Faster, steadier lights from Home:** a switch's announcement of its new state now confirms a command, so a lost direct reply no longer costs 1.5–7.5 s of retries. A reply to an older command no longer counts as the answer to a newer one.
+- **No more lights jumping back while dimming:** a newer request for a light stops the older one's retries, instead of re-sending levels you've already moved past (and turning "on" into a false "No Response").
+- **Home keeps up with wall and panel dimming:** only real changes go to Home, at most 4 a second while a light is being dimmed, always ending on the final level (before, every one of up to 30 reports a second was passed on).
+- The debug log says how each command was confirmed (the switch's reply or its announcement) and when Home was told about a change.
+
 ## 0.2.0-beta.10 - 2026-11-29
 
 Timing in the debug log, for finding slow lights and quiet motion sensors.

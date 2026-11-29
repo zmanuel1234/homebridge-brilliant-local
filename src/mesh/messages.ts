@@ -97,6 +97,16 @@ export function parseStatus(opcode: number, params: Buffer): Status | null {
   }
 }
 
+/**
+ * The transaction id a Brilliant switch echoes at the end of an on/off or level status (the
+ * request's TID), or null when the status is too short to carry one.
+ */
+export function statusTid(opcode: number, params: Buffer): number | null {
+  if (opcode === OP_ONOFF_STATUS && params.length >= 4) return params[3];
+  if (opcode === OP_LEVEL_STATUS && params.length >= 6) return params[5];
+  return null;
+}
+
 /** HomeKit brightness (0–100 %) to Brilliant's level, and back. */
 export const percentToLevel = (percent: number): number => Math.round(Math.min(100, Math.max(0, percent)) * 10);
 export const levelToPercent = (level: number): number => Math.round(Math.min(MAX_LEVEL, Math.max(0, level)) / 10);

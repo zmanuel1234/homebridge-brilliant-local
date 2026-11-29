@@ -18,6 +18,8 @@ export interface SimSwitch {
   drop: number;
   /** Doesn't answer at all. */
   silent: boolean;
+  /** Changes, but only its announcement to everyone is heard (its reply to the sender is lost). */
+  announceOnly?: boolean;
   received: Buffer[];
 }
 
@@ -94,14 +96,14 @@ export class SimulatedMesh extends EventEmitter<RadioEvents> implements Radio {
         break;
       case 0x8202:
         sw.on = p[0] === 1;
-        this.from(address, to, this.onOffStatus(sw, p[1]));
+        this.from(address, sw.announceOnly ? 0xffff : to, this.onOffStatus(sw, p[1]));
         break;
       case 0x8205:
         this.from(address, to, this.levelStatus(sw, 0));
         break;
       case 0x8206:
         sw.level = p.readUInt16LE(0);
-        this.from(address, to, this.levelStatus(sw, p[2]));
+        this.from(address, sw.announceOnly ? 0xffff : to, this.levelStatus(sw, p[2]));
         break;
       default:
         break;
