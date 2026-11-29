@@ -1,18 +1,18 @@
 {
   "bridge": {
-    "name": "Plugin Template",
+    "name": "Brilliant Local",
     "username": "AA:BB:CC:DD:EE:FF",
     "port": 51826,
     "pin": "031-45-154"
   },
   "description": "Local Homebridge for npm run watch",
   "plugins": [
-    "homebridge-plugin-template"
+    "homebridge-brilliant-local"
   ],
   "platforms": [
     {
-      "name": "homebridge-plugin-template",
-      "platform": "ExampleHomebridgePlugin"
+      "name": "homebridge-brilliant-local",
+      "platform": "BrilliantLocal"
     }
   ],
   "accessories": []
