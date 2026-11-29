@@ -131,7 +131,7 @@ export class SetupRoutes {
     return join(this.d.storagePath, 'brilliant-local', 'mesh.json');
   }
 
-  /** A keys file the page may show the switches of: in the storage folder, or the saved one. */
+  /** A keys file the page may show the switches of: in the plugin's storage folder, or the saved one. */
   private mayRead(path: string): boolean {
     const real = (p: string): string => {
       try {
@@ -140,8 +140,8 @@ export class SetupRoutes {
         return resolve(p); // a missing file: at least without ".." in it
       }
     };
-    const storage = real(this.d.storagePath);
-    if (real(path).startsWith(storage + sep)) return true;
+    const own = real(join(this.d.storagePath, 'brilliant-local'));
+    if (real(path).startsWith(own + sep)) return true;
     try {
       const config = JSON.parse(readFileSync(join(this.d.storagePath, 'config.json'), 'utf8')) as { platforms?: { platform?: string; mesh?: { keysFile?: unknown } }[] };
       return (config.platforms ?? []).some((p) => p?.platform === PLATFORM_NAME && typeof p.mesh?.keysFile === 'string' && p.mesh.keysFile.trim() === path);
@@ -167,7 +167,7 @@ export class SetupRoutes {
         }),
       );
       // Only its switch list is read, and only from a keys file the settings could use: a .json
-      // file in Homebridge's storage folder, or the one already saved in the settings.
+      // file in the plugin's folder in Homebridge's storage, or the one already saved in the settings.
       const asked = typeof body?.keysFile === 'string' ? body.keysFile.trim() : '';
       const keysFile = asked.startsWith('/') && asked.endsWith('.json') && this.mayRead(asked) ? asked : this.defaultKeysFile;
       let switches: DiscoveredSwitch[] | null = null;

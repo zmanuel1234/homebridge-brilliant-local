@@ -37,7 +37,9 @@ with npm trusted publishing: no npm token is stored anywhere.
 - **The panel agent's traffic isn't encrypted.** Every connection proves both sides hold the
   panel's token, and every message is signed and numbered, so nothing can be forged, replayed or
   injected; but someone on your home network could read the lights' names and states. Only the
-  Homebridge computer's address may connect.
+  Homebridge computer's address may connect (agents installed or reinstalled since
+  0.2.0-beta.8); that check is by IP address, so it keeps casual connections out, and the token
+  is what keeps everyone else out.
 - **Mesh replay protection is kept in memory.** Right after Homebridge restarts, one old message
   from each switch played back by someone in Bluetooth range would still be taken.
 - **Dependencies follow their semver ranges** (no lock file is published), as with Homebridge

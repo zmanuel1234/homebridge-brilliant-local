@@ -81,7 +81,7 @@ test('discover: each panel gets a name to suggest from its HomeKit announcement 
   );
   const found = await discoverPanels(30, browser);
   assert.deepEqual(found.map((p) => p.label), ['Brilliant Control 4G (…d4e)', null]);
-  assert.equal(labelFrom({ name: 'Brilliant 3G 27ef4af2ef' }), 'Brilliant Control 3G (…2ef)');
+  assert.equal(labelFrom({ name: 'Brilliant 3G 5f6a7b8c9d' }), 'Brilliant Control 3G (…c9d)');
 });
 
 test('panel name: read from the panel\'s Brilliant app name; any problem just means no name', async () => {

@@ -198,7 +198,7 @@ test('set up a panel: when the agent fails after the switches were read, the key
   assert.deepEqual(answer.switches, [{ address: 31, name: 'Hall', role: 'light' }]);
 });
 
-test('status: only a keys file the settings could use is read: in the storage folder, or the saved one', async () => {
+test('status: only a keys file the settings could use is read: in the plugin\'s storage folder, or the saved one', async () => {
   const { routes, storagePath } = setup();
   assert.match(String((await routes.status({ keysFile: '/etc/shadow' })).keysFile), /brilliant-local\/mesh\.json$/);
   const outside = join(mkdtempSync(join(tmpdir(), 'elsewhere-')), 'keys.json');
@@ -211,7 +211,11 @@ test('status: only a keys file the settings could use is read: in the storage fo
   const saved = await routes.status({ keysFile: outside });
   assert.equal(saved.keysFile, outside, 'the saved keys file is read wherever it is');
   assert.deepEqual(saved.switches, [{ address: 31, name: 'Hall', role: 'light' }]);
-  const inside = join(storagePath, 'other.json');
+  const other = join(storagePath, 'auth.json'); // another file in Homebridge's storage
+  writeFileSync(other, KEYS_TEXT);
+  assert.notEqual((await routes.status({ keysFile: other })).keysFile, other);
+  mkdirSync(join(storagePath, 'brilliant-local'), { recursive: true });
+  const inside = join(storagePath, 'brilliant-local', 'other.json');
   writeFileSync(inside, KEYS_TEXT);
   assert.equal((await routes.status({ keysFile: inside })).keysFile, inside);
 });
