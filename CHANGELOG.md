@@ -1,8 +1,20 @@
 # Changelog
 
-## 0.1.0 - unreleased
+## 0.2.0-beta.1 - 2026-11-29
 
-The skeleton: settings and release tooling, no hardware control yet.
+The Brilliant switches in HomeKit, over Bluetooth mesh, with no panel or cloud in the path. A test version: the mesh layer matches the code that controlled the real switches byte for byte, but this is its first run on real hardware.
+
+- Dimmable lights (on/off, brightness 1–100 % = Brilliant level 10–1000) and motion sensors, for the switches listed in the settings.
+- State follows everything the switches say on the mesh, including their answers to the panels, so changes at the wall, on a panel or in Brilliant's app show at once; every light is also read when the radio connects and every `pollSeconds` (default 300).
+- Commands are retried (new sequence number, same transaction id) until the switch confirms; a switch that doesn't answer, or the radio helper being down, shows as No Response.
+- New radio helper (`helper/`): a small systemd service that owns the Bluetooth adapter and never sees the keys. Install it once (README).
+- The plugin's sequence number is reserved on disk before use, so it's never reused, even after a crash.
+- Writing any switch property except the two motion thresholds is refused in code (none is written in this version).
+- New settings: `mesh.address`, `mesh.radioSocket`, `mesh.pollSeconds`.
+
+## 0.1.0 - 2026-11-28
+
+The skeleton (not released on its own): settings and release tooling, no hardware control.
 
 - One platform, `BrilliantLocal`, with two independent settings sections: `mesh` (the Brilliant switches over Bluetooth mesh) and `panels` (each panel's wired loads through an agent, experimental). Both are off by default.
 - Settings are checked on start; every problem is logged and the setting it concerns is left out. Panel tokens are never logged.
