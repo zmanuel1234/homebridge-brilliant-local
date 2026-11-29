@@ -76,12 +76,17 @@ class EndToEnd(unittest.TestCase):
         self.radio.start_scanning()
         self.server = r.Server(self.path, self.radio, lambda text: None)
         threading.Thread(target=self.server.serve, daemon=True).start()
-        for _ in range(100):
-            if os.path.exists(self.path):
+        # The socket file appears at bind(), a moment before listen(): retry until it accepts.
+        for _ in range(200):
+            self.client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                self.client.connect(self.path)
                 break
-            time.sleep(0.02)
-        self.client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.client.connect(self.path)
+            except (FileNotFoundError, ConnectionRefusedError):
+                self.client.close()
+                time.sleep(0.02)
+        else:
+            self.fail('the helper never started listening')
         self.client.settimeout(3)
         self.buf = b''
 
