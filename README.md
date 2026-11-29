@@ -336,7 +336,7 @@ Home app so each light appears once.
 | One light: "switch N didn't answer" | Range: the computer must hear at least one switch; other switches relay |
 | Switches work but never update from the wall | The helper hears nothing: `journalctl -u brilliant-mesh-radio`; another program may be using the adapter |
 | A panel's lights are **No Response** | The log says why: "nothing is listening" (agent not installed or not running: install it again), "refused the token" (the token in the settings), or a timeout (the panel's address, or a port the panel's firewall blocks: keep a port above 32767, like the default 38765) |
-| More detail | Homebridge's debug mode logs every mesh message the plugin reads |
+| Slow lights, sensors that don't trigger | Turn on debug for the plugin's child bridge. "Mesh timing" lines show each try of each command (waiting, on air, the switch's reply or none); "Mesh heard" lines show every message from the switches with its signal strength (above about -80 dBm is good); "Home asked" and the lines after it show the whole delay |
 
 ## Updates and compatibility
 

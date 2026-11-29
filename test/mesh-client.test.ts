@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MeshClient, MeshTimeoutError, RefusedTargetError } from '../src/mesh/client.js';
+import { MeshClient, MeshTimeoutError, RefusedTargetError, type MeshTrace } from '../src/mesh/client.js';
+import { formatTrace } from '../src/meshLink.js';
 import { loadKeysFile, parseKeys } from '../src/mesh/keys.js';
 import * as msg from '../src/mesh/messages.js';
 import { SequenceStore, SequenceExhaustedError, MAX_SEQ } from '../src/mesh/sequence.js';
@@ -63,6 +64,25 @@ test('client: each transaction gets a new TID; retries of one command keep it, w
   assert.equal(seq.n, 4, 'a fresh sequence number per transmission');
   await client.setOnOff(34, false);
   assert.notEqual(sw.received[3][3], tids[0], 'the next command has a new TID');
+});
+
+test('client: timing trace: each try, with its wait, air time and reply (or none); each message heard, with its signal', async () => {
+  const mesh = new SimulatedMesh();
+  const events: MeshTrace[] = [];
+  const client = new MeshClient(mesh.creds, mesh, new Counter(), { address: PLUGIN, replyTimeoutMs: 50, attempts: 4, trace: (e) => events.push(e) });
+  mesh.addSwitch(34, { drop: 1 });
+  await client.setLevel(34, 600);
+  const tries = events.filter((e) => e.kind === 'attempt');
+  assert.deepEqual(
+    tries.map((e) => [e.target, e.what, e.attempt, e.attempts, e.replyMs === null]),
+    [
+      [34, 'level 600', 1, 4, true],
+      [34, 'level 600', 2, 4, false],
+    ],
+  );
+  for (const t of tries) assert.ok(t.waitedMs >= 0 && t.airMs >= 0 && t.timeoutMs === 50);
+  const heard = events.filter((e) => e.kind === 'heard');
+  assert.ok(heard.some((e) => e.src === 34 && e.dst === PLUGIN && e.rssi === -70 && e.status?.kind === 'level'));
 });
 
 test('client: a switch that never answers fails with a timeout after every attempt', async () => {
@@ -246,4 +266,18 @@ test('keys: the file is checked, problems named, key values never in a message',
   chmodSync(file, 0o600);
   assert.equal(loadKeysFile(file).warning, undefined);
   assert.throws(() => loadKeysFile(join(dir, 'missing.json')), /doesn't exist/);
+});
+
+test('timing lines: readable, with names, percent, signal and the reply or its absence', () => {
+  const names = (a: number) => ({ 31: 'Main Hallway', 35: 'Stairs Top' })[a];
+  const base = { kind: 'attempt' as const, target: 31, attempt: 2, attempts: 4, waitedMs: 12, airMs: 305, timeoutMs: 1500 };
+  assert.equal(
+    formatTrace({ ...base, what: 'level 600', replyMs: 410 }, names, PLUGIN),
+    'Mesh timing: "Main Hallway" (31) 60 %: try 2 of 4, waited 12 ms, on air 305 ms, reply 410 ms after going on air.',
+  );
+  assert.equal(formatTrace({ ...base, what: 'on', replyMs: null }, names, PLUGIN), 'Mesh timing: "Main Hallway" (31) on: try 2 of 4, waited 12 ms, on air 305 ms, no reply within 1500 ms.');
+  const heard = { kind: 'heard' as const, src: 35, dst: 0xffff, rssi: -71, access: Buffer.from('c12008130c0100', 'hex') };
+  assert.equal(formatTrace({ ...heard, status: { kind: 'property', property: msg.PROP_MOTION_DETECTED, value: 1 } }, names, PLUGIN), 'Mesh heard: "Stairs Top" (35) → everyone: motion, signal -71 dBm.');
+  assert.equal(formatTrace({ ...heard, src: 31, dst: PLUGIN, status: { kind: 'level', level: 782 } }, names, PLUGIN), 'Mesh heard: "Main Hallway" (31) → Homebridge: 78 %, signal -71 dBm.');
+  assert.equal(formatTrace({ ...heard, src: 77, dst: 41, rssi: null, status: null }, names, PLUGIN), 'Mesh heard: 77 → 41: c12008130c0100.');
 });

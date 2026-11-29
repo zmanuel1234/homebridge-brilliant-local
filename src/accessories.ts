@@ -27,7 +27,7 @@ export class MeshLight {
   private on: boolean | null = null;
   private brightness = 100;
   private brightnessTimer: NodeJS.Timeout | null = null;
-  private pendingBrightness: { value: number; done: Array<(err?: Error) => void> } | null = null;
+  private pendingBrightness: { value: number; done: Array<(err?: Error) => void>; asked: number } | null = null;
 
   constructor(
     private readonly api: API,
@@ -79,13 +79,15 @@ export class MeshLight {
   private setOn(value: CharacteristicValue): Promise<void> {
     const want = value === true || value === 1;
     if (!this.link.isUp) return Promise.reject(this.unavailable());
+    const asked = Date.now();
+    this.log.debug(`[${this.light.name}] Home asked: ${want ? 'on' : 'off'}.`);
     const work = this.link.client.setOnOff(this.light.address, want).then(
       (on) => {
         this.on = on;
-        this.log.debug(`[${this.light.name}] ${on ? 'On' : 'Off'}.`);
+        this.log.debug(`[${this.light.name}] ${on ? 'On' : 'Off'}, ${Date.now() - asked} ms after Home asked.`);
       },
       (err: Error) => {
-        this.log.warn(`[${this.light.name}] Couldn't turn ${want ? 'on' : 'off'}: ${err.message}.`);
+        this.log.warn(`[${this.light.name}] Couldn't turn ${want ? 'on' : 'off'} (after ${Date.now() - asked} ms): ${err.message}.`);
         throw this.unavailable();
       },
     );
@@ -102,8 +104,9 @@ export class MeshLight {
         this.pendingBrightness.value = percent;
         this.pendingBrightness.done.push(done);
       } else {
-        this.pendingBrightness = { value: percent, done: [done] };
+        this.pendingBrightness = { value: percent, done: [done], asked: Date.now() };
       }
+      this.log.debug(`[${this.light.name}] Home asked: ${percent} %.`);
       if (this.brightnessTimer) clearTimeout(this.brightnessTimer);
       this.brightnessTimer = setTimeout(() => void this.sendBrightness(), this.brightnessDelayMs);
     });
@@ -116,6 +119,7 @@ export class MeshLight {
     this.brightnessTimer = null;
     if (!pending) return;
     let error: Error | undefined;
+    this.log.debug(`[${this.light.name}] Sending ${pending.value} % (the last of ${pending.done.length} value(s) Home sent), ${Date.now() - pending.asked} ms after Home first asked.`);
     try {
       if (pending.value === 0) {
         this.on = await this.link.client.setOnOff(this.light.address, false);
@@ -123,8 +127,9 @@ export class MeshLight {
         const level = await this.link.client.setLevel(this.light.address, percentToLevel(pending.value));
         this.brightness = Math.max(1, levelToPercent(level));
       }
+      this.log.debug(`[${this.light.name}] ${pending.value} % confirmed, ${Date.now() - pending.asked} ms after Home first asked.`);
     } catch (err) {
-      this.log.warn(`[${this.light.name}] Couldn't set the brightness to ${pending.value} %: ${(err as Error).message}.`);
+      this.log.warn(`[${this.light.name}] Couldn't set the brightness to ${pending.value} % (after ${Date.now() - pending.asked} ms): ${(err as Error).message}.`);
       error = this.unavailable();
     }
     for (const done of pending.done) done(error);
