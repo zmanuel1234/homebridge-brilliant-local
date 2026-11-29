@@ -165,8 +165,8 @@ class Radio:
             except socket.timeout:
                 continue
             except OSError as e:
-                self.log('the Bluetooth adapter stopped answering: %s' % e)
-                os._exit(3)  # systemd restarts the service
+                self.fatal('the Bluetooth adapter stopped answering: %s' % e)
+                return
             if not p:
                 continue
             r = command_result(p)
@@ -216,8 +216,17 @@ class Radio:
         while True:
             time.sleep(quiet_s / 2)
             if time.monotonic() - self.last_report > quiet_s:
-                self.command(OCF_SET_SCAN_ENABLE, b'\x01\x00')
+                try:
+                    self.command(OCF_SET_SCAN_ENABLE, b'\x01\x00')
+                except OSError as e:
+                    self.fatal('the Bluetooth adapter stopped answering: %s' % e)
                 self.last_report = time.monotonic()
+
+    def fatal(self, why):
+        """The adapter is gone or was reset (its scan and advertising settings with it): exit, so
+        systemd restarts the helper and everything is set up again. Replaced in tests."""
+        self.log(why)
+        os._exit(3)
 
     def send(self, pdu):
         """Advertises one PDU for advertise_ms; returns an error message or None."""
@@ -273,7 +282,16 @@ class Server:
     def sender(self):
         while True:
             client, req_id, pdu = self.jobs.get()
-            error = self.radio.send(pdu)
+            try:
+                error = self.radio.send(pdu)
+            except OSError as e:
+                # The adapter went away (powered off, reset, bluetoothd restarted): a restart is
+                # the only way to get it back in a known state.
+                self.reply(client, {'ev': 'sent', 'id': req_id, 'ok': False, 'error': 'the Bluetooth adapter failed'})
+                self.radio.fatal('sending failed, the Bluetooth adapter stopped answering: %s' % e)
+                continue
+            except Exception as e:  # never let the sender thread die: nothing would be sent again
+                error = 'unexpected error: %s' % e
             self.reply(client, {'ev': 'sent', 'id': req_id, 'ok': error is None, **({'error': error} if error else {})})
             if error:
                 self.log(error)

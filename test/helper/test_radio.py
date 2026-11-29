@@ -129,6 +129,24 @@ class EndToEnd(unittest.TestCase):
         got = [self.line(), self.line()]
         self.assertIn({'ev': 'sent', 'id': 9, 'ok': True}, got)
 
+    def test_an_adapter_failure_while_sending_exits_for_a_restart(self):
+        self.line()
+        exits = []
+        self.radio.fatal = lambda why: exits.append(why)
+        real_send = self.radio.send
+
+        def failing_send(pdu):
+            self.radio.send = real_send
+            raise OSError(100, 'Network is down')  # what the HCI socket raises when the adapter goes down
+
+        self.radio.send = failing_send
+        self.client.sendall(json.dumps({'op': 'send', 'id': 3, 'pdu': PDU.hex()}).encode() + b'\n')
+        self.assertEqual(self.line(), {'ev': 'sent', 'id': 3, 'ok': False, 'error': 'the Bluetooth adapter failed'})
+        self.assertEqual(len(exits), 1, 'the helper exits so systemd restarts it')
+        self.client.sendall(json.dumps({'op': 'send', 'id': 4, 'pdu': PDU.hex()}).encode() + b'\n')
+        got = [self.line(), self.line()]
+        self.assertIn({'ev': 'sent', 'id': 4, 'ok': True}, got, 'and the sender thread is still alive')
+
     def test_socket_is_owner_and_group_only(self):
         self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o660)
 

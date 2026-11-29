@@ -67,6 +67,23 @@ test('client: with the radio down, commands fail with the radio error', async ()
   await assert.rejects(client.setOnOff(31, true), /not connected/);
 });
 
+test('client: the reply timeout runs from the actual send, so queued commands are not retried for nothing', async () => {
+  const { mesh, client } = setup();
+  mesh.sendDelayMs = 80; // longer than the 50 ms reply timeout, as 300 ms sends are longer than a scene's queue allows
+  for (const a of [31, 34, 36, 38, 50]) mesh.addSwitch(a);
+  await Promise.all([31, 34, 36, 38, 50].map((a) => client.setOnOff(a, true)));
+  assert.equal(mesh.sent.length, 5, 'one send per command, no retries');
+});
+
+test('client: a failure that is not the radio (the sequence file) is not retried', async () => {
+  const mesh = new SimulatedMesh();
+  mesh.addSwitch(31);
+  const failing = { take: (): number => { throw new Error('EROFS: read-only file system'); } };
+  const client = new MeshClient(mesh.creds, mesh, failing, { address: PLUGIN, replyTimeoutMs: 50 });
+  await assert.rejects(client.setOnOff(31, true), /read-only file system/);
+  assert.equal(mesh.sent.length, 0);
+});
+
 test('client: statuses sent to the panels update state too (wall and panel changes)', () => {
   const { mesh, client } = setup();
   const seen: string[] = [];
