@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.9 - 2026-11-29
+
+Examples and tests use made-up names and IDs.
+
+- The same plugin as 0.2.0-beta.8, with made-up room, light and device names in the examples and tests; the earlier releases were withdrawn. Coming from 0.2.0-beta.8: nothing to do. From an earlier version: see 0.2.0-beta.8 below (run the radio service command again and install each panel's agent again).
+
 ## 0.2.0-beta.8 - 2026-11-29
 
 Security hardening for the radio service, the panel agent, panel logins and the mesh. After updating, run the radio service command from the Setup tab again and install each panel's agent again.
