@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""Radio helper for homebridge-brilliant-local.
+
+Owns the Bluetooth adapter and moves Bluetooth mesh network PDUs on and off the air (the mesh
+advertising bearer, AD type 0x2A). It never sees a key: the plugin encrypts and decrypts.
+It runs as its own small service so the plugin doesn't need raw Bluetooth permissions, and a
+radio problem can't take Homebridge down.
+
+The radio code is the proven code from the author's Raspberry Pi test scripts (raw HCI socket,
+legacy LE scan and advertising commands, legacy and extended advertising reports), with
+bluetoothd left running.
+
+Protocol: one JSON object per line on a unix socket (see src/mesh/radio.ts).
+Python 3.9 or later, standard library only.
+"""
+import argparse
+import json
+import os
+import queue
+import socket
+import struct
+import sys
+import threading
+import time
+
+PROTOCOL_VERSION = 1
+MESH_MESSAGE_AD = 0x2A
+
+# HCI
+PKT_COMMAND, PKT_EVENT = 0x01, 0x04
+EV_COMMAND_COMPLETE, EV_COMMAND_STATUS, EV_LE_META = 0x0E, 0x0F, 0x3E
+LE_ADV_REPORT, LE_EXT_ADV_REPORT = 0x02, 0x0D
+OGF_LE = 0x08
+OCF_SET_ADV_PARAMS, OCF_SET_ADV_DATA, OCF_SET_ADV_ENABLE = 0x0006, 0x0008, 0x000A
+OCF_SET_SCAN_PARAMS, OCF_SET_SCAN_ENABLE = 0x000B, 0x000C
+ADV_NONCONN_IND = 0x03
+FALLBACK_INTERVAL = 0x00A0  # 100 ms: what the proven test scripts used
+
+
+def le_opcode(ocf):
+    return (OGF_LE << 10) | ocf
+
+
+def command_packet(ocf, params=b''):
+    return struct.pack('<BHB', PKT_COMMAND, le_opcode(ocf), len(params)) + params
+
+
+def adv_params(interval_units):
+    """Non-connectable advertising on all three channels, public address, no filter."""
+    return struct.pack('<HHBBB6sBB', interval_units, interval_units, ADV_NONCONN_IND, 0, 0, bytes(6), 0x07, 0)
+
+
+def adv_data(pdu):
+    ad = bytes([len(pdu) + 1, MESH_MESSAGE_AD]) + pdu
+    return bytes([len(ad)]) + ad.ljust(31, b'\x00')
+
+
+def scan_params(interval_units=0x0030, window_units=0x0030):
+    """Passive scan, 30 ms of every 30 ms (continuous), public address, accept all."""
+    return struct.pack('<BHHBB', 0, interval_units, window_units, 0, 0)
+
+
+def ad_structures(data):
+    i = 0
+    while i < len(data) and data[i]:
+        yield data[i + 1:i + 1 + data[i]]
+        i += 1 + data[i]
+
+
+def mesh_pdus_in_event(packet):
+    """(pdu, rssi) for every mesh message in an LE advertising report event packet."""
+    if len(packet) < 5 or packet[0] != PKT_EVENT or packet[1] != EV_LE_META:
+        return []
+    sub, b = packet[3], packet[4:]
+    found = []
+    try:
+        if sub == LE_ADV_REPORT:
+            i = 1
+            for _ in range(b[0]):
+                dl = b[i + 8]
+                data = b[i + 9:i + 9 + dl]
+                rssi = struct.unpack('b', b[i + 9 + dl:i + 10 + dl])[0] if i + 10 + dl <= len(b) else 0
+                found += [(ad[1:], rssi) for ad in ad_structures(data) if ad and ad[0] == MESH_MESSAGE_AD]
+                i += 10 + dl
+        elif sub == LE_EXT_ADV_REPORT:
+            i = 1
+            for _ in range(b[0]):
+                dl = b[i + 23]
+                rssi = struct.unpack('b', b[i + 13:i + 14])[0]
+                data = b[i + 24:i + 24 + dl]
+                found += [(ad[1:], rssi) for ad in ad_structures(data) if ad and ad[0] == MESH_MESSAGE_AD]
+                i += 24 + dl
+    except (IndexError, struct.error):
+        return found
+    return [(pdu, rssi) for pdu, rssi in found if 14 <= len(pdu) <= 29]
+
+
+def is_advertising_report(packet):
+    return len(packet) >= 4 and packet[0] == PKT_EVENT and packet[1] == EV_LE_META and packet[3] in (LE_ADV_REPORT, LE_EXT_ADV_REPORT)
+
+
+def command_result(packet):
+    """(opcode, status) for Command Complete / Command Status events, else None."""
+    if len(packet) >= 7 and packet[0] == PKT_EVENT and packet[1] == EV_COMMAND_COMPLETE:
+        return struct.unpack('<H', packet[4:6])[0], packet[6]
+    if len(packet) >= 7 and packet[0] == PKT_EVENT and packet[1] == EV_COMMAND_STATUS:
+        return struct.unpack('<H', packet[5:7])[0], packet[3]
+    return None
+
+
+class FakeController(threading.Thread):
+    """A stand-in for the Bluetooth controller (--fake-controller), for tests: it answers every
+    command with success and 'hears' what it advertises, so a PDU sent comes back as received."""
+
+    def __init__(self, sock):
+        super().__init__(daemon=True)
+        self.sock = sock
+        self.adv = b''
+        self.commands = []
+
+    def run(self):
+        while True:
+            try:
+                p = self.sock.recv(300)
+            except OSError:
+                return
+            if not p:
+                return
+            if p[0] != PKT_COMMAND or len(p) < 4:
+                continue
+            opcode, plen = struct.unpack('<HB', p[1:4])
+            params = p[4:4 + plen]
+            self.commands.append((opcode, params))
+            self.sock.send(bytes([PKT_EVENT, EV_COMMAND_COMPLETE, 4, 1]) + struct.pack('<H', opcode) + b'\x00')
+            if opcode == le_opcode(OCF_SET_ADV_DATA):
+                self.adv = params[1:1 + params[0]]
+            elif opcode == le_opcode(OCF_SET_ADV_ENABLE) and params[:1] == b'\x01' and self.adv:
+                report = bytes([1, 0x03, 0x00]) + bytes(6) + bytes([len(self.adv)]) + self.adv + struct.pack('b', -60)
+                self.sock.send(bytes([PKT_EVENT, EV_LE_META, len(report) + 1, LE_ADV_REPORT]) + report)
+
+
+def open_hci(index):
+    s = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI)
+    s.bind((index,))
+    # Linux's values (0 and 2) when this Python doesn't name them.
+    s.setsockopt(getattr(socket, 'SOL_HCI', 0), getattr(socket, 'HCI_FILTER', 2), struct.pack('<IIIHxx', 1 << 4, 0xFFFFFFFF, 0xFFFFFFFF, 0))
+    return s
+
+
+class Radio:
+    def __init__(self, hci, log, interval_ms=30, advertise_ms=300):
+        self.hci = hci
+        self.log = log
+        self.interval_units = max(0x20, min(0x4000, round(interval_ms / 0.625)))
+        self.advertise_s = advertise_ms / 1000.0
+        self.results = queue.Queue()
+        self.on_pdu = lambda pdu, rssi: None
+        self.last_report = time.monotonic()
+        self.lock = threading.Lock()
+
+    def reader(self):
+        while True:
+            try:
+                p = self.hci.recv(300)
+            except socket.timeout:
+                continue
+            except OSError as e:
+                self.log('the Bluetooth adapter stopped answering: %s' % e)
+                os._exit(3)  # systemd restarts the service
+            if not p:
+                continue
+            r = command_result(p)
+            if r:
+                self.results.put(r)
+            elif is_advertising_report(p):
+                self.last_report = time.monotonic()
+                for pdu, rssi in mesh_pdus_in_event(p):
+                    self.on_pdu(pdu, rssi)
+
+    def command(self, ocf, params=b'', timeout=1.0):
+        """Sends an LE command and returns its status (0 = OK), or None without an answer."""
+        op = le_opcode(ocf)
+        with self.lock:
+            while not self.results.empty():
+                self.results.get_nowait()
+            self.hci.send(command_packet(ocf, params))
+            end = time.monotonic() + timeout
+            while True:
+                left = end - time.monotonic()
+                if left <= 0:
+                    return None
+                try:
+                    got_op, status = self.results.get(timeout=left)
+                except queue.Empty:
+                    return None
+                if got_op == op:
+                    return status
+
+    def start_scanning(self):
+        self.command(OCF_SET_SCAN_ENABLE, b'\x00\x00')
+        self.command(OCF_SET_ADV_ENABLE, b'\x00')
+        params = self.command(OCF_SET_SCAN_PARAMS, scan_params())
+        enable = self.command(OCF_SET_SCAN_ENABLE, b'\x01\x00')
+        if enable not in (0, 0x0C):  # 0x0C: already scanning
+            self.log('could not start scanning (status %s, %s)' % (params, enable))
+        status = self.command(OCF_SET_ADV_PARAMS, adv_params(self.interval_units))
+        if status != 0 and self.interval_units != FALLBACK_INTERVAL:
+            self.interval_units = FALLBACK_INTERVAL
+            status = self.command(OCF_SET_ADV_PARAMS, adv_params(self.interval_units))
+        if status != 0:
+            self.log('could not set the advertising parameters (status %s)' % status)
+
+    def keep_scanning(self, quiet_s=60):
+        """Re-enables scanning when nothing has been heard for a while: another program using the
+        adapter (bluetoothd, for one) may have turned it off."""
+        while True:
+            time.sleep(quiet_s / 2)
+            if time.monotonic() - self.last_report > quiet_s:
+                self.command(OCF_SET_SCAN_ENABLE, b'\x01\x00')
+                self.last_report = time.monotonic()
+
+    def send(self, pdu):
+        """Advertises one PDU for advertise_ms; returns an error message or None."""
+        status = self.command(OCF_SET_ADV_DATA, adv_data(pdu))
+        if status != 0:
+            return 'set advertising data failed (status %s)' % status
+        status = self.command(OCF_SET_ADV_ENABLE, b'\x01')
+        if status != 0:
+            return 'start advertising failed (status %s)' % status
+        time.sleep(self.advertise_s)
+        self.command(OCF_SET_ADV_ENABLE, b'\x00')
+        return None
+
+
+class Server:
+    """The unix socket the plugin connects to. Sends are done one at a time, in order."""
+
+    def __init__(self, path, radio, log):
+        self.path = path
+        self.radio = radio
+        self.log = log
+        self.clients = []
+        self.clients_lock = threading.Lock()
+        self.jobs = queue.Queue()
+        self.recent = {}
+        radio.on_pdu = self.heard
+
+    def broadcast(self, obj):
+        line = (json.dumps(obj, separators=(',', ':')) + '\n').encode()
+        with self.clients_lock:
+            for c in list(self.clients):
+                try:
+                    c.sendall(line)
+                except OSError:
+                    self.clients.remove(c)
+
+    def reply(self, client, obj):
+        try:
+            client.sendall((json.dumps(obj, separators=(',', ':')) + '\n').encode())
+        except OSError:
+            pass
+
+    def heard(self, pdu, rssi):
+        # Every advertisement is heard several times (3 channels, repeats): pass each PDU on once.
+        now = time.monotonic()
+        if now - self.recent.get(pdu, -10) < 2:
+            return
+        self.recent[pdu] = now
+        if len(self.recent) > 500:
+            self.recent = {k: t for k, t in self.recent.items() if now - t < 2}
+        self.broadcast({'ev': 'rx', 'pdu': pdu.hex(), 'rssi': rssi})
+
+    def sender(self):
+        while True:
+            client, req_id, pdu = self.jobs.get()
+            error = self.radio.send(pdu)
+            self.reply(client, {'ev': 'sent', 'id': req_id, 'ok': error is None, **({'error': error} if error else {})})
+            if error:
+                self.log(error)
+
+    def handle_client(self, client):
+        # Listed before the hello, so nothing heard after the hello can be missed.
+        with self.clients_lock:
+            self.clients.append(client)
+            self.reply(client, {'ev': 'hello', 'version': PROTOCOL_VERSION})
+        buf = b''
+        try:
+            while True:
+                chunk = client.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+                if len(buf) > 65536:
+                    break
+                while b'\n' in buf:
+                    line, buf = buf.split(b'\n', 1)
+                    self.request(client, line)
+        except OSError:
+            pass
+        finally:
+            with self.clients_lock:
+                if client in self.clients:
+                    self.clients.remove(client)
+            client.close()
+
+    def request(self, client, line):
+        try:
+            msg = json.loads(line)
+            if msg.get('op') != 'send':
+                raise ValueError('unknown op')
+            pdu = bytes.fromhex(msg['pdu'])
+            req_id = msg['id']
+            if not 14 <= len(pdu) <= 29 or not isinstance(req_id, int):
+                raise ValueError('bad send request')
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.reply(client, {'ev': 'error', 'message': 'ignored a malformed request'})
+            return
+        self.jobs.put((client, req_id, pdu))
+
+    def serve(self):
+        try:
+            os.unlink(self.path)
+        except FileNotFoundError:
+            pass
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        old = os.umask(0o117)  # owner and group only
+        try:
+            srv.bind(self.path)
+        finally:
+            os.umask(old)
+        srv.listen(4)
+        threading.Thread(target=self.sender, daemon=True).start()
+        self.log('ready on %s' % self.path)
+        while True:
+            client, _ = srv.accept()
+            threading.Thread(target=self.handle_client, args=(client,), daemon=True).start()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='Bluetooth mesh radio helper for homebridge-brilliant-local')
+    ap.add_argument('--socket', default='/run/brilliant-mesh/radio.sock', help='unix socket for the plugin')
+    ap.add_argument('--hci', type=int, default=0, help='Bluetooth adapter number (0 = hci0)')
+    ap.add_argument('--interval-ms', type=float, default=30, help='advertising interval while sending')
+    ap.add_argument('--advertise-ms', type=int, default=300, help='how long each PDU is advertised')
+    ap.add_argument('--fake-controller', action='store_true', help='no Bluetooth: a simulated controller, for tests')
+    args = ap.parse_args(argv)
+
+    def log(text):
+        print('brilliant-mesh-radio: %s' % text, file=sys.stderr, flush=True)
+
+    if args.fake_controller:
+        hci, controller_side = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        FakeController(controller_side).start()
+    else:
+        try:
+            hci = open_hci(args.hci)
+        except OSError as e:
+            log('cannot open hci%d: %s (the service needs CAP_NET_RAW and CAP_NET_ADMIN)' % (args.hci, e))
+            return 2
+    hci.settimeout(0.5)
+    radio = Radio(hci, log, args.interval_ms, args.advertise_ms)
+    threading.Thread(target=radio.reader, daemon=True).start()
+    radio.start_scanning()
+    threading.Thread(target=radio.keep_scanning, daemon=True).start()
+    server = Server(args.socket, radio, log)
+
+    def log_and_tell(text):
+        log(text)
+        server.broadcast({'ev': 'error', 'message': text})
+
+    radio.log = log_and_tell
+    server.serve()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

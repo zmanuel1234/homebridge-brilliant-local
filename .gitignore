@@ -21,3 +21,4 @@ dist/
 !/test/hbConfig/config.json
 coverage/
 *.tsbuildinfo
+__pycache__/

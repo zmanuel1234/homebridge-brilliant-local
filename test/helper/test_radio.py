@@ -1,0 +1,132 @@
+"""Tests for helper/brilliant_mesh_radio.py, run by test/radio-helper.test.ts (npm test).
+Python 3.9 or later, standard library only:  python3 -m unittest discover -s test/helper"""
+import json
+import os
+import socket
+import struct
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'helper'))
+import brilliant_mesh_radio as r  # noqa: E402
+
+PDU = bytes.fromhex('68eca487516765b5e5bfdacbaf6cb7fb6bff871f035444ce83a670df')  # 28 bytes
+
+
+def legacy_report(data, rssi=-70):
+    report = bytes([1, 0x03, 0x00]) + bytes(6) + bytes([len(data)]) + data + struct.pack('b', rssi)
+    return bytes([r.PKT_EVENT, r.EV_LE_META, len(report) + 1, r.LE_ADV_REPORT]) + report
+
+
+def extended_report(data, rssi=-80):
+    one = struct.pack('<HB6sBBBbbHB6sB', 0x0010, 0, bytes(6), 1, 0, 0xFF, 127, rssi, 0, 0, bytes(6), len(data)) + data
+    report = bytes([1]) + one
+    return bytes([r.PKT_EVENT, r.EV_LE_META, len(report) + 1, r.LE_EXT_ADV_REPORT]) + report
+
+
+def mesh_ad(pdu):
+    return bytes([len(pdu) + 1, 0x2A]) + pdu
+
+
+class Packets(unittest.TestCase):
+    def test_commands_are_the_proven_bytes(self):
+        # mesh_test.py: cmd(0x06, struct.pack('<HHBBB6sBB', 0x00a0, 0x00a0, 0x03, 0, 0, bytes(6), 0x07, 0))
+        self.assertEqual(r.command_packet(r.OCF_SET_ADV_PARAMS, r.adv_params(0x00A0)),
+                         bytes([1, 0x06, 0x20, 15]) + struct.pack('<HHBBB6sBB', 0x00A0, 0x00A0, 0x03, 0, 0, bytes(6), 0x07, 0))
+        # the advertising data: length, then [len, 0x2A, pdu], padded to 31 bytes
+        data = r.adv_data(PDU)
+        self.assertEqual(len(data), 32)
+        self.assertEqual(data[0], len(PDU) + 2)
+        self.assertEqual(data[1:3], bytes([len(PDU) + 1, 0x2A]))
+        self.assertEqual(data[3:3 + len(PDU)], PDU)
+        self.assertEqual(r.scan_params(), struct.pack('<BHHBB', 0, 0x0030, 0x0030, 0, 0))
+
+    def test_mesh_pdus_from_legacy_and_extended_reports(self):
+        other = bytes([2, 0x01, 0x06])  # a flags AD structure first
+        self.assertEqual(r.mesh_pdus_in_event(legacy_report(other + mesh_ad(PDU), -71)), [(PDU, -71)])
+        self.assertEqual(r.mesh_pdus_in_event(extended_report(mesh_ad(PDU), -85)), [(PDU, -85)])
+
+    def test_other_advertisements_and_garbage_are_ignored(self):
+        self.assertEqual(r.mesh_pdus_in_event(legacy_report(bytes([3, 0x2B, 1, 2]))), [])  # a mesh beacon
+        self.assertEqual(r.mesh_pdus_in_event(legacy_report(mesh_ad(PDU[:10]))), [])     # too short
+        self.assertEqual(r.mesh_pdus_in_event(legacy_report(mesh_ad(PDU))[:20]), [])       # truncated
+        self.assertEqual(r.mesh_pdus_in_event(b'\x04\x0e\x04\x01\x06\x20\x00'), [])
+
+    def test_command_results(self):
+        self.assertEqual(r.command_result(b'\x04\x0e\x04\x01\x06\x20\x00'), (0x2006, 0))
+        self.assertEqual(r.command_result(b'\x04\x0f\x04\x0c\x01\x0a\x20'), (0x200A, 0x0C))
+        self.assertIsNone(r.command_result(legacy_report(mesh_ad(PDU))))
+
+
+class EndToEnd(unittest.TestCase):
+    """The helper with its fake controller, through its unix socket, as the plugin uses it."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.path = os.path.join(self.dir, 'radio.sock')
+        hci, controller = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        self.controller = r.FakeController(controller)
+        self.controller.start()
+        hci.settimeout(0.5)
+        self.radio = r.Radio(hci, lambda text: None, interval_ms=30, advertise_ms=20)
+        threading.Thread(target=self.radio.reader, daemon=True).start()
+        self.radio.start_scanning()
+        self.server = r.Server(self.path, self.radio, lambda text: None)
+        threading.Thread(target=self.server.serve, daemon=True).start()
+        for _ in range(100):
+            if os.path.exists(self.path):
+                break
+            time.sleep(0.02)
+        self.client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.client.connect(self.path)
+        self.client.settimeout(3)
+        self.buf = b''
+
+    def tearDown(self):
+        self.client.close()
+
+    def line(self):
+        while b'\n' not in self.buf:
+            self.buf += self.client.recv(4096)
+        line, self.buf = self.buf.split(b'\n', 1)
+        return json.loads(line)
+
+    def test_hello_send_and_hear(self):
+        self.assertEqual(self.line(), {'ev': 'hello', 'version': 1})
+        self.client.sendall(json.dumps({'op': 'send', 'id': 7, 'pdu': PDU.hex()}).encode() + b'\n')
+        got = [self.line(), self.line()]
+        self.assertIn({'ev': 'sent', 'id': 7, 'ok': True}, got)
+        self.assertIn({'ev': 'rx', 'pdu': PDU.hex(), 'rssi': -60}, got)
+        opcodes = [op for op, _ in self.controller.commands]
+        self.assertIn(r.le_opcode(r.OCF_SET_SCAN_ENABLE), opcodes)
+        self.assertEqual(opcodes[-3:], [r.le_opcode(r.OCF_SET_ADV_DATA), r.le_opcode(r.OCF_SET_ADV_ENABLE), r.le_opcode(r.OCF_SET_ADV_ENABLE)])
+        adv_params = [p for op, p in self.controller.commands if op == r.le_opcode(r.OCF_SET_ADV_PARAMS)]
+        self.assertEqual(struct.unpack('<H', adv_params[-1][:2])[0], 48, '30 ms in 0.625 ms units')
+
+    def test_the_same_pdu_heard_again_is_passed_on_once(self):
+        self.line()
+        self.server.heard(PDU, -70)
+        self.server.heard(PDU, -75)
+        self.assertEqual(self.line(), {'ev': 'rx', 'pdu': PDU.hex(), 'rssi': -70})
+        self.client.settimeout(0.3)
+        with self.assertRaises(socket.timeout):
+            self.line()
+
+    def test_malformed_requests_are_answered_not_fatal(self):
+        self.line()
+        for bad in [b'not json', b'{"op":"other"}', b'{"op":"send","id":1,"pdu":"zz"}', b'{"op":"send","id":1,"pdu":"0102"}']:
+            self.client.sendall(bad + b'\n')
+            self.assertEqual(self.line()['ev'], 'error')
+        self.client.sendall(json.dumps({'op': 'send', 'id': 9, 'pdu': PDU.hex()}).encode() + b'\n')
+        got = [self.line(), self.line()]
+        self.assertIn({'ev': 'sent', 'id': 9, 'ok': True}, got)
+
+    def test_socket_is_owner_and_group_only(self):
+        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o660)
+
+
+if __name__ == '__main__':
+    unittest.main()

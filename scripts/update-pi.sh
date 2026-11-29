@@ -44,6 +44,9 @@ gh release download "$tag" --repo "$REPO" --pattern '*.tgz' --pattern SHA256SUMS
 tgz="$(cd "$work" && ls ./*.tgz)"
 tgz="${tgz#./}"
 
+helper="$HB_DIR/node_modules/$NAME/helper/brilliant_mesh_radio.py"
+helper_before="$(sha256sum "$helper" 2>/dev/null | cut -d' ' -f1 || true)"
+
 mkdir -p "$HB_DIR/packages"
 cp "$work/$tgz" "$HB_DIR/packages/$tgz"
 npm --prefix "$HB_DIR" install --omit=dev --no-audit --no-fund "$HB_DIR/packages/$tgz"
@@ -54,3 +57,7 @@ find "$HB_DIR/packages" -maxdepth 1 -name "$NAME-*.tgz" ! -name "$tgz" -delete
 now="$(node -p "require('$HB_DIR/node_modules/$NAME/package.json').version")"
 echo "Done: $NAME $now is installed."
 echo "Restart its child bridge (or Homebridge) from the Homebridge UI to load it."
+helper_after="$(sha256sum "$helper" 2>/dev/null | cut -d' ' -f1 || true)"
+if [ -n "$helper_before" ] && [ "$helper_before" != "$helper_after" ]; then
+  echo "The radio helper changed too: sudo systemctl restart brilliant-mesh-radio"
+fi
