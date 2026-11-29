@@ -223,11 +223,11 @@
       return rows.get(host);
     };
 
-    let lastFound = 0; // panels the last search found, for its message
+    let searched = []; // the addresses the last search found, for its message
     function renderPanels() {
-      if (lastFound) {
-        const notSet = found.filter((f) => !devices().some((d) => d && d.host === f.host)).length;
-        message($('bl-find-result'), true, 'Found ' + lastFound + ' panel(s)' + (notSet ? ', ' + notSet + ' not set up yet.' : ', all set up.'));
+      if (searched.length) {
+        const notSet = searched.filter((h) => !devices().some((d) => d && d.host === h)).length;
+        message($('bl-find-result'), true, 'Found ' + searched.length + ' panel(s)' + (notSet ? ', ' + notSet + ' not set up yet.' : ', all set up.'));
       }
       const box = $('bl-panels');
       box.replaceChildren();
@@ -344,9 +344,9 @@
       homebridge.hideSpinner();
       $('bl-find').disabled = false;
       if (answer.ok) found = answer.panels;
-      const fresh = (answer.panels || []).filter((p) => !devices().some((d) => d.host === p.host)).length;
-      message($('bl-find-result'), answer.ok && !!answer.panels.length, answer.ok ? (answer.message || ('Found ' + answer.panels.length + ' panel(s)' + (fresh ? ', ' + fresh + ' not set up yet.' : ', all set up.'))) : answer.message);
-      lastFound = answer.ok ? answer.panels.length : 0;
+      searched = answer.ok ? answer.panels.map((p) => p.host) : [];
+      // With panels found, renderPanels() below writes the message (and keeps it current).
+      if (!searched.length) message($('bl-find-result'), false, answer.message || 'No panels found.');
       renderPanels();
     });
 
