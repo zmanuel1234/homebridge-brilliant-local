@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.13 - 2026-11-29
+
+First release on npm.
 
 - Ready for npm: the package is no longer marked private (it's published only once the repository is public).
 - The README has the plugin's logo, badges and Sponsor / Buy me a coffee links, like the author's other plugins; more npm keywords; issue forms point to Troubleshooting; the README has a Contents list.
