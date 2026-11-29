@@ -1,0 +1,171 @@
+// What the settings page asks the plugin's settings server to do. Each answer is { ok, message }
+// plus data; passwords are used for the one request they come with and never kept, logged or
+// sent back, and the mesh keys never leave the keys file.
+import { readFileSync } from 'node:fs';
+import { isIPv4 } from 'node:net';
+import { join } from 'node:path';
+
+import { DEFAULT_PANEL_PORT } from '../config.js';
+import { parseDevices, type DiscoveredSwitch } from '../mesh/devices.js';
+import { discoverPanels, type FoundPanel } from '../setup/discover.js';
+import { writeKeysFile } from '../setup/files.js';
+import { helperStatus, installCommand, type HelperStatus } from '../setup/helper.js';
+import { installAgent, isOpen, newToken, readMesh, uninstallAgent, type AgentInstall, type MeshRead } from '../setup/panel.js';
+import { connectPanel, type PanelShell } from '../setup/shell.js';
+
+export interface Deps {
+  storagePath: string;
+  discover: () => Promise<FoundPanel[]>;
+  connect: (host: string, password: string) => Promise<PanelShell>;
+  readMesh: (shell: PanelShell) => Promise<MeshRead>;
+  installAgent: (shell: PanelShell, token: string, port: number) => Promise<AgentInstall>;
+  uninstallAgent: (shell: PanelShell) => Promise<void>;
+  isOpen: (host: string, port: number) => Promise<boolean>;
+  helperStatus: () => Promise<HelperStatus>;
+  /** The command that installs the radio service, for the page to show. */
+  helperCommand: () => string;
+  writeKeysFile: (storagePath: string, text: string) => string;
+}
+
+export const realDeps = (storagePath: string): Deps => ({
+  storagePath,
+  discover: () => discoverPanels(),
+  connect: (host, password) => connectPanel(host, password),
+  readMesh: (shell) => readMesh(shell),
+  installAgent: (shell, token, port) => installAgent(shell, token, port),
+  uninstallAgent: (shell) => uninstallAgent(shell),
+  isOpen: (host, port) => isOpen(host, port),
+  helperStatus: () => helperStatus(),
+  helperCommand: () => installCommand(),
+  writeKeysFile,
+});
+
+type Body = Record<string, unknown> | undefined;
+export interface Answer {
+  ok: boolean;
+  message: string;
+  [key: string]: unknown;
+}
+
+const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+
+function host(body: Body): string {
+  const h = typeof body?.host === 'string' ? body.host.trim() : '';
+  if (!isIPv4(h) && !HOST.test(h)) throw new Error("the panel's address isn't a valid IP address or host name");
+  return h;
+}
+
+function port(body: Body): number {
+  const p = body?.port ?? DEFAULT_PANEL_PORT;
+  if (!Number.isInteger(p) || (p as number) < 1 || (p as number) > 65535) throw new Error('the port must be a whole number from 1 to 65535');
+  return p as number;
+}
+
+function password(body: Body, what: string): string {
+  const p = body?.password;
+  if (typeof p !== 'string' || p === '') throw new Error(`enter ${what}`);
+  return p;
+}
+
+const fail = (err: unknown): Answer => ({ ok: false, message: err instanceof Error ? err.message : String(err) });
+
+export class SetupRoutes {
+  constructor(private readonly d: Deps) {}
+
+  get defaultKeysFile(): string {
+    return join(this.d.storagePath, 'brilliant-local', 'mesh.json');
+  }
+
+  /** Helper, panels (agent reachable, Root SSH on) and the switches the keys file lists. */
+  async status(body: Body): Promise<Answer> {
+    try {
+      const helper = await this.d.helperStatus();
+      const list = Array.isArray(body?.panels) ? (body.panels as Body[]) : [];
+      const panels = await Promise.all(
+        list.slice(0, 16).map(async (p) => {
+          try {
+            const h = host(p);
+            const [agent, rootSsh] = await Promise.all([this.d.isOpen(h, port(p)), this.d.isOpen(h, 22)]);
+            return { host: h, agent, rootSsh };
+          } catch {
+            return { host: typeof p?.host === 'string' ? p.host : '', agent: false, rootSsh: false };
+          }
+        }),
+      );
+      const keysFile = typeof body?.keysFile === 'string' && body.keysFile.trim() ? body.keysFile.trim() : this.defaultKeysFile;
+      let switches: DiscoveredSwitch[] | null = null;
+      let keysProblem = '';
+      try {
+        switches = parseDevices(JSON.parse(readFileSync(keysFile, 'utf8')) as Record<string, unknown>).devices;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        keysProblem = code === 'ENOENT' ? 'no keys file yet' : code === 'EACCES' ? "the keys file can't be read" : 'the keys file is not valid';
+      }
+      return { ok: true, message: '', helper, helperCommand: this.d.helperCommand(), panels, switches, keysFile, keysProblem };
+    } catch (err) {
+      return fail(err);
+    }
+  }
+
+  /** The panels announcing themselves on this network, grouped by Brilliant home (1 = the most panels). */
+  async discover(): Promise<Answer> {
+    try {
+      const found = await this.d.discover();
+      const counts = new Map<string, number>();
+      for (const p of found) if (p.homeId) counts.set(p.homeId, (counts.get(p.homeId) ?? 0) + 1);
+      const homes = [...counts].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+      // The home ids themselves stay here: the page only needs to tell homes apart.
+      const panels = found.map((p) => ({ host: p.host, home: p.homeId ? homes.indexOf(p.homeId) + 1 : 0 }));
+      const message = found.length ? '' : 'No panels found. Check that the panels are on and on the same network as Homebridge, or enter an address.';
+      return { ok: true, message, panels };
+    } catch (err) {
+      return fail(`couldn't look for panels: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * One login to a panel: optionally reads the switches (writing the keys file), and installs or
+   * reinstalls the agent. Keeps the token given (the one already in the settings) or makes one.
+   */
+  async setUpPanel(body: Body): Promise<Answer> {
+    let shell: PanelShell | null = null;
+    try {
+      const h = host(body);
+      const p = port(body);
+      const pw = password(body, "the panel's Root SSH password");
+      const token = typeof body?.token === 'string' && /^[0-9a-f]{64}$/i.test(body.token) ? body.token.toLowerCase() : newToken();
+      shell = await this.d.connect(h, pw);
+      const answer: Answer = { ok: true, message: '', host: h, port: p, token };
+      if (body?.readSwitches === true) {
+        const read = await this.d.readMesh(shell);
+        answer.keysFile = this.d.writeKeysFile(this.d.storagePath, read.text);
+        answer.switches = read.devices;
+      }
+      if (body?.installAgent !== false) {
+        const agent = await this.d.installAgent(shell, token, p);
+        answer.agent = agent.active;
+        answer.agentLog = agent.log;
+      }
+      const parts = [answer.switches ? `found ${(answer.switches as unknown[]).length} switches` : '', answer.agent === true ? 'the agent is running' : answer.agent === false ? "the agent was installed but isn't running yet" : ''].filter(Boolean);
+      answer.message = `Done: ${parts.join(', ')}. Turn Root SSH off again in the Brilliant app.`;
+      return answer;
+    } catch (err) {
+      return fail(err);
+    } finally {
+      shell?.close();
+    }
+  }
+
+  async removeAgent(body: Body): Promise<Answer> {
+    let shell: PanelShell | null = null;
+    try {
+      shell = await this.d.connect(host(body), password(body, "the panel's Root SSH password"));
+      await this.d.uninstallAgent(shell);
+      return { ok: true, message: 'The agent was removed from the panel. Turn Root SSH off again in the Brilliant app.' };
+    } catch (err) {
+      return fail(err);
+    } finally {
+      shell?.close();
+    }
+  }
+}

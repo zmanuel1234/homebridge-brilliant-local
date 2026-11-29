@@ -2,8 +2,10 @@
   "pluginAlias": "BrilliantLocal",
   "pluginType": "platform",
   "singular": true,
+  "customUi": true,
+  "customUiPath": "./dist/homebridge-ui",
   "strictValidation": false,
-  "headerDisplay": "Local control of Brilliant smart switches (over Bluetooth mesh) and panels, with no Brilliant cloud. Unofficial: not affiliated with Brilliant NextGen. Read the [README](https://github.com/zmanuel1234/homebridge-brilliant-local#readme) first: the switches need the radio helper and the mesh keys, the panels need the panel agent.",
+  "headerDisplay": "Local control of Brilliant smart switches (over Bluetooth mesh) and panels, with no Brilliant cloud. Unofficial: not affiliated with Brilliant NextGen. The Setup card above walks through everything; the [README](https://github.com/zmanuel1234/homebridge-brilliant-local#readme) has the details.",
   "schema": {
     "type": "object",
     "required": [
