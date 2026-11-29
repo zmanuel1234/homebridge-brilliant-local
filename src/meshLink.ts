@@ -4,7 +4,8 @@ import type { Logging } from 'homebridge';
 import { join } from 'node:path';
 
 import type { MeshSettings } from './config.js';
-import { MeshClient } from './mesh/client.js';
+import { MeshClient, type MeshTrace } from './mesh/client.js';
+import { PROP_MOTION_DETECTED } from './mesh/messages.js';
 import { resolveMesh, type DiscoveredSwitch, type ResolvedMesh } from './mesh/devices.js';
 import { loadKeysFile } from './mesh/keys.js';
 import { MeshCredentials } from './mesh/pdu.js';
@@ -57,6 +58,11 @@ export class MeshLink {
       o.log.info(`Mesh: the keys file lists ${devices.length} switch(es): ${lights} with a light, ${devices.length - lights} companion(s).`);
     }
     this.resolved = resolveMesh(s, devices);
+    // Names for the debug log: the settings' names over the keys file's.
+    const names = new Map<number, string>();
+    for (const d of devices) if (d.name) names.set(d.address, d.name);
+    // A switch's light name over its motion sensor's (same address).
+    for (const a of [...this.resolved.motionSensors, ...this.resolved.lights]) if (a.name) names.set(a.address, a.name);
     for (const problem of this.resolved.problems) o.log.warn(`Mesh: ${problem}.`);
     for (const note of this.resolved.notes) o.log.info(`Mesh: ${note}.`);
     this.radio = o.radio ?? new HelperRadio(s.radioSocket);
@@ -68,6 +74,7 @@ export class MeshLink {
       replyTimeoutMs: o.replyTimeoutMs,
       attempts: o.attempts,
       neverSend: this.resolved.companions,
+      trace: (event) => o.log.debug(formatTrace(event, (address) => names.get(address), s.address)),
     });
     this.pollGapMs = o.pollGapMs ?? 300;
 
@@ -80,7 +87,6 @@ export class MeshLink {
       o.log.warn(`Mesh: radio helper unavailable (${reason}); the switches show as not responding until it's back. Is the brilliant-mesh-radio service running?`);
     });
     this.radio.on('problem', (message) => o.log.warn(`Mesh: ${message}`));
-    this.client.on('message', (m) => o.log.debug(`Mesh: ${m.src} → ${m.dst}: ${m.access.toString('hex')}`));
     this.client.on('replay', (address, ignored) => {
       const name = devices.find((d) => d.address === address)?.name;
       o.log.warn(
@@ -132,4 +138,34 @@ export class MeshLink {
   private pause(): Promise<void> {
     return new Promise((r) => setTimeout(r, this.pollGapMs));
   }
+}
+
+/**
+ * One debug line per command attempt and per message heard, with its timing or signal: what the
+ * timing test reads. Names come from the settings or the keys file.
+ */
+export function formatTrace(e: MeshTrace, nameOf: (address: number) => string | undefined, plugin: number): string {
+  const who = (address: number): string => {
+    if (address === plugin) return 'Homebridge';
+    if (address === 0xffff) return 'everyone';
+    const name = nameOf(address);
+    return name ? `"${name}" (${address})` : String(address);
+  };
+  if (e.kind === 'attempt') {
+    const what = e.what.replace(/^level (\d+)$/, (_, l: string) => `${Math.round(Number(l) / 10)} %`);
+    const reply = e.replyMs === null ? `no reply within ${e.timeoutMs} ms` : `reply ${e.replyMs} ms after going on air`;
+    return `Mesh timing: ${who(e.target)} ${what}: try ${e.attempt} of ${e.attempts}, waited ${e.waitedMs} ms, on air ${e.airMs} ms, ${reply}.`;
+  }
+  const s = e.status;
+  const said = !s
+    ? e.access.toString('hex')
+    : s.kind === 'onoff'
+      ? s.on ? 'on' : 'off'
+      : s.kind === 'level'
+        ? `${Math.round(s.level / 10)} %`
+        : s.property === PROP_MOTION_DETECTED
+          ? s.value ? 'motion' : 'motion cleared'
+          : `property 0x${s.property.toString(16)} = ${s.value}`;
+  const signal = e.rssi === null ? '' : `, signal ${e.rssi} dBm`;
+  return `Mesh heard: ${who(e.src)} → ${who(e.dst)}: ${said}${signal}.`;
 }

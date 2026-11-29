@@ -20,10 +20,16 @@ export interface RadioEvents {
   problem: [message: string];
 }
 
+/** How long a send waited behind earlier ones, and how long the helper took to put it on the air. */
+export interface SendTiming {
+  waitedMs: number;
+  airMs: number;
+}
+
 export interface Radio extends EventEmitter<RadioEvents> {
   readonly isUp: boolean;
-  /** Advertises one network PDU; resolves once the helper has sent it. */
-  send(pdu: Buffer): Promise<void>;
+  /** Advertises one network PDU; resolves once the helper has sent it (with its timing, if known). */
+  send(pdu: Buffer): Promise<SendTiming | void>;
   close(): void;
 }
 
@@ -68,9 +74,17 @@ export class HelperRadio extends EventEmitter<RadioEvents> implements Radio {
    * Sends go to the helper one at a time: it advertises each for about 300 ms, so with several
    * outstanding, the later ones would time out while still queued there (and be sent twice).
    */
-  send(pdu: Buffer): Promise<void> {
-    const mine = this.queue.then(() => this.sendNow(pdu));
-    this.queue = mine.catch(() => {});
+  send(pdu: Buffer): Promise<SendTiming> {
+    const asked = Date.now();
+    const mine = this.queue.then(async () => {
+      const started = Date.now();
+      await this.sendNow(pdu);
+      return { waitedMs: started - asked, airMs: Date.now() - started };
+    });
+    this.queue = mine.then(
+      () => {},
+      () => {},
+    );
     return mine;
   }
 

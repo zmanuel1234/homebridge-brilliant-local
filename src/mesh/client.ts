@@ -32,7 +32,27 @@ export interface MeshClientOptions {
   attempts?: number;
   /** Addresses never sent anything (companions): a second guard besides the accessories list. */
   neverSend?: Iterable<number>;
+  /** Timing of every command and every message heard, for the debug log. */
+  trace?: (event: MeshTrace) => void;
 }
+
+/** What the debug log's timing lines are made from. */
+export type MeshTrace =
+  | {
+      kind: 'attempt';
+      target: number;
+      /** "on", "off", "level 600", "read on/off", "read level". */
+      what: string;
+      attempt: number;
+      attempts: number;
+      /** Waiting behind earlier sends, then on the air (as long as the helper advertises it). */
+      waitedMs: number;
+      airMs: number;
+      /** From going on the air to the switch's reply; null: no reply in time. */
+      replyMs: number | null;
+      timeoutMs: number;
+    }
+  | { kind: 'heard'; src: number; dst: number; rssi: number | null; status: msg.Status | null; access: Buffer };
 
 /** A command for an address the plugin must never send to (a companion). */
 export class RefusedTargetError extends Error {
@@ -72,6 +92,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   private readonly waiters = new Set<Waiter>();
   private readonly neverSend: ReadonlySet<number>;
   private tid = Math.floor(Math.random() * 256);
+  private readonly trace?: (event: MeshTrace) => void;
 
   constructor(
     private readonly creds: MeshCredentials,
@@ -86,30 +107,31 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     this.attempts = options.attempts ?? 4;
     this.neverSend = new Set(options.neverSend ?? []);
     this.decoder = new AccessDecoder(creds);
-    this.radio.on('pdu', (pdu) => this.receive(pdu));
+    this.trace = options.trace;
+    this.radio.on('pdu', (pdu, rssi) => this.receive(pdu, rssi));
     // One listener per accessory: many accessories are normal, not a leak.
     this.setMaxListeners(0);
   }
 
   /** Turns a switch's output on or off; resolves with the state the switch reports. */
   async setOnOff(target: number, on: boolean): Promise<boolean> {
-    const reply = await this.request(target, msg.onOffSet(on, this.nextTid()), msg.OP_ONOFF_STATUS);
+    const reply = await this.request(target, msg.onOffSet(on, this.nextTid()), msg.OP_ONOFF_STATUS, on ? 'on' : 'off');
     return this.expect(reply, 'onoff').on;
   }
 
   async getOnOff(target: number): Promise<boolean> {
-    const reply = await this.request(target, msg.onOffGet(), msg.OP_ONOFF_STATUS);
+    const reply = await this.request(target, msg.onOffGet(), msg.OP_ONOFF_STATUS, 'read on/off');
     return this.expect(reply, 'onoff').on;
   }
 
   /** Sets a light's brightness level (0–1000); resolves with the level the switch reports. */
   async setLevel(target: number, level: number): Promise<number> {
-    const reply = await this.request(target, msg.levelSet(level, this.nextTid()), msg.OP_LEVEL_STATUS);
+    const reply = await this.request(target, msg.levelSet(level, this.nextTid()), msg.OP_LEVEL_STATUS, `level ${level}`);
     return this.expect(reply, 'level').level;
   }
 
   async getLevel(target: number): Promise<number> {
-    const reply = await this.request(target, msg.levelGet(), msg.OP_LEVEL_STATUS);
+    const reply = await this.request(target, msg.levelGet(), msg.OP_LEVEL_STATUS, 'read level');
     return this.expect(reply, 'level').level;
   }
 
@@ -117,15 +139,17 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
    * Sends a message and waits for the given reply from the target, sending again (with a new
    * sequence number, the same transaction id) until it comes or the attempts run out.
    */
-  private async request(target: number, access: Buffer, replyOpcode: number): Promise<AccessMessage> {
+  private async request(target: number, access: Buffer, replyOpcode: number, what = 'command'): Promise<AccessMessage> {
     if (this.neverSend.has(target)) throw new RefusedTargetError(target);
     let lastError: unknown = null;
     for (let attempt = 1; attempt <= this.attempts; attempt++) {
       // Listening starts before the send (a fast reply isn't missed); the reply timeout only once
       // the radio has actually sent it, since the helper sends one message at a time.
       const reply = this.waitFor(target, replyOpcode);
+      const asked = Date.now();
+      let timing: { waitedMs: number; airMs: number };
       try {
-        await this.transmit(target, access);
+        timing = await this.transmit(target, access);
       } catch (err) {
         reply.cancel();
         // Not a radio problem (the sequence file can't be written, say): retrying won't help.
@@ -136,33 +160,52 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
         continue;
       }
       const m = await reply.start(this.replyTimeoutMs);
+      if (this.trace) {
+        const onAir = asked + timing.waitedMs;
+        const replyMs = m ? Math.max(0, reply.arrivedAt() - onAir) : null;
+        this.trace({ kind: 'attempt', target, what, attempt, attempts: this.attempts, ...timing, replyMs, timeoutMs: this.replyTimeoutMs });
+      }
       if (m) return m;
     }
     throw lastError instanceof Error && !this.radio.isUp ? lastError : new MeshTimeoutError(target);
   }
 
-  private async transmit(target: number, access: Buffer): Promise<void> {
+  /** Sends a message's PDUs; resolves with how long the first waited and how long all were on the air. */
+  private async transmit(target: number, access: Buffer): Promise<{ waitedMs: number; airMs: number }> {
     const upperLength = access.length + 4;
     const count = upperLength <= 15 ? 1 : Math.ceil(upperLength / 12);
     const first = this.seq.take(count);
     const pdus = encodeAccessMessage(this.creds, access, { seq: first, src: this.address, dst: target, ttl: this.ttl });
+    const started = Date.now();
+    let waitedMs: number | null = null;
+    let airMs = 0;
     for (const pdu of pdus) {
+      const before = Date.now();
+      let t;
       try {
-        await this.radio.send(pdu);
+        t = await this.radio.send(pdu);
       } catch (err) {
         throw new RadioError((err as Error).message);
       }
+      waitedMs ??= t ? t.waitedMs : 0;
+      airMs += t ? t.airMs : Date.now() - before;
     }
+    return { waitedMs: waitedMs ?? 0, airMs: pdus.length ? airMs : Date.now() - started };
   }
 
   /** Waits for a reply; the timeout runs from start(), so it can begin after the send. */
-  private waitFor(from: number, opcode: number): { start: (timeoutMs: number) => Promise<AccessMessage | null>; cancel: () => void } {
+  private waitFor(
+    from: number,
+    opcode: number,
+  ): { start: (timeoutMs: number) => Promise<AccessMessage | null>; cancel: () => void; arrivedAt: () => number } {
     let timer: NodeJS.Timeout | undefined;
+    let arrived = 0;
     let settled: AccessMessage | null | undefined;
     let resolveStarted: ((m: AccessMessage | null) => void) | undefined;
     const finish = (m: AccessMessage | null) => {
       if (settled !== undefined) return;
       settled = m;
+      if (m) arrived = Date.now();
       if (timer) clearTimeout(timer);
       this.waiters.delete(waiter);
       resolveStarted?.(m);
@@ -177,6 +220,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
           timer = setTimeout(() => finish(null), timeoutMs);
         }),
       cancel: () => finish(null),
+      arrivedAt: () => arrived,
     };
   }
 
@@ -193,7 +237,9 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   }
 
   /** A PDU heard on the air. Exposed for tests. */
-  receive(pdu: Buffer): void {
+  receive(pdu: Buffer, rssi?: number): void {
+    // A real signal strength is negative; 0 or 127 mean the adapter didn't give one.
+    const signal = typeof rssi === 'number' && rssi < 0 && rssi >= -127 ? rssi : null;
     const n = decodeNetworkPdu(this.creds, pdu);
     if (!n || n.src === this.address) return;
     // Relays repeat messages; keep only the first copy of each (source, sequence number).
@@ -219,10 +265,10 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
       return;
     }
     this.newest.set(m.src, { iv: n.ivIndex, seq: m.newest });
-    this.handle(m);
+    this.handle(m, signal);
   }
 
-  private handle(m: AccessMessage): void {
+  private handle(m: AccessMessage, rssi: number | null): void {
     this.emit('message', m);
     const split = splitOpcode(m.access);
     if (!split) return;
@@ -235,6 +281,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
       }
     }
     const status = msg.parseStatus(split.opcode, split.params);
+    this.trace?.({ kind: 'heard', src: m.src, dst: m.dst, rssi, status, access: m.access });
     if (!status) return;
     if (status.kind === 'onoff') this.emit('onoff', m.src, status.on);
     else if (status.kind === 'level') this.emit('level', m.src, status.level);

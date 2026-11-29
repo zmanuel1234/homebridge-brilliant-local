@@ -165,7 +165,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         this.panelLights.set(accessory.UUID, new PanelLight(this.api, this.log, client, accessory, placeholder));
       } else if (ctx.kind === 'panel-motion' && panel.motion) {
         wanted.add(accessory.UUID);
-        this.panelMotion.set(accessory.UUID, new PanelMotion(this.api, client, accessory, ctx.name ?? accessory.displayName));
+        this.panelMotion.set(accessory.UUID, new PanelMotion(this.api, client, accessory, ctx.name ?? accessory.displayName, this.log));
       }
     }
     client.on('up', () => this.log.info(`[${panel.name}] Connected to the panel agent.`));
@@ -215,7 +215,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         const name = `${panel.name} Motion`;
         const accessory = new this.api.platformAccessory<PanelAccessoryContext>(name, uuid);
         accessory.context = { kind: 'panel-motion', panel: panel.name, load: '', name };
-        motion = new PanelMotion(this.api, client, accessory, name);
+        motion = new PanelMotion(this.api, client, accessory, name, this.log);
         this.panelMotion.set(uuid, motion);
         this.accessories.set(uuid, accessory);
         added.push(accessory);

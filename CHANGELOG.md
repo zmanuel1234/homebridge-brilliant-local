@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Timing in the debug log** (with debug on for the plugin's child bridge), for finding slow lights and quiet sensors: when Home asks for a change and when it's confirmed; each try of each command, with how long it waited, how long it was on the air and how soon the switch answered; every message heard from a switch (on, off, level, motion), with its signal strength; and what each panel reports, with how long a panel took to answer.
+
 ## 0.2.0-beta.9 - 2026-11-29
 
 Examples and tests use made-up names and IDs.

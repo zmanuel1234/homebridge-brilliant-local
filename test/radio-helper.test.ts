@@ -66,6 +66,10 @@ test('helper: a burst of sends longer than the send timeout all go through, one 
     await once(radio, 'up');
     const results = await Promise.allSettled(Array.from({ length: 25 }, () => radio.send(PDU)));
     assert.deepEqual(results.filter((r) => r.status === 'rejected'), [], 'none timed out while queued');
+    // Each reports its own air time (about the helper's 250 ms) and the wait behind the others.
+    const timings = results.map((r) => (r.status === 'fulfilled' ? r.value : null));
+    assert.ok(timings.every((t) => t && t.airMs >= 200 && t.airMs < 2000), JSON.stringify(timings.slice(0, 3)));
+    assert.ok(timings[24]!.waitedMs >= 20 * 200, `the last one waited for the other 24 (${timings[24]!.waitedMs} ms)`);
   } finally {
     radio.close();
     child.kill();

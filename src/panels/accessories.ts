@@ -26,7 +26,7 @@ export class PanelLight {
   private readonly service: Service;
   private load: PanelLoad;
   private brightnessTimer: NodeJS.Timeout | null = null;
-  private pending: { value: number; done: Array<(err?: Error) => void> } | null = null;
+  private pending: { value: number; done: Array<(err?: Error) => void>; asked: number } | null = null;
 
   constructor(
     private readonly api: API,
@@ -64,6 +64,10 @@ export class PanelLight {
 
   /** New state from the panel. */
   update(load: PanelLoad): void {
+    if (load.on !== this.load.on || load.level !== this.load.level) {
+      const level = load.dimmable && load.level !== null ? `, level ${load.level} of ${load.max}` : '';
+      this.log.debug(`[${load.name}] The panel reports ${load.on ? 'on' : 'off'}${level}.`);
+    }
     this.load = load;
     const { Characteristic } = this.api.hap;
     if (load.on !== null) this.service.updateCharacteristic(Characteristic.On, load.on);
@@ -90,10 +94,12 @@ export class PanelLight {
 
   private setOn(value: CharacteristicValue): Promise<void> {
     const on = value === true || value === 1;
+    const asked = Date.now();
+    this.log.debug(`[${this.load.name}] Home asked: ${on ? 'on' : 'off'}.`);
     const work = this.client.set(this.load.id, { on }).then(
-      () => undefined,
+      () => this.log.debug(`[${this.load.name}] ${on ? 'On' : 'Off'}: the panel answered ${Date.now() - asked} ms after Home asked.`),
       (err: Error) => {
-        this.log.warn(`[${this.load.name}] Couldn't turn ${on ? 'on' : 'off'}: ${err.message}.`);
+        this.log.warn(`[${this.load.name}] Couldn't turn ${on ? 'on' : 'off'} (after ${Date.now() - asked} ms): ${err.message}.`);
         throw this.unavailable();
       },
     );
@@ -109,8 +115,9 @@ export class PanelLight {
         this.pending.value = percent;
         this.pending.done.push(done);
       } else {
-        this.pending = { value: percent, done: [done] };
+        this.pending = { value: percent, done: [done], asked: Date.now() };
       }
+      this.log.debug(`[${this.load.name}] Home asked: ${percent} %.`);
       if (this.brightnessTimer) clearTimeout(this.brightnessTimer);
       this.brightnessTimer = setTimeout(() => void this.sendBrightness(), this.brightnessDelayMs);
     });
@@ -123,11 +130,15 @@ export class PanelLight {
     this.brightnessTimer = null;
     if (!pending) return;
     let error: Error | undefined;
+    const sent = Date.now();
     try {
       if (pending.value === 0) await this.client.set(this.load.id, { on: false });
       else await this.client.set(this.load.id, { level: Math.max(1, Math.round((pending.value / 100) * this.load.max)) });
+      this.log.debug(
+        `[${this.load.name}] ${pending.value} %: the panel answered ${Date.now() - sent} ms after sending, ${Date.now() - pending.asked} ms after Home first asked (${pending.done.length} value(s) from Home).`,
+      );
     } catch (err) {
-      this.log.warn(`[${this.load.name}] Couldn't set the brightness to ${pending.value} %: ${(err as Error).message}.`);
+      this.log.warn(`[${this.load.name}] Couldn't set the brightness to ${pending.value} % (after ${Date.now() - pending.asked} ms): ${(err as Error).message}.`);
       error = this.unavailable();
     }
     for (const done of pending.done) done(error);
@@ -143,7 +154,8 @@ export class PanelMotion {
     private readonly api: API,
     private readonly client: PanelClient,
     readonly accessory: PlatformAccessory,
-    name: string,
+    private readonly name: string,
+    private readonly log?: Logging,
   ) {
     const { Service, Characteristic } = api.hap;
     information(api, accessory, 'Control panel motion', `${accessory.context.panel}-motion`);
@@ -163,6 +175,7 @@ export class PanelMotion {
   update(detected: boolean | null): void {
     if (detected === null) return;
     this.missing = false;
+    if (detected !== this.detected) this.log?.debug(`[${this.name}] The panel reports ${detected ? 'motion' : 'motion cleared'}.`);
     this.detected = detected;
     this.service.updateCharacteristic(this.api.hap.Characteristic.MotionDetected, detected);
   }

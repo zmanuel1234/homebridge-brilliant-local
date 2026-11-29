@@ -438,8 +438,15 @@ function definePlatformTests(hap: Hap): void {
     const { accessory, api, lines } = homebridge({ mesh: MESH }, { sim });
     const on = char(accessory('Main Hallway'), hap.Service.Lightbulb, hap.Characteristic.On);
     await assert.rejects(on.handleSetRequest(true), noResponse);
-    assert.match(lines.join('\n'), /\[Main Hallway\] Couldn't turn on: switch 31 didn't answer/);
+    assert.match(lines.join('\n'), /\[Main Hallway\] Couldn't turn on \(after \d+ ms\): switch 31 didn't answer/);
     await char(accessory('Stairway Pendant'), hap.Service.Lightbulb, hap.Characteristic.On).handleSetRequest(true);
+    // The debug log's timing lines: Home's request, each try, and the result.
+    const log = lines.join('\n');
+    assert.match(log, /debug: \[Main Hallway\] Home asked: on\./);
+    assert.match(log, /debug: Mesh timing: "Main Hallway" \(31\) on: try 1 of \d, waited \d+ ms, on air \d+ ms, no reply within \d+ ms\./);
+    for (let i = 0; i < 100 && !/\[Stairway Pendant\] On, /.test(lines.join('\n')); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.match(lines.join('\n'), /debug: \[Stairway Pendant\] On, \d+ ms after Home asked\./);
+    assert.match(lines.join('\n'), /debug: Mesh heard: "Stairway Pendant" \(34\) → Homebridge: on, signal -?\d+ dBm\./);
     api.emit('shutdown');
   });
 
