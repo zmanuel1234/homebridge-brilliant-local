@@ -12,6 +12,9 @@ permissions:
 
 jobs:
   dependency-review:
+    # This repository: GitHub's dependency review needs Advanced Security on a private repository,
+    # so it's skipped until the repository is public.
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

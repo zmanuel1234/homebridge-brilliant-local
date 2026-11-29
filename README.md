@@ -1,128 +1,141 @@
-# Plugin Template
+# Brilliant Local
 
-A Homebridge dynamic platform plugin: the example from Homebridge's own plugin template, with
-three light bulbs (one also an Eve accessory) and a motion sensor on each.
+A Homebridge plugin for local control of Brilliant smart switches and panels, with no Brilliant
+cloud in the path.
 
-## Using this template
+> **Unofficial.** Not made, supported or endorsed by Brilliant NextGen, Inc. "Brilliant" is
+> their trademark, used here only to say what the plugin works with. Read
+> [Before you use it](#before-you-use-it) first.
 
-This repository is [homebridge/homebridge-plugin-template](https://github.com/homebridge/homebridge-plugin-template)
-with a stricter setup on top. It shares that template's git history, so Homebridge's changes can be
-merged in rather than copied.
+**Status: 0.1.0 is the skeleton.** It reads and checks its settings and reports what it would
+control. It doesn't control any hardware yet; the mesh switches come next, then the panels.
 
-### Starting a new plugin
+## What it controls
 
-1. On GitHub, **Use this template → Create a new repository**, named like the npm package
-   (`homebridge-…`), public.
-2. In a clone of it, run the setup once, then commit:
+A Brilliant home has two kinds of hardware, and the plugin has a settings section for each. Both
+are off until you turn them on, and each works without the other.
 
-   ```
-   node tools/new-plugin.mjs homebridge-my-device MyDevicePlatform "My Device"
-   npm install
-   npm run verify
-   ```
+| Section | Hardware | How | Status |
+| --- | --- | --- | --- |
+| `mesh` | The Brilliant switches: dimmable lights, and the motion sensor in every switch | Bluetooth mesh, straight from this computer's Bluetooth radio | Next version |
+| `panels` | Each panel's own wired loads | A small agent installed on each panel | Experimental, later |
 
-   It renames the package, the platform (the `platform` users write in config.json) and the
-   display name everywhere, resets the version to 0.1.0 and the changelog, removes this section
-   and the weekly sync job, and deletes itself.
-3. Repository settings, as in the other plugins:
-   - **Rulesets** (Settings → Rules → Rulesets): `main` on the default branch (restrict deletions,
-     block force pushes, require a pull request with 0 approvals, require the status checks
-     `check` and `dependency-review` from GitHub Actions) and `version` on tags `refs/tags/v*`
-     (restrict creations is off; restrict updates and deletions, block force pushes).
-   - **Advanced Security** (Settings → Advanced Security): Dependabot alerts and security updates,
-     CodeQL default setup, secret scanning with push protection, private vulnerability reporting.
-   - **General**: automatically delete head branches; no wiki or projects.
-4. On npmjs.com: the first version is published once from your computer (`npm publish`, which
-   runs `npm run verify` first), because a trusted publisher can only be set up on a package
-   that exists. Then, in the package's **Settings**: **Trusted Publisher** → GitHub Actions, this
-   repository, workflow `publish.yml`, with **npm dist-tag** allowed; **Publishing access** →
-   require two-factor authentication and disallow tokens. Every later version is published by
-   creating a GitHub release.
-5. Add the new repository's name to the header comments of the shared files (ci.yml,
-   publish.yml, dependency-review.yml, dependabot.yml, .oxlintrc.json and the two check
-   scripts) in every plugin, so they stay the same everywhere.
+The switches that only forward their touches to another switch (always-on "companions") don't
+drive a light; list them under motion sensors only.
 
-Then replace the example in `src/` with the real accessories (Homebridge's
-[developer documentation](https://developers.homebridge.io/) lists the services and
-characteristics), the settings in `config.schema.json`, and this README's text with the plugin's own.
+## Before you use it
 
-### What differs from Homebridge's template
-
-Everything Homebridge's template has is kept (the example platform and accessory, `nodemon.json`
-and `npm run watch`, `test/hbConfig`, the homebridge-lib Eve types, `.vscode`, Apache-2.0), except:
-
-- **Linting:** oxlint (`.oxlintrc.json`, and the oxc extension in `.vscode`) instead of ESLint, the same rules as the other plugins.
-  ESLint's TypeScript plugin doesn't support TypeScript 7 yet.
-- **TypeScript 7**, with type checking (`tsconfig.json`, which also covers the tests) kept apart
-  from the build (`tsconfig.build.json`, `src/` to `dist/`), and stricter options
-  (`noImplicitOverride`, `noFallthroughCasesInSwitch`).
-- **Homebridge 2 only**, on Node.js 22, 24 or 26.
-- **Tests** with Node's test runner: the example runs against real HAP services (accessories
-  registered, restored from the cache and removed, values remembered, the motion sensors stopped
-  at shutdown), and the package loads and registers its platform.
-- **The example is fully typed:** no `any` or `!`; the accessory's context has a type
-  (`ExampleDevice`), a restored accessory gets the current device in its context before use,
-  homebridge-lib's Eve types have strict declarations (`src/@types/homebridge-lib.d.ts`, which in Homebridge's template uses `any`), and the motion
-  timer is cleared when Homebridge shuts down.
-- **Workflows:** `ci.yml` (verify, the Node matrix, npm signature audit), `publish.yml`
-  (trusted publishing on a GitHub release) and `dependency-review.yml`, shared byte for byte with
-  the other plugins, instead of `build.yml`; Dependabot, issue forms instead of issue templates,
-  `SECURITY.md` and `CHANGELOG.md`.
-- **Checks** run by `npm run verify`: the package layout Homebridge needs
-  (`.github/scripts/check-homebridge.mjs`) and the settings schema and this README's JSON examples
-  (`.github/scripts/check-config-schema.mjs`).
-- `npm run watch` builds to `dist/` with `npm run build` before each restart, since `tsc` alone
-  only type checks here.
-- **Leftovers dropped:** no `.npmignore` (the `files` list in `package.json` decides what is
-  published), no Homebridge UI in `test/hbConfig` (it isn't installed there, so Homebridge logged
-  an error on every start, and its login file `auth.json` went with it), and no browser (DOM) types in `tsconfig.json`: a plugin runs in Node.js.
-
-### Keeping up with Homebridge's template
-
-Every Monday `.github/workflows/upstream-sync.yml` checks Homebridge's template (branch `latest`)
-and, when it has commits this one hasn't merged, opens an issue here listing them (or updates the
-open one); it closes the issue once they're merged. To merge them, resolve any conflicts in favour
-of the stricter setup above, run `npm run verify`, and open a pull request merged with
-**Create a merge commit** (not squash), so the shared history continues:
-
-```
-git remote add upstream https://github.com/homebridge/homebridge-plugin-template.git
-git fetch upstream
-git merge upstream/latest
-```
+- **The mesh keys are secrets.** Anyone with them can control every switch. Keep the keys file
+  readable only by the user Homebridge runs as, and never put it, or its values, in an issue, a
+  log or a repository. The plugin never logs them.
+- **Getting the keys needs Root SSH on a panel** (Settings → Advanced Settings → Root SSH Login
+  on the panel). Brilliant permanently marks a panel once Root SSH has been turned on, which may
+  affect support or warranty. Turn it off again when you're done.
+- **Some switch settings can damage hardware.** Wrong load-type or dimming settings can damage
+  LED drivers or the dimmer. The plugin only ever sends on/off, brightness and motion-threshold
+  commands; it never writes load type, dimming limits, reboot, firmware-update or other risky
+  properties.
+- **The panels' agent changes the panel's software.** A panel update can remove it, and Brilliant
+  may not support a panel running it. That part stays experimental.
 
 ## Requirements
 
-- Homebridge 2 (2.0.0 or later).
-- Node.js 22, 24 or 26.
+- Homebridge 2 (2.0.0 or later), on Node.js 22, 24 or 26.
+- For the mesh switches: Linux with a Bluetooth 4.2 or later radio that Homebridge's computer can
+  use (a Raspberry Pi 4's built-in one works), within range of at least one switch.
+- For the panels: the agent installed on each panel (comes with a later version).
 
 ## Installation
 
-In the Homebridge UI, search the **Plugins** page for `homebridge-plugin-template`, or run:
+This repository is private for now, so the plugin isn't on npm and the Homebridge UI can't
+install or update it. Each GitHub release has the package attached, and
+[`scripts/update-pi.sh`](scripts/update-pi.sh) installs it.
+
+One-time setup on the Homebridge computer, as the user Homebridge runs as:
+
+1. Install the GitHub CLI (`gh`).
+2. On GitHub, create a fine-grained personal access token with access to this repository only
+   and **Contents: Read-only**, then run `gh auth login` and paste it.
+3. Copy `scripts/update-pi.sh` to the computer and make it executable.
+
+Then, to install or update:
 
 ```
-npm install -g homebridge-plugin-template
+./update-pi.sh                 # the newest stable release
+./update-pi.sh v0.2.0-beta.1   # a given release: a pre-release, or an older one to roll back
 ```
+
+It checks the package against the release's `SHA256SUMS`, installs it into Homebridge's folder
+(`/var/lib/homebridge`, or `HB_DIR`), and keeps the package in its `packages/` folder so later
+npm installs there keep working. Restart the plugin's child bridge afterwards.
 
 ## Configuration
 
-Set it up in the plugin's settings in the Homebridge UI, or add a platform block to config.json:
+Set it up in the plugin's settings in the Homebridge UI, or add a platform block to config.json.
+Run the plugin on its own child bridge.
 
 ```json
 {
-  "platform": "ExampleHomebridgePlugin",
-  "name": "Example Dynamic Platform"
+  "platform": "BrilliantLocal",
+  "name": "Brilliant Local",
+  "mesh": {
+    "enabled": true,
+    "keysFile": "/home/pi/brilliant-mesh/mesh.json",
+    "lights": [
+      { "address": 12, "name": "Hallway" },
+      { "address": 15, "name": "Stairs" }
+    ],
+    "motionSensors": [
+      { "address": 12, "name": "Hallway Motion" },
+      { "address": 16, "name": "Stairs Top Motion" }
+    ]
+  },
+  "panels": {
+    "enabled": false
+  }
 }
 ```
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `name` | `Example Dynamic Platform` | The platform's name in the Homebridge log. |
+| `name` | `Brilliant Local` | The platform's name in the Homebridge log. |
+| `mesh.enabled` | `false` | Turns the mesh switches on. |
+| `mesh.keysFile` | — | Full path of the keys file (below). Required when the mesh is on. |
+| `mesh.lights` | none | Switches that drive a light: mesh `address` (1–32767) and `name`. Each becomes a dimmable light. |
+| `mesh.motionSensors` | none | Switches whose motion sensor should appear in Home: `address` and `name`. |
+| `panels.enabled` | `false` | Turns the panels on (experimental). |
+| `panels.devices` | none | Each panel: `name`, `host` (its address), `port` (default 8765) and `token` (the agent's secret). |
+
+A panel entry looks like this:
+
+```json
+{
+  "panels": {
+    "enabled": true,
+    "devices": [
+      { "name": "Family Room Panel", "host": "192.0.2.10", "port": 8765, "token": "the agent's secret" }
+    ]
+  }
+}
+```
+
+### The keys file
+
+A small JSON file kept outside the plugin, so updates never touch it:
+
+| Field | What it is |
+| --- | --- |
+| `net_key`, `net_key_index` | The mesh's network key (32 hex characters) and its index |
+| `app_key`, `app_key_index`, `app_bound_net_index` | The application key, its index and the network key it's bound to |
+| `iv_index` | The mesh's current IV index |
+
+The values come from your own panel's saved state, with Root SSH. This repository doesn't include
+a tool for that.
 
 ## Development
 
-The plugin and its tests are written in TypeScript (`src/`, `test/`). It's published as
-compiled JavaScript (`dist/`), which npm builds on `npm ci`, `npm pack` and `npm publish`.
+The plugin and its tests are written in TypeScript (`src/`, `test/`). It's packaged as compiled
+JavaScript (`dist/`), which npm builds on `npm ci` and `npm pack`.
 
 ```
 npm ci          # installs and builds
@@ -134,12 +147,26 @@ npm run verify  # everything CI checks, including the settings schema and README
 npm run watch   # rebuilds and restarts a local Homebridge (test/hbConfig) on every change
 ```
 
-`npm publish` runs `npm run verify` first.
+### Releases
 
-Releases are published to npm by GitHub Actions (`.github/workflows/publish.yml`, the same in the author's other plugins) when a GitHub release is published. The tag must be `v` followed by the version in `package.json`, and **Set as a pre-release** must be ticked exactly for a version with a `-`; a release without notes gets the CHANGELOG section for the version. The workflow runs `npm run release:check`, adds the package and its `SHA256SUMS` to the release, and publishes that package with npm's trusted publishing: a `-dev-` version to npm's `dev` tag, any other pre-release to `beta`, a stable version to `latest` (and then removes an older `beta`). **Run workflow** with a release's tag publishes a release that already exists. CI (`.github/workflows/ci.yml`, also shared) runs `npm run verify` on Node 24 and `npm run test:matrix` on Node 22, 24 and 26.
+The same steps as the author's other plugins: merge the version pull request, then create a GitHub
+release with tag `v` + the version in `package.json`, on `main`, with **Set as a pre-release**
+ticked exactly for a version with a `-`. Notes can be left empty; the workflow fills them from
+`CHANGELOG.md` (`## 1.2.3 - date`, an optional one-line summary, then bullets).
 
-Each version has a section in `CHANGELOG.md`: `## 1.2.3 - date`, an optional one-line summary, then bullets (no Added/Changed/Fixed headings). A release published without notes takes that section as its notes.
+`.github/workflows/publish.yml` (shared with the other plugins) checks the release and attaches
+the package and its `SHA256SUMS`. While the repository is private, its npm job is skipped and
+`package.json` has `"private": true`, so nothing can reach npm. `dependency-review.yml` is
+skipped too, because GitHub only offers it on public repositories (or with Advanced Security).
+
+### Going public
+
+1. Remove `"private": true` from `package.json`.
+2. Make the repository public, then set up its rulesets and security settings like the other
+   plugins (the template's README lists them).
+3. Publish the first version to npm once from a computer, set up npm's trusted publisher for
+   `publish.yml`, and from then on releases publish themselves.
 
 ## License
 
-Apache-2.0, as Homebridge's template.
+Apache-2.0.
