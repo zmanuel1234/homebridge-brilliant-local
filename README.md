@@ -1,4 +1,15 @@
+<p align="center">
+  <img alt="Brilliant Local" src="https://raw.githubusercontent.com/zmanuel1234/homebridge-brilliant-local/main/branding/homebridge-brilliant-local.svg" width="150">
+</p>
+
 # homebridge-brilliant-local
+
+[![npm](https://img.shields.io/npm/v/homebridge-brilliant-local)](https://www.npmjs.com/package/homebridge-brilliant-local)
+[![npm downloads](https://img.shields.io/npm/dt/homebridge-brilliant-local)](https://www.npmjs.com/package/homebridge-brilliant-local)
+[![CI](https://github.com/zmanuel1234/homebridge-brilliant-local/actions/workflows/ci.yml/badge.svg)](https://github.com/zmanuel1234/homebridge-brilliant-local/actions/workflows/ci.yml)
+[![license](https://img.shields.io/github/license/zmanuel1234/homebridge-brilliant-local)](LICENSE)
+[![Sponsor](https://img.shields.io/badge/Sponsor-zmanuel1234-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/zmanuel1234)
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-zmanuel-FFDD00?logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/zmanuel)
 
 Shows Brilliant smart switches and the lights wired to Brilliant control panels in Apple Home,
 controlled **locally**: the switches straight over Bluetooth mesh from your Homebridge computer,
