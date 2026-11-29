@@ -81,9 +81,13 @@ export class MeshLink {
     });
     this.radio.on('problem', (message) => o.log.warn(`Mesh: ${message}`));
     this.client.on('message', (m) => o.log.debug(`Mesh: ${m.src} → ${m.dst}: ${m.access.toString('hex')}`));
-    this.client.on('replay', (address) =>
-      o.log.warn(`Mesh: ignoring an old message from ${address} (a replay, or that switch was reset: restarting the plugin accepts it again).`),
-    );
+    this.client.on('replay', (address, ignored) => {
+      const name = devices.find((d) => d.address === address)?.name;
+      o.log.warn(
+        `Mesh: ignoring old messages from ${name ? `"${name}" (${address})` : address} (${ignored} so far): a replay, or that switch was reset. ` +
+          "Its state in Home won't update until the plugin's child bridge (or Homebridge) restarts.",
+      );
+    });
   }
 
   get isUp(): boolean {

@@ -9,6 +9,7 @@ import { loadKeysFile, parseKeys } from '../src/mesh/keys.js';
 import * as msg from '../src/mesh/messages.js';
 import { SequenceStore, SequenceExhaustedError, MAX_SEQ } from '../src/mesh/sequence.js';
 import { SimulatedMesh, SAMPLE_KEYS } from './helpers/simulated-mesh.js';
+import { decodeNetworkPdu, encodeAccessMessage, encodeNetworkPdu, MeshCredentials } from '../src/mesh/pdu.js';
 
 const PLUGIN = 0x7f01;
 
@@ -123,9 +124,9 @@ test('client: relayed copies and the plugin\'s own messages are ignored', () => 
 test('client: replay protection: a message not newer than the last from its source is ignored, and reported once', () => {
   const { mesh, client } = setup();
   const seen: string[] = [];
-  const replays: number[] = [];
+  const replays: string[] = [];
   client.on('motion', (a, d) => seen.push(`${a} motion=${d}`));
-  client.on('replay', (a) => replays.push(a));
+  client.on('replay', (a, ignored) => replays.push(`${a}:${ignored}`));
   mesh.switchSeq = 500;
   mesh.from(31, 0xffff, Buffer.from('c12008130c0100', 'hex')); // seq 500: motion
   mesh.from(31, 0xffff, Buffer.from('c12008130c0000', 'hex')); // seq 501: clear
@@ -136,7 +137,35 @@ test('client: replay protection: a message not newer than the last from its sour
   mesh.switchSeq = 502;
   mesh.from(31, 0xffff, Buffer.from('c12008130c0100', 'hex')); // newer again: accepted
   assert.deepEqual(seen, ['31 motion=true', '31 motion=false', '32 motion=true', '31 motion=true']);
-  assert.deepEqual(replays, [31]);
+  assert.deepEqual(replays, ['31:1'], 'reported once (then at most hourly), with the count');
+});
+
+test('client: replay protection: a segmented message counts by its newest segment (one resent after a later message)', () => {
+  const { mesh, client } = setup();
+  const got: string[] = [];
+  client.on('message', (m) => got.push(`${m.seq}${m.segmented ? 's' : ''}`));
+  const long = Buffer.concat([Buffer.from([0xc1, 0x20, 0x08]), Buffer.alloc(17, 7)]); // two segments
+  const [seg0, seg1] = encodeAccessMessage(mesh.creds, long, { seq: 100, src: 31, dst: PLUGIN, ttl: 4 });
+  mesh.emit('pdu', seg0, -70); // segment 0 at 100
+  mesh.switchSeq = 105;
+  mesh.from(31, PLUGIN, Buffer.from('8204016b0207', 'hex')); // an unsegmented message at 105
+  // Segment 1 was lost and is resent with a new sequence number, 106.
+  const n1 = decodeNetworkPdu(mesh.creds, seg1)!;
+  mesh.emit('pdu', encodeNetworkPdu(mesh.creds, { ctl: 0, ttl: 4, seq: 106, src: 31, dst: PLUGIN }, n1.lowerTransport), -70);
+  assert.deepEqual(got, ['105', '100s']);
+});
+
+test('client: replay protection: a newer IV index starts the count again; an older one is refused', () => {
+  const mesh = new SimulatedMesh();
+  const creds1 = new MeshCredentials({ ...SAMPLE_KEYS, ivIndex: 1 }); // the network moved to IV index 1
+  const client = new MeshClient(creds1, mesh, new Counter(), { address: PLUGIN, replyTimeoutMs: 50, attempts: 1 });
+  const seen: number[] = [];
+  client.on('motion', (a) => seen.push(a));
+  const send = (c: MeshCredentials, seq: number) => mesh.emit('pdu', encodeAccessMessage(c, Buffer.from('c12008130c0100', 'hex'), { seq, src: 31, dst: 0xffff, ttl: 4 })[0], -70);
+  send(mesh.creds, 900); // IV index 0
+  send(creds1, 5); // IV index 1: newer, though the number is lower
+  send(mesh.creds, 950); // back to IV index 0: old
+  assert.deepEqual(seen, [31, 31]);
 });
 
 test('client: a reply to someone else does not complete the plugin\'s own request', async () => {

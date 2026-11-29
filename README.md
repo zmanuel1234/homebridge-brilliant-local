@@ -306,6 +306,10 @@ A panel entry looks like this:
 - The plugin and each agent share a random token, made by the install script. It never crosses
   the network: each connection starts with a challenge-response in both directions, and every
   message is signed and numbered, so nothing can be forged, replayed or injected.
+- Mesh messages from the switches are checked as the mesh specification asks: one that isn't
+  newer than the last from its switch (a recording played back) is ignored, and the log says so.
+  The plugin keeps that count in memory, so just after Homebridge restarts, the first old
+  message from each switch would still be taken.
 - Only the Homebridge computer may connect to an agent: the install records the address the
   panel sees the install's login from, and the agent refuses every other address (and more than
   two unfinished logins at once from one address). If Homebridge moves to another address, install

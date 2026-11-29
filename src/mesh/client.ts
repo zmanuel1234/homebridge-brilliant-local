@@ -17,8 +17,9 @@ export interface MeshClientEvents {
   motion: [address: number, detected: boolean];
   /** Every access message read, for debugging. */
   message: [message: AccessMessage];
-  /** A message from a source older than one already heard from it (a replay): ignored. Once per source. */
-  replay: [address: number];
+  /** Messages from a source older than one already heard from it (replays): ignored. Reported at
+   * the first, then at most hourly while they continue, with the number ignored so far. */
+  replay: [address: number, ignored: number];
 }
 
 export interface MeshClientOptions {
@@ -67,7 +68,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   private readonly seen = new Map<number, number[]>();
   /** Per source, the newest message heard (IV index, then sequence number): anything not newer is a replay. */
   private readonly newest = new Map<number, { iv: number; seq: number }>();
-  private readonly replayReported = new Set<number>();
+  private readonly replays = new Map<number, { ignored: number; reportedAt: number }>();
   private readonly waiters = new Set<Waiter>();
   private readonly neverSend: ReadonlySet<number>;
   private tid = Math.floor(Math.random() * 256);
@@ -204,16 +205,20 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     const m = this.decoder.decode(n);
     if (!m) return;
     // Replay protection (as the mesh specification's): a message must be newer than the last one
-    // from its source, so a recorded "motion" or "on" played back later is ignored.
+    // from its source, so a recorded "motion" or "on" played back later is ignored. A segmented
+    // message counts by its newest segment (one resent after a later message is still new).
     const last = this.newest.get(m.src);
-    if (last && (n.ivIndex < last.iv || (n.ivIndex === last.iv && m.seq <= last.seq))) {
-      if (!this.replayReported.has(m.src)) {
-        this.replayReported.add(m.src);
-        this.emit('replay', m.src);
+    if (last && (n.ivIndex < last.iv || (n.ivIndex === last.iv && m.newest <= last.seq))) {
+      const r = this.replays.get(m.src) ?? { ignored: 0, reportedAt: -Infinity };
+      r.ignored++;
+      if (Date.now() - r.reportedAt >= 3_600_000) {
+        r.reportedAt = Date.now();
+        this.emit('replay', m.src, r.ignored);
       }
+      this.replays.set(m.src, r);
       return;
     }
-    this.newest.set(m.src, { iv: n.ivIndex, seq: m.seq });
+    this.newest.set(m.src, { iv: n.ivIndex, seq: m.newest });
     this.handle(m);
   }
 
