@@ -88,36 +88,14 @@ Turning things on takes three things that need care:
 
 ### 1. Install the plugin
 
-This repository is private for now, so the plugin isn't on npm and the Homebridge UI can't
-install or update it. Each GitHub release has the package attached, and
-[`scripts/update-pi.sh`](scripts/update-pi.sh) installs it. One-time setup on the Homebridge
-computer, as the user Homebridge runs as (`pi` on many Raspberry Pi setups, `homebridge` on the
-Homebridge image; the owner of `/var/lib/homebridge`), in the Homebridge UI's Terminal or over SSH:
+In the Homebridge UI, search **Plugins** for `homebridge-brilliant-local` and install it. Or run:
 
-1. Install the GitHub CLI from GitHub's own package source (Raspberry Pi OS's own `gh` is too
-   old): follow [cli.github.com → Linux → Debian](https://github.com/cli/cli/blob/trunk/docs/install_linux.md#debian),
-   which has packages for the Pi.
-2. On GitHub, create a fine-grained personal access token with access to this repository only
-   and **Contents: Read-only**, then run `gh auth login` and paste it.
-3. Get the install script:
-
-   ```
-   gh api -H 'Accept: application/vnd.github.raw' repos/zmanuel1234/homebridge-brilliant-local/contents/scripts/update-pi.sh > update-pi.sh && chmod +x update-pi.sh
-   ```
-
-Then, to install or update:
-
-```
-./update-pi.sh                 # the newest stable release (the newest pre-release while there's none)
-./update-pi.sh --beta          # the newest release, pre-releases included
-./update-pi.sh v0.2.0-beta.3   # a given release, or an older one to roll back
+```bash
+npm install -g homebridge-brilliant-local
 ```
 
-It checks the package against the release's `SHA256SUMS`, installs it into Homebridge's folder
-(`/var/lib/homebridge`, or `HB_DIR`), and keeps the package in its `packages/` folder so later
-npm installs there keep working. Then restart Homebridge (the first time) or the plugin's child
-bridge. If an update changed the radio helper, the script says so: then also run
-`sudo systemctl restart brilliant-mesh-radio`.
+Updates come through the Homebridge UI like any plugin's. If an update changed the radio helper,
+the **Setup** tab says so and shows the command to update its service (section 2).
 
 ### The settings page does the rest
 
@@ -364,8 +342,8 @@ Home app so each light appears once.
 
 ## Updates and compatibility
 
-- **Betas** (versions like `0.2.0-beta.1`) are GitHub pre-releases; `update-pi.sh` installs them
-  only when you name them.
+- **Betas** (versions like `0.2.0-beta.1`) are on npm's `beta` tag: in the Homebridge UI, the
+  plugin's menu → **Install Alternate Version**.
 - Until 1.0, names and settings may still change; each change is in the CHANGELOG.
 - **Homebridge and Node.js.** Works with Homebridge 2 (2.0.0 or later), on Node.js 22, 24 or 26.
   Every change is tested on Node.js 22, 24 and 26, and the radio helper and panel agent on
@@ -407,18 +385,11 @@ release with tag `v` + the version in `package.json`, on `main`, with **Set as a
 ticked exactly for a version with a `-`. Notes can be left empty; the workflow fills them from
 `CHANGELOG.md` (`## 1.2.3 - date`, an optional one-line summary, then bullets).
 
-`.github/workflows/publish.yml` (shared with the other plugins) checks the release and attaches
-the package and its `SHA256SUMS`. While the repository is private, its npm job is skipped and
-`package.json` has `"private": true`, so nothing can reach npm. `dependency-review.yml` is
-skipped too, because GitHub only offers it on public repositories (or with Advanced Security).
-
-### Going public
-
-1. Remove `"private": true` from `package.json`.
-2. Make the repository public, then set up its rulesets and security settings like the other
-   plugins (the template's README lists them).
-3. Publish the first version to npm once from a computer, set up npm's trusted publisher for
-   `publish.yml`, and from then on releases publish themselves.
+`.github/workflows/publish.yml` (shared with the other plugins) runs `npm run release:check`,
+adds the package and its `SHA256SUMS` to the release, and publishes that package to npm with npm's
+trusted publishing: a pre-release to npm's `beta` tag, a stable version to `latest` (and then
+removes an older `beta`). **Run workflow** with a release's tag publishes a release that already
+exists.
 
 ## Credits
 

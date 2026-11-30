@@ -4,17 +4,10 @@
 # listed in its .github/apt-packages, one per line, and installed only where that file exists. What a
 # repository checks is in its package.json: "verify" (everything, on Node 24) and "test:matrix"
 # (the tests, on every supported Node version).
-#
-# This repository: private, so its runs count against the account's monthly Actions minutes (public
-# repositories' don't). Until it's public: pushes run CI only on main (a branch is checked by its
-# pull request, not twice), a pull request's older run is cancelled when a newer commit arrives, and
-# the every-Node-version check runs on main, weekly and by hand rather than on each pull request.
-# Each of these is marked "This repository"; the last two switch themselves off once it's public.
 name: CI
 
 on:
   push:
-    branches: [main]   # This repository: the shared file has no branch filter
   pull_request:
   workflow_dispatch:
   schedule:
@@ -23,13 +16,6 @@ on:
 # CI only reads the repository.
 permissions:
   contents: read
-
-# This repository: while private, a newer commit on a pull request cancels the run still going for
-# the older one. Pushes to main, the weekly run and runs by hand each get a group of their own
-# (their run id), so none of them is ever cancelled or replaced.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.repository.private }}
 
 jobs:
   check:
@@ -108,8 +94,6 @@ jobs:
   # Every Node version the plugins support, one after another in a single check. Not a required
   # check. Each version runs even if an earlier one failed; the check fails if any of them did.
   node-versions:
-    # This repository: while private, not on pull requests (main, weekly and by hand still run it).
-    if: ${{ github.event_name != 'pull_request' || !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

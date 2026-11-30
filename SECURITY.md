@@ -2,14 +2,13 @@
 
 ## Supported versions
 
-Only the latest release of `homebridge-brilliant-local` gets security fixes (its newest GitHub release while the repository is private, on npm once it's public). Please update to it before reporting.
+Only the latest release of `homebridge-brilliant-local` on npm gets security fixes. Please update to it before reporting.
 
 ## Reporting a vulnerability
 
-Please don't open a public issue. Once the repository is public, report it privately on GitHub:
-the repository's **Security** tab, then **Report a vulnerability**
-(<https://github.com/zmanuel1234/homebridge-brilliant-local/security/advisories/new>). While it's
-private, only invited people can see it: tell the owner directly.
+Please don't open a public issue. Report it privately on GitHub instead: the repository's
+**Security** tab, then **Report a vulnerability**
+(<https://github.com/zmanuel1234/homebridge-brilliant-local/security/advisories/new>).
 
 Say which version you use, what an attacker could do, and how to reproduce it. I aim to answer
 within a week. A fix comes out as a new release, with a GitHub security advisory that credits you
@@ -22,10 +21,10 @@ itself, the devices it talks to and their makers' services. Please report those 
 
 ## How releases are made
 
-Releases are built by this repository's GitHub workflow (`.github/workflows/publish.yml`), which
-attaches the package and its `SHA256SUMS` to the GitHub release; `scripts/update-pi.sh` checks that
-checksum before installing. Once the repository is public, the same workflow also publishes to npm
-with npm trusted publishing: no npm token is stored anywhere.
+Releases are built and published to npm by this repository's GitHub workflow
+(`.github/workflows/publish.yml`), with npm trusted publishing: no npm token is stored anywhere.
+Versions published this way carry a signed provenance statement on npm that links them to the
+workflow run and commit they were built from.
 
 ## Known trade-offs
 
@@ -43,7 +42,6 @@ with npm trusted publishing: no npm token is stored anywhere.
 - **Mesh replay protection is kept in memory.** Right after Homebridge restarts, one old message
   from each switch played back by someone in Bluetooth range would still be taken.
 - **Dependencies follow their semver ranges** (no lock file is published), as with Homebridge
-  plugins generally. Dependabot and the dependency review check watch them; `scripts/update-pi.sh`
-  installs without running package install scripts.
+  plugins generally. Dependabot and the dependency review check watch them.
 - **The radio helper's socket** is open to Homebridge's user and group only: anything running as
   that user can send mesh commands, as the plugin itself can.
