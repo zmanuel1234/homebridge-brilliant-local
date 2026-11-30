@@ -52,6 +52,7 @@ def blank(hour, name):
 def parse(lines, start, end):
     """Counts per (hour, switch) and outage events, for lines stamped in [start, end)."""
     rows, events, debug_hours = {}, [], set()
+    onoff_ok = {}  # switch -> time its last "read on/off" was answered
 
     def row(hour, name):
         return rows.setdefault((hour, name), blank(hour, name))
@@ -61,7 +62,10 @@ def parse(lines, start, end):
         m = STAMP.match(line)
         if not m:
             continue
-        t = datetime.strptime(m.group(1), '%Y-%m-%dT%H:%M:%S')
+        try:
+            t = datetime.strptime(m.group(1), '%Y-%m-%dT%H:%M:%S')
+        except ValueError:
+            continue
         if not (start <= t < end):
             continue
         hour = t.strftime('%Y-%m-%d %H:00')
@@ -75,6 +79,7 @@ def parse(lines, start, end):
                 # one read (on/off or level) answered; a poll does both, count on/off only
                 if m.group(2) == 'read on/off':
                     r['reads_ok'] += 1
+                    onoff_ok[m.group(1)] = t
         elif (m := HEARD.search(line)):
             debug_hours.add(hour)
             r = row(hour, m.group(1))
@@ -85,7 +90,11 @@ def parse(lines, start, end):
                 r['rssi_n'] += 1
                 r['rssi_min'] = s if r['rssi_min'] == '' else min(r['rssi_min'], s)
         elif (m := READ_FAILED.search(line)):
-            row(hour, m.group(1))['reads_failed'] += 1
+            # The poll reads on/off, then the level: if on/off was answered just before, the
+            # switch was reachable; only the level read failed.
+            ok = onoff_ok.get(m.group(1))
+            if not (ok and (t - ok).total_seconds() < 30):
+                row(hour, m.group(1))['reads_failed'] += 1
         elif (m := CMD_FAILED.search(line)):
             row(hour, m.group(1))['cmd_failed'] += 1
         elif (m := CMD_OK.search(line)):
@@ -98,10 +107,11 @@ def parse(lines, start, end):
 
 
 def journal(start, end):
-    cmd = ['journalctl', '-u', UNIT, '-o', 'short-iso', '--no-pager', '-q',
+    # -a: Homebridge colours its lines, and without it journalctl replaces them with "[blob data]"
+    cmd = ['journalctl', '-a', '-u', UNIT, '-o', 'short-iso', '--no-pager', '-q',
            '--since', start.strftime('%Y-%m-%d %H:%M:%S'), '--until', end.strftime('%Y-%m-%d %H:%M:%S')]
     out = subprocess.run(cmd, capture_output=True, text=True, errors='replace')
-    if out.returncode != 0:
+    if out.returncode != 0 or (not out.stdout.strip() and out.stderr.strip()):
         sys.exit(f'journalctl failed: {out.stderr.strip()}')
     # short-iso stamps carry a zone (2026-11-29T19:00:00-0500); keep the local time part
     return out.stdout.splitlines()
@@ -133,6 +143,10 @@ def collect(argv):
             return
         lines = journal(start, end)
     rows, events, debug_hours = parse(lines, start, end)
+    if '--file' not in argv:
+        # Saved first: a crash below loses this run's hours rather than counting them twice later
+        with open(STATE, 'w') as f:
+            f.write(end.strftime('%Y-%m-%d %H:%M'))
     append(HOURLY, FIELDS, [[r[k] for k in FIELDS] for _, r in sorted(rows.items())])
     hours = []
     h = start
@@ -141,9 +155,6 @@ def collect(argv):
         h += timedelta(hours=1)
     no_debug = [(h, 'no debug data', 'turn debug on for the plugin') for h in hours if h not in debug_hours]
     append(EVENTS, ['time', 'event', 'detail'], events + no_debug)
-    if '--file' not in argv:
-        with open(STATE, 'w') as f:
-            f.write(end.strftime('%Y-%m-%d %H:%M'))
     print(f'{len(rows)} switch-hour rows, {len(events)} outage events, {len(no_debug)} hours without debug data.')
 
 
