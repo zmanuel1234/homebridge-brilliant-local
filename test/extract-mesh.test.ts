@@ -60,6 +60,19 @@ test('extract-mesh: notes which switches have motion set up in Brilliant (a ligh
   assert.match(r.stderr, /31 {2}light\s+Main Hallway {2}motion set up\n\s+52 {2}companion\s+Hallway Light {2}no motion in Brilliant/);
 });
 
+test('extract-mesh: a switch the panel lists with an empty name is still kept, unnamed', { skip }, () => {
+  const r = run('raw', {
+    PYTHONPATH: join(root, 'test', 'agent', 'stubs'),
+    BRILLIANT_STUB_BLE_MESH: JSON.stringify({ [ID(1)]: '', [ID(2)]: 'Hallway Light' }),
+    BRILLIANT_STUB_SWITCH_CONFIG: JSON.stringify({ [ID(1)]: [ID(1)] }),
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(parseDevices(JSON.parse(r.stdout) as Record<string, unknown>).devices, [
+    { address: 31, name: null, role: 'light', motion: true },
+    { address: 52, name: 'Hallway Light', role: 'companion' },
+  ]);
+});
+
 test('extract-mesh: without the panel\'s switch list nothing is written (removed switches can\'t be told apart)', { skip }, () => {
   const r = run('raw', { PYTHONPATH: join(root, 'test', 'extract', 'no-such-dir') });
   assert.equal(r.status, 1);

@@ -125,8 +125,9 @@ async def names():
         v = p.variables or {}
         m = re.search(r'[0-9a-f]{32}$', str(pid).lower())
         name = getattr(v.get('display_name'), 'value', None)
-        if m and isinstance(name, str) and name.strip():
-            found.setdefault(m.group(0), name.strip())
+        if m and isinstance(name, str):
+            # listed even with an empty name (kept, unnamed); a non-empty name wins
+            found[m.group(0)] = found.get(m.group(0)) or name.strip()
         # A switch's motion sensor only reports when, in Brilliant, its motion controls a light:
         # its settings then have a "light_config:ble_mesh:<light id>" entry
         if m and str(pid).startswith('switch_config:'):
