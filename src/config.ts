@@ -35,6 +35,8 @@ export interface MeshSettings {
    * set up with it (tools/install-radio-service.sh); the plugin only shows whether they match.
    */
   adapter: BluetoothAdapter;
+  /** Log each motion sensor's level and thresholds to a CSV, to tune its sensitivity (off by default). */
+  logSensorLevels: boolean;
 }
 
 export type BluetoothAdapter = 'builtin' | 'usb' | 'hci0' | 'hci1' | 'hci2' | 'hci3';
@@ -216,6 +218,7 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
     radioSocket: DEFAULT_RADIO_SOCKET,
     pollSeconds: DEFAULT_POLL_SECONDS,
     adapter: DEFAULT_ADAPTER,
+    logSensorLevels: false,
   };
   if (raw.mesh !== undefined && !isObject(raw.mesh)) {
     errors.push('mesh must be an object');
@@ -251,6 +254,7 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
       radioSocket: text(m.radioSocket) ?? DEFAULT_RADIO_SOCKET,
       pollSeconds,
       adapter,
+      logSensorLevels: m.logSensorLevels === true,
     };
     // A companion has no light of its own and its relay stays on: it's never sent a command.
     const refused = mesh.lights.filter((l) => mesh.companions.includes(l.address));

@@ -273,6 +273,7 @@ card), not a new pairing.
 | `mesh.companions` | none | Addresses to treat as companions even if the keys file says otherwise. They're never sent a command and can't be lights. |
 | `mesh.pollSeconds` | `300` | How often every light's state is read, as a safety net. `0` = never. |
 | `mesh.adapter` | `builtin` | The Bluetooth adapter the radio service uses: `builtin`, `usb`, or `hci0` to `hci3`. Run the radio service command again after changing it (section 2). |
+| `mesh.logSensorLevels` | `false` | Tuning aid: logs each motion sensor's level and thresholds to `sensor-levels.csv` (see "Tuning the motion sensors"). |
 | `mesh.address` | `32513` (0x7F01) | Advanced: the plugin's own address on the mesh. Must not be used by any switch, panel or other tool. |
 | `mesh.radioSocket` | `/run/brilliant-mesh/radio.sock` | Advanced: where the radio helper listens. |
 | `panels.enabled` | `false` | Turns the panels on (experimental). |
@@ -290,6 +291,37 @@ A panel entry looks like this:
   }
 }
 ```
+
+### Tuning the motion sensors
+
+Each switch's motion sensor has a lower and an upper threshold (set in the Brilliant app) that its
+motion level is compared with. To set them from real readings instead of guessing, turn on
+**Log the motion sensors' levels** (Advanced) and restart the child bridge. The plugin then writes
+`sensor-levels.csv` in its folder in Homebridge's storage (`brilliant-local`; on the Homebridge
+image, `/var/lib/homebridge/brilliant-local/`), for every switch that sends motion:
+
+- every motion and motion-cleared message and every on/off change a switch announces;
+- the switch's motion level, read about once a second from a motion message until a few seconds
+  after it clears, and once every 5 minutes at rest;
+- its lower and upper thresholds, read at the start of each motion and hourly, noted when they change.
+
+Every row carries the thresholds in force, so a level is read against the right limits. The
+readings are plain reads (nothing on a switch is changed), they wait while a command from Home is
+being answered, and the file is capped at 5 MB (the full one is kept as `sensor-levels.csv.1`, so up to twice that on disk). While a sensor reports motion it is sent about one read a second, which is the only extra radio traffic.
+Because it shows when people move around the house, it's private to Homebridge's user and never
+part of the settings page's report.
+
+To read it, on the Homebridge computer:
+
+```
+python3 /var/lib/homebridge/node_modules/homebridge-brilliant-local/tools/brilliant-calibrate.py report
+```
+
+(`--last 6` for the last six hours, `--switch Hallway` for one switch.) It prints, per switch, its
+thresholds, its resting level against the lower threshold, and its motion events: how long each
+lasted and the highest level read, with the ones whose level never reached the lower threshold
+marked. The level is the switch's property `0x0b`, taken to be its motion level (its values move
+as someone walks past). Turn the setting off when you're done.
 
 ## How it works
 
@@ -372,6 +404,8 @@ Home app so each light appears once.
 - The mesh keys stay in your keys file and the panel tokens in your Homebridge settings (and, on
   the Homebridge computer, in `~/.brilliant-local`); neither is ever logged or sent anywhere.
 - Panels are identified to the plugin by an anonymous hash, not their Brilliant device ID.
+- The optional sensor level log (off by default) is a file on your own computer; it shows when
+  people move around the house, so it's readable by Homebridge's user only.
 
 ## Development
 

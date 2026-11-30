@@ -197,6 +197,22 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   }
 
   /**
+   * Reads one of a switch's Brilliant properties (a motion threshold, say). Read-only: a get
+   * changes nothing on the switch. The reply must be for that property, so a motion report
+   * arriving meanwhile isn't taken for it.
+   */
+  async getProperty(target: number, property: number, attempts?: number): Promise<number> {
+    const hex = `0x${(property & 0xff).toString(16).padStart(2, '0')}`;
+    const reply = await this.request(target, msg.propertyGet(property), msg.OP_BRILLIANT, `read property ${hex}`, undefined, (s) => s?.kind === 'property' && s.property === property, attempts);
+    return this.expect(reply, 'property').value;
+  }
+
+  /** Commands sent and still waiting for their answer: anything optional (a log reading) waits for this to be 0. */
+  get pending(): number {
+    return this.waiters.size;
+  }
+
+  /**
    * Sends a message and waits for the target's answer, sending again (with a new sequence number,
    * the same transaction id) until it comes or the attempts run out.
    *
@@ -207,15 +223,25 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
    * Only the newest set of each kind per light keeps going: a newer one supersedes it, so a stale
    * retry can't undo the newer change.
    */
-  private async request(target: number, access: Buffer, replyOpcode: number, what: string, set?: SetAnswer): Promise<AccessMessage> {
+  private async request(
+    target: number,
+    access: Buffer,
+    replyOpcode: number,
+    what: string,
+    set?: SetAnswer,
+    /** A read's reply must also pass this (a vendor reply says which property it is). */
+    accept?: (status: msg.Status | null) => boolean,
+    /** Fewer tries than usual, for optional reads that shouldn't hold the radio. */
+    attempts?: number,
+  ): Promise<AccessMessage> {
     if (this.neverSend.has(target)) throw new RefusedTargetError(target);
     const answers: Waiter['answers'] = set
       ? (m, opcode, params, status, stale) =>
           opcode === replyOpcode &&
           // A late, older report showing the value proves nothing about now: only this command's own TID does.
           ((!stale && status !== null && set.shows(status)) || (m.dst === this.address && msg.statusTid(opcode, params) === set.tid))
-      : (m, opcode) => opcode === replyOpcode && m.dst === this.address;
-    if (!set) return this.attemptAll(target, access, what, answers);
+      : (m, opcode, _params, status) => opcode === replyOpcode && m.dst === this.address && (!accept || accept(status));
+    if (!set) return this.attemptAll(target, access, what, answers, undefined, attempts);
     const key = `${target}:${set.kind}`;
     const supersede = (t: Turn | undefined) => {
       if (!t) return;
@@ -240,9 +266,9 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     }
   }
 
-  private async attemptAll(target: number, access: Buffer, what: string, answers: Waiter['answers'], turn?: Turn): Promise<AccessMessage> {
+  private async attemptAll(target: number, access: Buffer, what: string, answers: Waiter['answers'], turn?: Turn, attempts = this.attempts): Promise<AccessMessage> {
     let lastError: unknown = null;
-    for (let attempt = 1; attempt <= this.attempts; attempt++) {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
       if (turn?.superseded) throw new SupersededError(target);
       // Listening starts before the send (a fast reply isn't missed); the reply timeout only once
       // the radio has actually sent it, since the helper sends one message at a time.
@@ -266,7 +292,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
         const onAir = asked + timing.waitedMs;
         const replyMs = m ? Math.max(0, reply.arrivedAt() - onAir) : null;
         const via = m ? (m.dst === this.address ? 'reply' : 'announcement') : undefined;
-        this.trace({ kind: 'attempt', target, what, attempt, attempts: this.attempts, ...timing, replyMs, via, timeoutMs: this.replyTimeoutMs });
+        this.trace({ kind: 'attempt', target, what, attempt, attempts, ...timing, replyMs, via, timeoutMs: this.replyTimeoutMs });
       }
       if (m) return m;
       if (turn?.superseded) throw new SupersededError(target);

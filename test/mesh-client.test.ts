@@ -54,6 +54,31 @@ test('client: on/off and brightness commands reach the switch and return its new
   assert.equal(sw.on, false);
 });
 
+test('client: a property read asks for that property only, changes nothing, and ignores other reports meanwhile', async () => {
+  const { mesh, client } = setup();
+  const sw = mesh.addSwitch(52, { properties: { 0x0b: 17, 0x05: 8, 0x06: 20 } });
+  assert.equal(await client.getProperty(52, 0x0b), 17);
+  assert.equal(await client.getProperty(52, 0x05), 8);
+  assert.equal(client.pending, 0);
+  // Only gets were sent: nothing was set, and every message to the switch was "11 <property>".
+  const brilliant = sw.received.filter((a) => a[0] === 0xc1);
+  assert.deepEqual(brilliant.map((a) => a.subarray(3).toString('hex')), ['110b', '1105']);
+  // A report of another property to the plugin (a motion report, say) isn't the answer: it times out.
+  const quiet = mesh.addSwitch(53, { properties: { 0x0c: 1 } });
+  mesh.on('pdu', () => undefined);
+  await assert.rejects(client.getProperty(53, 0x0b), MeshTimeoutError);
+  assert.ok(quiet.received.length >= 1);
+  // A report of another property arriving while 0x0b is awaited doesn't answer it, but the real one does.
+  const slow = mesh.addSwitch(54, { properties: { 0x0b: 9 }, drop: 1 });
+  const pending = client.getProperty(54, 0x0b);
+  mesh.from(54, PLUGIN, Buffer.from([0xc1, 0x20, 0x08, 0x13, 0x0c, 0x01, 0x00, 0x00]));
+  assert.equal(await pending, 9);
+  assert.ok(slow.received.length >= 2, 'it was asked again: the motion report did not answer it');
+  // A companion is never asked.
+  const guarded = new MeshClient(mesh.creds, mesh, new Counter(), { address: PLUGIN, replyTimeoutMs: 50, neverSend: [60] });
+  await assert.rejects(guarded.getProperty(60, 0x0b), RefusedTargetError);
+});
+
 test('client: each transaction gets a new TID; retries of one command keep it, with new sequence numbers', async () => {
   const { mesh, client, seq } = setup();
   const sw = mesh.addSwitch(34, { drop: 2 });

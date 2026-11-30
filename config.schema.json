@@ -116,6 +116,12 @@
             "type": "string",
             "default": "/run/brilliant-mesh/radio.sock"
           },
+          "logSensorLevels": {
+            "title": "Log the motion sensors' levels (for tuning)",
+            "description": "Writes each motion sensor's level and its lower and upper thresholds, with every motion message, to sensor-levels.csv in the plugin's folder in Homebridge's storage (brilliant-local), up to 5 MB (plus one older copy). For setting each sensor's sensitivity in the Brilliant app from real readings. It reads from the switches a little right after motion and every 5 minutes. The file shows when people move around the house: keep it private.",
+            "type": "boolean",
+            "default": false
+          },
           "adapter": {
             "title": "Bluetooth adapter",
             "description": "Which Bluetooth the radio service uses. Built-in is this computer's own; USB adapter is one plugged in (for example on an extension cable, for better range). After changing it, run the radio service command again: the Setup tab shows it.",
@@ -367,6 +373,7 @@
       "items": [
         "name",
         "mesh.adapter",
+        "mesh.logSensorLevels",
         {
           "key": "mesh.pollSeconds",
           "type": "number"
