@@ -66,7 +66,7 @@ test('sensor log: motion starts readings of the thresholds and then the level, e
   await until(() => existsSync(file) && rows(file).filter((r) => r.event === 'level').length >= 3);
   mesh.from(52, EVERYONE, MOTION(false));
   mesh.from(52, EVERYONE, MOTION(false));
-  await wait(150);
+  await wait(400);
   sl.stop();
   const all = rows(file);
   assert.equal(all.filter((r) => r.event === 'motion').length, 1, 'the repeats are one row');
@@ -79,7 +79,7 @@ test('sensor log: motion starts readings of the thresholds and then the level, e
   for (const l of levels) assert.deepEqual([l.switch, l.address, l.level, l.low, l.high, l.why], ['Hallway Bedroom', '52', '12', '8', '20', 'motion']);
   // They stopped: no more after it cleared and the wait ran out.
   const count = all.length;
-  await wait(100);
+  await wait(250);
   assert.equal(rows(file).length, count);
   // The rows are in time order and the signal of the plugin's own replies is carried.
   assert.equal(levels[0].signal, '-70');
@@ -118,8 +118,8 @@ test('sensor log: no resting reading is taken while motion is being read', async
   sl.start();
   await until(() => existsSync(file) && rows(file).some((r) => r.why === 'rest'), 5000);
   mesh.from(52, EVERYONE, MOTION(true));
-  const motionAt = Date.now();
   await until(() => rows(file).some((r) => r.why === 'motion' && r.event === 'level'), 5000);
+  const motionAt = Date.now();
   // keep it in motion for a while: the resting readings wait until it's over
   await wait(150);
   const during = rows(file).filter((r) => r.why === 'rest' && Date.parse(r.time) >= motionAt);
@@ -127,6 +127,36 @@ test('sensor log: no resting reading is taken while motion is being read', async
   mesh.from(52, EVERYONE, MOTION(false));
   await wait(250);
   sl.stop();
+});
+
+test('sensor log: a repeat of motion after it cleared does not restart the burst; the thresholds are read at a motion only if they are not recent', async () => {
+  const { mesh, sl, file } = setup();
+  const sw = mesh.addSwitch(52, { properties: { 0x0b: 12, 0x05: 8, 0x06: 20 } });
+  mesh.from(52, EVERYONE, MOTION(true));
+  await until(() => existsSync(file) && rows(file).filter((r) => r.event === 'level').length >= 2);
+  mesh.from(52, EVERYONE, MOTION(false));
+  await wait(200);
+  const asked = sw.received.length;
+  mesh.from(52, EVERYONE, MOTION(true)); // after a while: a new motion, but the limits were read a moment ago
+  await until(() => sw.received.length > asked + 1);
+  await wait(30);
+  sl.stop();
+  const all = rows(file);
+  assert.equal(all.filter((r) => r.event === 'limits').length, 1, 'read once, not again at the second motion');
+  assert.equal(all.filter((r) => r.event === 'motion').length, 2);
+});
+
+test('sensor log: nothing is written after stop()', async () => {
+  const { mesh, sl, file } = setup();
+  mesh.addSwitch(52, { properties: { 0x0b: 12, 0x05: 8, 0x06: 20 } });
+  mesh.from(52, EVERYONE, MOTION(true));
+  await until(() => existsSync(file) && rows(file).length >= 3);
+  sl.stop();
+  const count = rows(file).length;
+  await wait(200);
+  mesh.from(52, EVERYONE, MOTION(false));
+  await wait(100);
+  assert.equal(rows(file).length, count);
 });
 
 test('sensor log: what other nodes say is logged once, replies to the plugin and its own on/off reads are not events', async () => {

@@ -307,14 +307,14 @@ image, `/var/lib/homebridge/brilliant-local/`), for every switch that sends moti
 
 Every row carries the thresholds in force, so a level is read against the right limits. The
 readings are plain reads (nothing on a switch is changed), they wait while a command from Home is
-being answered, and the file is capped at 5 MB (the older half is kept as `sensor-levels.csv.1`).
+being answered, and the file is capped at 5 MB (the full one is kept as `sensor-levels.csv.1`, so up to twice that on disk). While a sensor reports motion it is sent about one read a second, which is the only extra radio traffic.
 Because it shows when people move around the house, it's private to Homebridge's user and never
 part of the settings page's report.
 
 To read it, on the Homebridge computer:
 
 ```
-python3 /var/lib/homebridge/node_modules/homebridge-brilliant-local/scripts/brilliant-calibrate.py report
+python3 /var/lib/homebridge/node_modules/homebridge-brilliant-local/tools/brilliant-calibrate.py report
 ```
 
 (`--last 6` for the last six hours, `--switch Hallway` for one switch.) It prints, per switch, its

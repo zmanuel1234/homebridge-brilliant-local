@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { HEADER } from '../src/sensorLog.js';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
-const script = join(root, 'scripts', 'brilliant-calibrate.py');
+const script = join(root, 'tools', 'brilliant-calibrate.py');
 const PYTHON = process.env.PYTHON || 'python3';
 const have = spawnSync(PYTHON, ['--version'], { encoding: 'utf8' }).status === 0;
 
@@ -53,6 +53,13 @@ test('calibrate: events, resting level, thresholds and the events that never rea
   assert.match(out, /10:20:00 {2}lasted 4 s {2}peak 6 {2}levels \[3, 6\] {2}<- below the lower threshold/);
   assert.match(out, /10:10:00 {2}lasted 6 s {2}peak 25 {2}levels \[12, 25, 5\]/);
   assert.match(out, /Hall, "Entrance"\n/);
+  // A lost "cleared" doesn't join events hours apart, and a line cut short is skipped.
+  const lost = join(dir, 'lost.csv');
+  writeFileSync(lost, [HEADER, `${T('10:00:00.000')},A,1,limits,,8,20,-80,start`, `${T('10:00:00.500')},A,1,motion,,8,20,-85,`, `${T('10:00:01.000')},A,1,level,9,8,20,-80,motion`, `${T('14:00:00.000')},A,1,motion,,8,20,-85,`, `${T('14:00:01.000')},A,1,level,30,8,20,-80,motion`, '2026-11-30,A,1,mot'].join('\n') + '\n');
+  const lostRun = spawnSync(PYTHON, ['-I', script, 'report', '--file', lost, '--last', '48'], { encoding: 'utf8' });
+  assert.equal(lostRun.status, 0, lostRun.stderr);
+  assert.match(lostRun.stdout, /motion events: 2/);
+  assert.match(lostRun.stdout, /no end heard/);
   // A filter, and a missing file.
   assert.doesNotMatch(spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--switch', 'bedroom'], { encoding: 'utf8' }).stdout, /Entrance/);
   const missing = spawnSync(PYTHON, ['-I', script, 'report', '--file', join(dir, 'none.csv')], { encoding: 'utf8' });

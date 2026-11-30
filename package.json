@@ -33,7 +33,7 @@
     "tools/extract-mesh.py",
     "tools/panel-name.py",
     "tools/install-radio-service.sh",
-    "scripts/brilliant-calibrate.py",
+    "tools/brilliant-calibrate.py",
     "config.schema.json",
     "README.md",
     "CHANGELOG.md",

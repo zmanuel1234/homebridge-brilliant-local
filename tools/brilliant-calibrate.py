@@ -27,6 +27,7 @@ from datetime import datetime, timedelta
 
 DEFAULT_FILE = os.environ.get('BRILLIANT_SENSOR_LOG', '/var/lib/homebridge/brilliant-local/sensor-levels.csv')
 AFTER_CLEAR = 6.0  # seconds after "motion cleared" that still belong to the event
+STALE_EVENT = 90.0  # seconds without a row for an event that never cleared, after which a motion is a new one
 
 
 def read_rows(path):
@@ -35,12 +36,18 @@ def read_rows(path):
     for p in (path + '.1', path):
         if not os.path.exists(p):
             continue
-        with open(p, newline='', errors='replace') as f:
+        try:
+            f = open(p, newline='', errors='replace')
+        except OSError as e:
+            sys.exit('Cannot read %s (%s): run it as the user Homebridge runs as, or with sudo.' % (p, e.strerror))
+        with f:
             for r in csv.DictReader(f):
                 try:
                     r['_t'] = datetime.fromisoformat(r['time'])
                 except (KeyError, TypeError, ValueError):
                     continue
+                if r['_t'].tzinfo is None:
+                    continue  # a line cut short (a date and no time zone): not a whole row
                 rows.append(r)
     rows.sort(key=lambda r: r['_t'])
     return rows
@@ -62,9 +69,16 @@ def events_of(rows):
     events, cur = [], None
     for r in rows:
         t, e = r['_t'], r['event']
+        before = cur['last'] if cur is not None else None  # the event's last row before this one
+        if cur is not None and e in ('cleared', 'motion', 'level') and (e != 'level' or r['why'] in ('motion', 'heard')):
+            cur['last'] = t
         if e == 'motion':
-            if cur is None or (cur['end'] is not None and (t - cur['end']).total_seconds() > AFTER_CLEAR):
-                cur = {'start': t, 'end': None, 'levels': [], 'signals': []}
+            # a new event unless it continues one: moved again soon after it cleared, or while it was
+            # still going (a lost "cleared" message mustn't join events hours apart)
+            quiet = (t - before).total_seconds() if cur is not None else None
+            continues = cur is not None and (cur['end'] is None and quiet <= STALE_EVENT or cur['end'] is not None and (t - cur['end']).total_seconds() <= AFTER_CLEAR)
+            if not continues:
+                cur = {'start': t, 'end': None, 'last': t, 'levels': [], 'signals': []}
                 events.append(cur)
             else:
                 cur['end'] = None  # moved again before the end window

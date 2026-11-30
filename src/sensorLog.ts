@@ -63,6 +63,8 @@ interface State {
   sensor: Sensor;
   low: number | null;
   high: number | null;
+  /** When the thresholds were last read by the plugin. */
+  limitsAt: number | null;
   burst: boolean;
   clearedAt: number | null;
   restDue: number;
@@ -75,6 +77,8 @@ interface State {
 const MERGE_MS = 2000;
 /** How long a reading waits for a command in flight to finish, before it's skipped. */
 const QUIET_WAIT_MS = 1500;
+/** The thresholds are read at a motion only if they haven't been for this long. */
+const LIMITS_FRESH_MS = 10 * 60_000;
 
 /** Local time with milliseconds and the UTC offset: 2026-11-30T10:48:02.314-05:00. */
 export function stamp(ms: number): string {
@@ -130,6 +134,7 @@ export class SensorLog {
         sensor,
         low: null,
         high: null,
+        limitsAt: null,
         burst: false,
         clearedAt: null,
         // Staggered, so the sensors aren't all read at once.
@@ -169,9 +174,11 @@ export class SensorLog {
     } else if (s.kind === 'property') {
       if (s.property === PROP_MOTION_DETECTED && !ours) {
         const detected = s.value !== 0;
-        this.heard(st, detected ? 'motion' : 'cleared', e.rssi);
-        if (detected) void this.burst(st);
-        else st.clearedAt = this.now();
+        // A repeat of a message already taken (a relay's) changes nothing: it can't restart a burst or move its end.
+        if (this.heard(st, detected ? 'motion' : 'cleared', e.rssi)) {
+          if (detected) void this.burst(st);
+          else st.clearedAt = this.now();
+        }
       } else if (!ours && s.property === PROP_MOTION_LEVEL) {
         if (this.fresh(st, 'level', s.value)) this.row(st, 'level', { level: s.value, signal: e.rssi, why: 'heard' });
       } else if (!ours && (s.property === PROP_MOTION_LOW_THRESHOLD || s.property === PROP_MOTION_HIGH_THRESHOLD)) {
@@ -185,8 +192,13 @@ export class SensorLog {
   }
 
   /** A message the sensor announced, merged with its own repeats. */
-  private heard(st: State, event: 'motion' | 'cleared' | 'on' | 'off', rssi: number | null): void {
-    if (this.fresh(st, event, 1)) this.row(st, event, { signal: rssi });
+  private heard(st: State, event: 'motion' | 'cleared' | 'on' | 'off', rssi: number | null): boolean {
+    if (!this.fresh(st, event, 1)) return false;
+    // Motion then cleared then motion again is three messages, not repeats of one.
+    if (event === 'motion') st.lastHeard.delete('cleared');
+    if (event === 'cleared') st.lastHeard.delete('motion');
+    this.row(st, event, { signal: rssi });
+    return true;
   }
 
   /** False for the same kind of message again within MERGE_MS (the relays repeat each one). */
@@ -199,6 +211,7 @@ export class SensorLog {
   }
 
   private row(st: State, event: string, f: { level?: number | null; signal?: number | null; why?: string }): void {
+    if (this.stopped) return;
     this.buffer.push(
       [stamp(this.now()), st.sensor.name, st.sensor.address, event, f.level ?? '', st.low ?? '', st.high ?? '', f.signal ?? '', f.why ?? ''].map(csv).join(','),
     );
@@ -234,13 +247,17 @@ export class SensorLog {
     st.burst = true;
     const started = this.now();
     try {
-      await this.readLimits(st, 'motion');
+      // The limits only change when you change them in the app: read them at a motion if they haven't been for a while.
+      if (st.limitsAt === null || started - st.limitsAt > LIMITS_FRESH_MS) await this.readLimits(st, 'motion');
       while (!this.stopped && this.o.isUp()) {
         const t = this.now();
         if (t - started > this.burstMaxMs) break;
         if (st.clearedAt !== null && t - st.clearedAt > this.afterClearMs) break;
         await this.readLevel(st, 'motion');
-        await new Promise((r) => setTimeout(r, this.readGapMs));
+        await new Promise((r) => {
+          const timer = setTimeout(r, this.readGapMs);
+          timer.unref?.();
+        });
       }
     } finally {
       st.burst = false;
@@ -256,6 +273,7 @@ export class SensorLog {
     const low = await this.read(st, PROP_MOTION_LOW_THRESHOLD);
     const high = await this.read(st, PROP_MOTION_HIGH_THRESHOLD);
     if (low === null || high === null) return;
+    st.limitsAt = this.now();
     const changed = st.low !== low || st.high !== high;
     const first = st.low === null;
     st.low = low;
@@ -268,7 +286,12 @@ export class SensorLog {
   private read(st: State, property: number): Promise<number | null> {
     const run = async (): Promise<number | null> => {
       // Home's commands first: wait a moment for the radio to be free, else skip this reading.
-      for (let waited = 0; this.o.client.pending > 0 && waited < QUIET_WAIT_MS; waited += 25) await new Promise((r) => setTimeout(r, 25));
+      for (let waited = 0; this.o.client.pending > 0 && waited < QUIET_WAIT_MS && !this.stopped; waited += 25) {
+        await new Promise((r) => {
+          const timer = setTimeout(r, 25);
+          timer.unref?.();
+        });
+      }
       if (this.stopped || !this.o.isUp() || this.o.client.pending > 0) return null;
       try {
         return await this.o.client.getProperty(st.sensor.address, property, this.attempts);
@@ -293,6 +316,7 @@ export class SensorLog {
     this.flushTimer = null;
     if (!this.buffer.length) return;
     const text = this.buffer.join('\n') + '\n';
+    const bytes = Buffer.byteLength(text);
     this.buffer = [];
     try {
       const file = this.o.file;
@@ -306,12 +330,12 @@ export class SensorLog {
       } catch {
         // not there yet
       }
-      if (size >= 0 && size + text.length > this.maxBytes) {
+      if (size >= 0 && size + bytes > this.maxBytes) {
         renameSync(file, `${file}.1`);
         size = -1;
       }
       if (size <= 0) writeFileSync(file, `${HEADER}\n`, { mode: 0o600 });
-      appendFileSync(file, text);
+      appendFileSync(file, text, { mode: 0o600 });
     } catch (err) {
       this.o.log.warn(`Mesh: couldn't write the sensor level log (${(err as Error).message}); logging stops until Homebridge restarts.`);
       this.stopped = true;
