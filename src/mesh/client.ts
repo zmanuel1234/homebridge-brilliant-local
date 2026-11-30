@@ -207,6 +207,40 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     return this.expect(reply, 'property').value;
   }
 
+  /**
+   * Sets one of a switch's two motion thresholds and reads it back, sending again (up to `tries`
+   * times) until the switch reports the value. These are the only properties that may ever be
+   * written (`propertySet` refuses the rest and values outside 0–100). A companion may be sent
+   * this: it changes a sensor setting, not the relay, which still never gets a command.
+   */
+  async setProperty(target: number, property: number, value: number, tries = 3): Promise<number> {
+    const access = msg.propertySet(property, value);
+    const hex = `0x${(property & 0xff).toString(16).padStart(2, '0')}`;
+    let seen: number | null = null;
+    let lastError: unknown = null;
+    for (let attempt = 1; attempt <= tries; attempt++) {
+      try {
+        await this.transmit(target, access);
+      } catch (err) {
+        if (!(err instanceof RadioError)) throw err;
+        lastError = err;
+        await new Promise((r) => setTimeout(r, 200));
+        continue;
+      }
+      // Give the switch a moment to take it before asking.
+      await new Promise((r) => setTimeout(r, 300));
+      try {
+        seen = await this.getProperty(target, property, 2);
+        if (seen === value) return seen;
+      } catch (err) {
+        if (!(err instanceof MeshTimeoutError)) throw err;
+        lastError = err;
+      }
+    }
+    if (seen !== null) throw new Error(`switch ${target} kept ${seen} for property ${hex} instead of ${value}`);
+    throw lastError instanceof Error ? lastError : new MeshTimeoutError(target);
+  }
+
   /** Commands sent and still waiting for their answer: anything optional (a log reading) waits for this to be 0. */
   get pending(): number {
     return this.waiters.size;

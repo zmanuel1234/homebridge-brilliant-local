@@ -393,6 +393,12 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.match(page, /homebridge\.showSchemaForm\(\)/, 'the Settings tab shows the full settings form');
   assert.match(page, /homebridge\.hideSchemaForm\(\)/, 'the Setup tab hides it');
   assert.match(page, /<script src="edits\.js"><\/script>/);
+  assert.match(page, /id="tabSensors"/);
+  assert.match(page, /ask\('\/limits'\)/);
+  assert.match(page, /ask\('\/limits-request', body\)/);
+  const server = readFileSync(join(root, 'src', 'homebridge-ui', 'server.ts'), 'utf8');
+  assert.match(server, /onRequest\('\/limits'/);
+  assert.match(server, /onRequest\('\/limits-request'/);
   for (const id of [...page.matchAll(/\$\('([a-z-]+)'\)/g)].map((m) => m[1])) assert.match(page, new RegExp(`id="${id}"`), `#${id} exists`);
   if (existsSync(join(root, 'dist'))) {
     assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'server.js')));

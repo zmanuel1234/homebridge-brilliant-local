@@ -22,6 +22,8 @@ export interface SimSwitch {
   announceOnly?: boolean;
   /** Brilliant properties it answers a get for (property id → value); others get no answer. */
   properties?: Record<number, number>;
+  /** It doesn't take property sets (a set is received, nothing changes). */
+  ignoreSets?: boolean;
   received: Buffer[];
 }
 
@@ -109,6 +111,8 @@ export class SimulatedMesh extends EventEmitter<RadioEvents> implements Radio {
         break;
       case 0xc12008: {
         // 11 <property>: a get; the report is 13 <property> <value, 2 bytes LE> 00
+        // 12 <property> <value, 2 bytes LE>: a set (a switch that ignores sets keeps `ignoreSets`)
+        if (p[0] === 0x12 && sw.properties && !sw.ignoreSets) sw.properties[p[1]] = p.readUInt16LE(2);
         const value = p[0] === 0x11 ? sw.properties?.[p[1]] : undefined;
         if (value !== undefined) {
           const b = Buffer.from([0xc1, 0x20, 0x08, 0x13, p[1], 0, 0, 0x00]);

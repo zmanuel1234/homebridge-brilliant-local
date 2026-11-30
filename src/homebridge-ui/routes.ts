@@ -1,6 +1,7 @@
 // What the settings page asks the plugin's settings server to do. Each answer is { ok, message }
 // plus data; passwords are used for the one request they come with and never kept, logged or
 // sent back, and the mesh keys never leave the keys file.
+import { randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { arch, platform, release } from 'node:os';
 import { isIPv4 } from 'node:net';
@@ -8,6 +9,7 @@ import { join, resolve, sep } from 'node:path';
 
 import { DEFAULT_ADAPTER, DEFAULT_PANEL_PORT, isAdapter } from '../config.js';
 import type { BluetoothAdapter } from '../config.js';
+import { LIMITS_FOLDER, REQUEST_FILE, REQUEST_MAX_AGE_MS, STATE_FILE, limitsProblem, writePrivate, type LimitsState } from '../limits.js';
 import { PLATFORM_NAME } from '../settings.js';
 import { parseDevices, type DiscoveredSwitch } from '../mesh/devices.js';
 import { discoverPanels, type FoundPanel } from '../setup/discover.js';
@@ -325,6 +327,53 @@ export class SetupRoutes {
       return fail(err);
     } finally {
       shell?.close();
+    }
+  }
+
+  /** The sensors' motion thresholds, as the plugin last wrote them (null: it hasn't yet). */
+  limits(): Answer {
+    let state: LimitsState | null = null;
+    try {
+      const parsed = JSON.parse(readFileSync(join(this.d.storagePath, LIMITS_FOLDER, STATE_FILE), 'utf8')) as LimitsState;
+      if (parsed && Array.isArray(parsed.sensors)) state = parsed;
+    } catch {
+      // not written yet
+    }
+    return { ok: true, message: '', state };
+  }
+
+  /**
+   * Asks the plugin to read the sensors' thresholds, or to set or undo one sensor's: it's written
+   * to a file the plugin takes within a couple of seconds, and the page then looks for the
+   * answer (`limits()`) under the id returned. The plugin checks it all again.
+   */
+  limitsRequest(body: Body): Answer {
+    try {
+      const action = body?.action;
+      if (action !== 'read' && action !== 'set' && action !== 'undo') throw new Error('unknown request');
+      const request: Record<string, unknown> = { id: randomUUID(), at: Date.now(), action };
+      if (action !== 'read') {
+        const address = body?.address;
+        if (typeof address !== 'number' || !Number.isInteger(address) || address < 1 || address > 0x7fff) throw new Error("that isn't a switch address");
+        request.address = address;
+      }
+      if (action === 'set') {
+        const problem = limitsProblem(body?.low, body?.high);
+        if (problem) throw new Error(problem);
+        request.low = body?.low;
+        request.high = body?.high;
+      }
+      const file = join(this.d.storagePath, LIMITS_FOLDER, REQUEST_FILE);
+      try {
+        // One at a time: an earlier request the plugin hasn't taken yet (a minute at most, then it's dropped).
+        if (Date.now() - statSync(file).mtimeMs < REQUEST_MAX_AGE_MS) throw new Error('Another request is still waiting for the plugin: try again in a moment.');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      }
+      writePrivate(file, JSON.stringify(request));
+      return { ok: true, message: '', id: request.id };
+    } catch (err) {
+      return fail(err);
     }
   }
 }
