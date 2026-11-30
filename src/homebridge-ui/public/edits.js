@@ -132,6 +132,13 @@
     else delete m.hide;
   }
 
+  /** The radio service's Bluetooth adapter: builtin (the default, so left out), usb or hci0-hci3. */
+  function setAdapter(config, value) {
+    var m = mesh(config);
+    if (value === 'usb' || /^hci[0-3]$/.test(value)) m.adapter = value;
+    else delete m.adapter;
+  }
+
   root.BrilliantEdits = {
     DEFAULT_PORT: DEFAULT_PORT,
     freePanelName: freePanelName,
@@ -144,5 +151,6 @@
     renameMotion: renameMotion,
     setPanelLightHidden: setPanelLightHidden,
     setPanelMotion: setPanelMotion,
+    setAdapter: setAdapter,
   };
 })(globalThis);

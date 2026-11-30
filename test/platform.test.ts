@@ -59,6 +59,7 @@ test('settings: a full mesh section is read as given, with defaults for the rest
     address: DEFAULT_MESH_ADDRESS,
     radioSocket: DEFAULT_RADIO_SOCKET,
     pollSeconds: DEFAULT_POLL_SECONDS,
+    adapter: 'builtin',
   });
 });
 
@@ -104,6 +105,13 @@ test('settings: the plugin address, radio socket and poll interval can be change
   const bad = parseSettings({ mesh: { keysFile: '/k', address: 0x8000, pollSeconds: 5 } });
   assert.equal(bad.errors.length, 2);
   assert.deepEqual([bad.settings.mesh.address, bad.settings.mesh.pollSeconds], [DEFAULT_MESH_ADDRESS, DEFAULT_POLL_SECONDS]);
+  assert.equal(parseSettings({ mesh: { keysFile: '/k', adapter: 'usb' } }).settings.mesh.adapter, 'usb');
+  assert.equal(parseSettings({ mesh: { keysFile: '/k', adapter: 'hci3' } }).settings.mesh.adapter, 'hci3');
+  for (const adapter of ['hci4', 'USB', 1, 'usb; x']) {
+    const wrong = parseSettings({ mesh: { keysFile: '/k', adapter } });
+    assert.equal(wrong.settings.mesh.adapter, 'builtin');
+    assert.match(wrong.errors.join(), /mesh\.adapter/);
+  }
   const clash = parseSettings({ mesh: { keysFile: '/k', address: 12, lights: [{ address: 12, name: 'Hall' }] } });
   assert.match(clash.errors.join('\n'), /also a switch's address/);
 });

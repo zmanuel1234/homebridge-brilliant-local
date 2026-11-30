@@ -30,7 +30,16 @@ export interface MeshSettings {
   radioSocket: string;
   /** How often every light's state is read, besides what's heard on the mesh (0 = never). */
   pollSeconds: number;
+  /**
+   * The Bluetooth adapter the radio service uses: builtin, usb, or hci0 to hci3. The service is
+   * set up with it (tools/install-radio-service.sh); the plugin only shows whether they match.
+   */
+  adapter: BluetoothAdapter;
 }
+
+export type BluetoothAdapter = 'builtin' | 'usb' | `hci${number}`;
+export const DEFAULT_ADAPTER: BluetoothAdapter = 'builtin';
+export const isAdapter = (v: unknown): v is BluetoothAdapter => typeof v === 'string' && /^(builtin|usb|hci[0-3])$/.test(v);
 
 export interface PanelSettings {
   name: string;
@@ -206,6 +215,7 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
     address: DEFAULT_MESH_ADDRESS,
     radioSocket: DEFAULT_RADIO_SOCKET,
     pollSeconds: DEFAULT_POLL_SECONDS,
+    adapter: DEFAULT_ADAPTER,
   };
   if (raw.mesh !== undefined && !isObject(raw.mesh)) {
     errors.push('mesh must be an object');
@@ -223,6 +233,11 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
         pollSeconds = m.pollSeconds as number;
       } else errors.push(`mesh.pollSeconds must be 0 (never) or 30 to 86400; using ${DEFAULT_POLL_SECONDS}`);
     }
+    let adapter = DEFAULT_ADAPTER;
+    if (m.adapter !== undefined) {
+      if (isAdapter(m.adapter)) adapter = m.adapter;
+      else errors.push(`mesh.adapter must be builtin, usb, or hci0 to hci3; using ${DEFAULT_ADAPTER}`);
+    }
     mesh = {
       enabled: m.enabled === true,
       keysFile,
@@ -235,6 +250,7 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
       address,
       radioSocket: text(m.radioSocket) ?? DEFAULT_RADIO_SOCKET,
       pollSeconds,
+      adapter,
     };
     // A companion has no light of its own and its relay stays on: it's never sent a command.
     const refused = mesh.lights.filter((l) => mesh.companions.includes(l.address));

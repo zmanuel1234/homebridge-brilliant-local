@@ -116,6 +116,20 @@
             "type": "string",
             "default": "/run/brilliant-mesh/radio.sock"
           },
+          "adapter": {
+            "title": "Bluetooth adapter",
+            "description": "Which Bluetooth the radio service uses. Built-in is this computer's own; USB adapter is one plugged in (for example on an extension cable, for better range). After changing it, run the radio service command again: the Setup tab shows it.",
+            "type": "string",
+            "default": "builtin",
+            "oneOf": [
+              { "title": "Built-in", "enum": ["builtin"] },
+              { "title": "USB adapter", "enum": ["usb"] },
+              { "title": "hci0", "enum": ["hci0"] },
+              { "title": "hci1", "enum": ["hci1"] },
+              { "title": "hci2", "enum": ["hci2"] },
+              { "title": "hci3", "enum": ["hci3"] }
+            ]
+          },
           "pollSeconds": {
             "title": "Read every light's state every (seconds)",
             "description": "Changes are normally heard on the mesh straight away; this is a safety net. 0 = never, otherwise 30 to 86400.",
@@ -352,6 +366,7 @@
       "expandable": true,
       "items": [
         "name",
+        "mesh.adapter",
         {
           "key": "mesh.pollSeconds",
           "type": "number"

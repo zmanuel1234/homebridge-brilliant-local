@@ -56,8 +56,8 @@ function setup(overrides: Partial<Deps> = {}) {
     },
     uninstallAgent: async () => void calls.push('uninstall'),
     isOpen: async (host, port) => host === '192.0.2.10' && port !== 22,
-    helperStatus: async () => ({ running: true, socket: false, current: true }),
-    helperCommand: () => "sudo sh '/x/tools/install-radio-service.sh' 'homebridge'",
+    helperStatus: async (adapter) => ({ running: true, socket: false, current: true, adapter: 'hci0', adapterOk: adapter === 'builtin', adapters: [{ name: 'hci0', usb: false }] }),
+    helperCommand: (adapter) => `sudo sh '/x/tools/install-radio-service.sh' 'homebridge'${adapter === 'builtin' ? '' : ` '${adapter}'`}`,
     writeKeysFile: (dir, text) => {
       mkdirSync(join(dir, 'brilliant-local'), { recursive: true });
       const path = join(dir, 'brilliant-local', 'mesh.json');
@@ -100,8 +100,13 @@ test('status: the radio service, each panel\'s agent and Root SSH, and the keys 
   const { routes, storagePath } = setup();
   const none = await routes.status({ panels: [{ host: '192.0.2.10' }, { host: 'bad host;' }] });
   assert.equal(none.ok, true);
-  assert.deepEqual(none.helper, { running: true, socket: false, current: true });
-  assert.match(String(none.helperCommand), /install-radio-service\.sh/);
+  assert.deepEqual(none.helper, { running: true, socket: false, current: true, adapter: 'hci0', adapterOk: true, adapters: [{ name: 'hci0', usb: false }] });
+  assert.match(String(none.helperCommand), /install-radio-service\.sh' 'homebridge'$/);
+  // The adapter the page shows: the command and the check follow it; anything else is the default.
+  const usb = await routes.status({ adapter: 'usb' });
+  assert.equal((usb.helper as { adapterOk: boolean }).adapterOk, false);
+  assert.match(String(usb.helperCommand), / 'usb'$/);
+  assert.match(String((await routes.status({ adapter: "usb'; reboot" })).helperCommand), /'homebridge'$/);
   assert.deepEqual(none.panels, [{ host: '192.0.2.10', agent: true, rootSsh: false }, { host: 'bad host;', agent: false, rootSsh: false }]);
   assert.equal(none.switches, null);
   assert.equal(none.keysProblem, 'no keys file yet');

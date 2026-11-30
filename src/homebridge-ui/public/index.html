@@ -47,6 +47,18 @@
         <span class="bl-num btn-primary" aria-hidden="true">1</span><h6 class="mb-0">Bluetooth radio</h6><span id="bl-badge-1" class="badge bg-secondary">Checking…</span>
       </div>
       <p class="small mb-1" id="bl-helper-status">Checking…</p>
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-1 small">
+        <label for="bl-adapter" class="mb-0">Bluetooth adapter</label>
+        <select id="bl-adapter" class="form-select form-select-sm" style="width: auto">
+          <option value="builtin">Built-in</option>
+          <option value="usb">USB adapter</option>
+          <option value="hci0">hci0</option>
+          <option value="hci1">hci1</option>
+          <option value="hci2">hci2</option>
+          <option value="hci3">hci3</option>
+        </select>
+        <span id="bl-adapters" class="bl-muted"></span>
+      </div>
       <div id="bl-helper-install" style="display: none">
         <p class="small bl-muted mb-2">The switches are reached through a small service on this computer that uses its Bluetooth.
           Install it once: copy this command, open the Homebridge UI's <strong>Terminal</strong> (the <code>&gt;_</code> icon at the top),
@@ -150,9 +162,12 @@
       }
     } catch (e) { /* the form shows what the UI has */ }
     homebridge.addEventListener('configChanged', (event) => {
+      const adapterBefore = (config.mesh && config.mesh.adapter) || 'builtin';
       config = (event.data && event.data[0]) || {};
       renderPanels();
       renderSwitches();
+      // Changed on the Settings tab: the command and the check follow it.
+      if (((config.mesh && config.mesh.adapter) || 'builtin') !== adapterBefore) refresh();
     });
     async function save(change) {
       change(config);
@@ -172,6 +187,7 @@
       const answer = await ask('/status', {
         panels: devices().map((d) => ({ host: d.host, port: d.port })),
         keysFile: mesh().keysFile,
+        adapter: mesh().adapter || 'builtin',
       });
       if (!answer.ok) {
         $('bl-helper-status').textContent = answer.message;
@@ -187,7 +203,18 @@
     function renderHelper() {
       const h = status.helper;
       const box = $('bl-helper-status');
-      if (h && h.running && h.socket && h.current) {
+      $('bl-adapter').value = mesh().adapter || 'builtin';
+      const found = h && Array.isArray(h.adapters) ? h.adapters : [];
+      $('bl-adapters').textContent = found.length
+        ? 'Found: ' + found.map((a) => a.name + (a.usb ? ' (USB)' : ' (built-in)')).join(', ')
+        : 'No Bluetooth adapter found.';
+      if (h && h.running && h.socket && h.current && h.adapterOk === false) {
+        box.className = 'small mb-1';
+        box.textContent = 'The Bluetooth radio service is set up for a different adapter (' + h.adapter + '). Run the command below to switch it.';
+        badge(1, 'todo', 'Update');
+        $('bl-helper-command').value = status.helperCommand || '';
+        $('bl-helper-install').style.display = 'block';
+      } else if (h && h.running && h.socket && h.current) {
         box.className = 'small mb-1';
         box.textContent = 'The Bluetooth radio service is running.';
         badge(1, 'ok', 'Ready');
@@ -208,6 +235,11 @@
       }
     }
 
+    $('bl-adapter').addEventListener('change', () => {
+      const value = $('bl-adapter').value;
+      // The command and the check follow the choice straight away; it's kept when you press Save.
+      save((c) => edits.setAdapter(c, value)).then(refresh);
+    });
     $('bl-helper-copy').addEventListener('click', async () => {
       const box = $('bl-helper-command');
       let copied = false;
@@ -229,7 +261,8 @@
       homebridge.hideSpinner();
       button.disabled = false;
       const h = status.helper;
-      message($('bl-helper-result'), !!(h && h.running && h.socket && h.current), h && h.running && h.socket && h.current ? '' : 'Not running yet. If the command printed an error, it says what to do.');
+      const ready = !!(h && h.running && h.socket && h.current && h.adapterOk !== false);
+      message($('bl-helper-result'), ready, ready ? '' : 'Not running yet. If the command printed an error, it says what to do.');
     });
 
     // ---------------------------------------------------------------- panels

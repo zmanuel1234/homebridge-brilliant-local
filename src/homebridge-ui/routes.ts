@@ -6,7 +6,8 @@ import { arch, platform, release } from 'node:os';
 import { isIPv4 } from 'node:net';
 import { join, resolve, sep } from 'node:path';
 
-import { DEFAULT_PANEL_PORT } from '../config.js';
+import { DEFAULT_ADAPTER, DEFAULT_PANEL_PORT, isAdapter } from '../config.js';
+import type { BluetoothAdapter } from '../config.js';
 import { PLATFORM_NAME } from '../settings.js';
 import { parseDevices, type DiscoveredSwitch } from '../mesh/devices.js';
 import { discoverPanels, type FoundPanel } from '../setup/discover.js';
@@ -51,9 +52,9 @@ export interface Deps {
   installAgent: (shell: PanelShell, token: string, port: number) => Promise<AgentInstall>;
   uninstallAgent: (shell: PanelShell) => Promise<void>;
   isOpen: (host: string, port: number) => Promise<boolean>;
-  helperStatus: () => Promise<HelperStatus>;
+  helperStatus: (adapter: BluetoothAdapter) => Promise<HelperStatus>;
   /** The command that installs the radio service, for the page to show. */
-  helperCommand: () => string;
+  helperCommand: (adapter: BluetoothAdapter) => string;
   writeKeysFile: (storagePath: string, text: string) => string;
   panelLights: (host: string, port: number, token: string) => Promise<string[]>;
   /** For the report: this plugin's and the Homebridge UI's versions. */
@@ -71,8 +72,8 @@ export const realDeps = (storagePath: string): Deps => ({
   installAgent: (shell, token, port) => installAgent(shell, token, port),
   uninstallAgent: (shell) => uninstallAgent(shell),
   isOpen: (host, port) => isOpen(host, port),
-  helperStatus: () => helperStatus(),
-  helperCommand: () => installCommand(),
+  helperStatus: (adapter) => helperStatus(undefined, undefined, undefined, undefined, adapter),
+  helperCommand: (adapter) => installCommand(undefined, undefined, adapter),
   writeKeysFile,
   panelLights: (host, port, token) => readPanelLights(host, port, token),
   versions: () => ({ plugin: (JSON.parse(readFileSync(join(pluginRoot(), 'package.json'), 'utf8')) as { version: string }).version, ui: 'unknown' }),
@@ -153,7 +154,9 @@ export class SetupRoutes {
   /** Helper, panels (agent reachable, Root SSH on) and the switches the keys file lists. */
   async status(body: Body): Promise<Answer> {
     try {
-      const helper = await this.d.helperStatus();
+      // The adapter the page shows (saved or not): the command and the check follow it.
+      const adapter = isAdapter(body?.adapter) ? body.adapter : DEFAULT_ADAPTER;
+      const helper = await this.d.helperStatus(adapter);
       const list = Array.isArray(body?.panels) ? (body.panels as Body[]) : [];
       const panels = await Promise.all(
         list.slice(0, 16).map(async (p) => {
@@ -178,7 +181,7 @@ export class SetupRoutes {
         const code = (err as NodeJS.ErrnoException).code;
         keysProblem = code === 'ENOENT' ? 'no keys file yet' : code === 'EACCES' ? "the keys file can't be read" : 'the keys file is not valid';
       }
-      return { ok: true, message: '', helper, helperCommand: this.d.helperCommand(), panels, switches, keysFile, keysProblem };
+      return { ok: true, message: '', helper, helperCommand: this.d.helperCommand(adapter), panels, switches, keysFile, keysProblem };
     } catch (err) {
       return fail(err);
     }
@@ -249,13 +252,16 @@ export class SetupRoutes {
     try {
       const v = this.d.versions();
       add(`homebridge-brilliant-local ${v.plugin}; Homebridge UI ${v.ui}; Node.js ${process.version}; ${platform()} ${release()} ${arch()}`);
-      const helper = await this.d.helperStatus();
-      add(`Radio service: ${helper.running ? 'running' : 'not running'}, socket ${helper.socket ? 'present' : 'missing'}, helper ${helper.current ? 'current' : 'older or not installed'}`);
       const config = body?.config && typeof body.config === 'object' ? (body.config as Record<string, unknown>) : {};
       const mesh = config.mesh && typeof config.mesh === 'object' ? (config.mesh as Record<string, unknown>) : {};
+      const wanted = isAdapter(mesh.adapter) ? mesh.adapter : DEFAULT_ADAPTER;
+      const helper = await this.d.helperStatus(wanted);
+      add(`Radio service: ${helper.running ? 'running' : 'not running'}, socket ${helper.socket ? 'present' : 'missing'}, helper ${helper.current ? 'current' : 'older or not installed'}`);
+      const found = helper.adapters.map((a) => `${a.name} (${a.usb ? 'USB' : 'built-in'})`).join(', ') || 'none found';
+      add(`Bluetooth: set to ${wanted}; service set up with ${helper.adapter ?? 'nothing (not installed)'}${helper.adapterOk ? '' : ' (install it again)'}; adapters: ${found}`);
       // Only the settings known to be harmless, never paths outside Homebridge's storage.
       const shown: Record<string, unknown> = {};
-      for (const key of ['enabled', 'discover', 'motionAll', 'hide', 'lights', 'motionSensors', 'companions', 'address', 'pollSeconds']) {
+      for (const key of ['enabled', 'discover', 'motionAll', 'hide', 'lights', 'motionSensors', 'companions', 'address', 'pollSeconds', 'adapter']) {
         if (mesh[key] !== undefined) shown[key] = mesh[key];
       }
       const keysFile = typeof mesh.keysFile === 'string' && mesh.keysFile.trim() ? mesh.keysFile.trim() : '';

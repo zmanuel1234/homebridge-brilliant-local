@@ -182,5 +182,54 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o660)
 
 
+class AdapterTest(unittest.TestCase):
+    """Which adapter the service uses: by kind, since the numbers can swap between boots."""
+
+    def fake_sys(self, layout):
+        # /sys/class/bluetooth/hciN is a link into the device tree; a USB adapter's path has /usb in it.
+        root = tempfile.mkdtemp()
+        cls = os.path.join(root, 'class')
+        os.makedirs(cls)
+        for name, where in layout.items():
+            target = os.path.join(root, 'devices', where, 'bluetooth', name)
+            os.makedirs(target)
+            os.symlink(target, os.path.join(cls, name))
+        return cls
+
+    def test_finds_adapters_and_their_kind(self):
+        cls = self.fake_sys({'hci0': 'platform/usb1/1-1/1-1.3', 'hci1': 'platform/soc/serial0/serial0-0', 'hci10': 'x/usb2/2-1'})
+        os.makedirs(os.path.join(cls, 'not-an-adapter'))
+        self.assertEqual(r.adapters(cls), [(0, True), (1, False), (10, True)])
+        self.assertEqual(r.adapters(os.path.join(cls, 'missing')), [])
+
+    def test_builtin_is_the_one_not_on_usb_whatever_its_number(self):
+        self.assertEqual(r.choose_adapter('builtin', [(0, True), (1, False)]), (1, None, False))
+        self.assertEqual(r.choose_adapter('builtin', [(0, False), (1, True)]), (0, None, False))
+        # A PC whose own Bluetooth is on USB: the first adapter.
+        self.assertEqual(r.choose_adapter('builtin', [(0, True)]), (0, None, False))
+        self.assertEqual(r.choose_adapter('builtin', [])[0:1], (0,))
+
+    def test_usb_is_the_usb_one_or_the_builtin_until_one_is_plugged_in(self):
+        self.assertEqual(r.choose_adapter('usb', [(0, True), (1, False)]), (0, None, False))
+        self.assertEqual(r.choose_adapter('USB', [(0, False), (1, True)]), (1, None, False))
+        index, note, waiting = r.choose_adapter('usb', [(0, False)])
+        self.assertEqual((index, waiting), (0, True))
+        self.assertIn('no USB', note)
+
+    def test_a_number_is_used_as_given(self):
+        self.assertEqual(r.choose_adapter('hci1', []), (1, None, False))
+        self.assertEqual(r.choose_adapter('2', [(0, False)]), (2, None, False))
+        self.assertEqual(r.choose_adapter(0, [(0, False)]), (0, None, False))
+        with self.assertRaises(ValueError):
+            r.choose_adapter('bluetooth', [])
+
+    def test_waiting_for_usb_restarts_once_one_appears(self):
+        seen = iter([[(0, False)], [(0, False), (1, True)]])
+        logs = []
+        done = r.wait_for_usb(logs.append, every=0, found=lambda: next(seen), stop=lambda: 'restarted')
+        self.assertEqual(done, 'restarted')
+        self.assertEqual(len(logs), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

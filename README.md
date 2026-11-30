@@ -152,6 +152,16 @@ it if it stops. Run it again after an update that changed the helper (the update
 plugin's log say so); running it again is safe. Its log: `journalctl -u brilliant-mesh-radio`.
 The plugin itself never writes outside Homebridge's storage folder, which is why this one step is a command.
 
+**A USB Bluetooth adapter.** If the switches are far from the Homebridge computer, or it sits in a
+cabinet, a USB Bluetooth adapter on an extension cable can reach them better. Plug it in, set
+**Bluetooth adapter** to **USB adapter** (on the Setup tab, or Settings → Advanced) and run the
+command again: it ends with `'usb'`. The service finds the adapter by kind each time it starts,
+because the numbers (`hci0`, `hci1`) can swap between boots; until a USB adapter is plugged in it
+uses the built-in one, and it switches by itself within a minute of one being plugged in. The
+Setup tab lists the adapters it finds. An adapter with a Realtek RTL8761B chip works with
+Raspberry Pi OS as is; use the Pi's black USB 2.0 ports, which are farther from the USB 3.0
+ports' radio noise.
+
 ### 3. Switches: the keys file
 
 A small private JSON file kept outside the plugin, so updates never touch it. It holds the mesh
@@ -262,6 +272,7 @@ card), not a new pairing.
 | `mesh.motionSensors` | none | `address` and `name`: adds or renames a switch's motion sensor. |
 | `mesh.companions` | none | Addresses to treat as companions even if the keys file says otherwise. They're never sent a command and can't be lights. |
 | `mesh.pollSeconds` | `300` | How often every light's state is read, as a safety net. `0` = never. |
+| `mesh.adapter` | `builtin` | The Bluetooth adapter the radio service uses: `builtin`, `usb`, or `hci0` to `hci3`. Run the radio service command again after changing it (section 2). |
 | `mesh.address` | `32513` (0x7F01) | Advanced: the plugin's own address on the mesh. Must not be used by any switch, panel or other tool. |
 | `mesh.radioSocket` | `/run/brilliant-mesh/radio.sock` | Advanced: where the radio helper listens. |
 | `panels.enabled` | `false` | Turns the panels on (experimental). |

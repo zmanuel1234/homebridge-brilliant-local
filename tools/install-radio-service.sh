@@ -1,7 +1,11 @@
 #!/bin/sh
 # Installs (or updates) the radio helper's service for homebridge-brilliant-local, with sudo:
 #
-#   sudo sh <plugin folder>/tools/install-radio-service.sh <user Homebridge runs as>
+#   sudo sh <plugin folder>/tools/install-radio-service.sh <user Homebridge runs as> [adapter]
+#
+# adapter: builtin (the default: this computer's own Bluetooth), usb (a USB Bluetooth adapter), or
+# a number such as hci1. builtin and usb are found by kind each time the service starts, since the
+# numbers can swap between boots.
 #
 # The plugin's settings page shows this command with the right folder and user, ready to copy into
 # the Homebridge UI's Terminal. Run it once, and again after an update that changed the helper
@@ -20,11 +24,17 @@ dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd /
 
 user="${1:-}"
+adapter="${2:-builtin}"
 case "$user" in
-  '' | -* | *[!A-Za-z0-9_.-]*) echo "Usage: sudo sh $0 <user Homebridge runs as>" >&2; exit 1 ;;
+  '' | -* | *[!A-Za-z0-9_.-]*) echo "Usage: sudo sh $0 <user Homebridge runs as> [builtin | usb | hci1]" >&2; exit 1 ;;
   root) echo "The service must not run as root: give the user Homebridge runs as." >&2; exit 1 ;;
 esac
-[ "$(id -u)" = 0 ] || { echo "Run it with sudo: sudo sh $0 $user" >&2; exit 1; }
+case "$adapter" in
+  builtin | usb | hci[0-3]) ;;
+  *) echo "The adapter must be builtin, usb, or one of hci0 to hci3 (not $adapter)." >&2; exit 1 ;;
+esac
+[ $# -le 2 ] || { echo "Usage: sudo sh $0 <user Homebridge runs as> [builtin | usb | hci1]" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || { echo "Run it with sudo: sudo sh $0 $user $adapter" >&2; exit 1; }
 id "$user" >/dev/null 2>&1 || { echo "There's no user called $user on this computer." >&2; exit 1; }
 group="$(id -gn "$user")"
 case "$group" in
@@ -60,7 +70,7 @@ Wants=bluetooth.service
 [Service]
 User=$user
 Group=$group
-ExecStart=$python $lib/brilliant_mesh_radio.py --socket /run/brilliant-mesh/radio.sock
+ExecStart=$python $lib/brilliant_mesh_radio.py --socket /run/brilliant-mesh/radio.sock --hci $adapter
 RuntimeDirectory=brilliant-mesh
 RuntimeDirectoryMode=0750
 UMask=0007
@@ -107,7 +117,10 @@ while [ $i -lt 10 ]; do
   [ -S /run/brilliant-mesh/radio.sock ] && break
 done
 if [ -S /run/brilliant-mesh/radio.sock ]; then
-  echo "The Bluetooth radio service is installed and running."
+  echo "The Bluetooth radio service is installed and running (adapter: $adapter)."
+  if [ "$adapter" = usb ] && ! ls -l /sys/class/bluetooth/ 2>/dev/null | grep -q /usb; then
+    echo "No USB Bluetooth adapter is plugged in yet: it uses the built-in one until one is, then switches by itself."
+  fi
 else
   echo "The service is installed but not ready yet. Its log: journalctl -u brilliant-mesh-radio" >&2
   exit 1
