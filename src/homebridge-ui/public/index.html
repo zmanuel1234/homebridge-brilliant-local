@@ -270,7 +270,15 @@
       button.disabled = false;
       const h = status.helper;
       const ready = !!(h && h.running && h.socket && h.current && h.adapterOk !== false);
-      message($('bl-helper-result'), ready, ready ? '' : 'Not running yet. If the command printed an error, it says what to do.');
+      // Say what's wrong, as the status above does: a running service isn't "not running".
+      const why = h && h.running && h.socket && h.current && h.adapterOk === false
+        ? 'The service is running, but set up for ' + h.adapter + ' and you chose ' + (mesh().adapter || 'builtin') + '. Run the command to switch it.'
+        : h && h.running && h.socket && !h.current
+          ? 'The service is running an older helper. Run the command again.'
+          : h && h.running && !h.socket
+            ? 'The service is running but not ready yet. Wait a few seconds and check again.'
+            : 'Not running yet. If the command printed an error, it says what to do.';
+      message($('bl-helper-result'), ready, ready ? '' : why);
     });
 
     // ---------------------------------------------------------------- panels
