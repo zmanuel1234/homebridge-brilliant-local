@@ -85,8 +85,10 @@ CMD_OK = re.compile(r'\[([^\]]+)\] (?:On|Off), \d+ ms after Home asked|\[([^\]]+
 CMD_FAILED = re.compile(r"\[([^\]]+)\] Couldn't (?:turn|set)")
 RADIO_DOWN = re.compile(r'Mesh: radio helper unavailable')
 PANEL_DOWN = re.compile(r'\[([^\]]+)\] Not connected to the panel agent')
-# The Brilliant bridge (re)starting: its connections close on the way down, which isn't an outage
-RESTART = re.compile(r'\(Brilliant Local\) is running on port|\[HB Supervisor\].*Started Homebridge|Got SIG[A-Z]+, shutting down')
+# The Brilliant bridge or all of Homebridge (re)starting: connections close on the way down, which
+# isn't an outage. (A child bridge's own "shutting down child bridge process" line doesn't say which
+# bridge it is, so it isn't used.)
+RESTART = re.compile(r'\(Brilliant Local\) is running on port|\[HB Supervisor\].*Started Homebridge|Got SIG[A-Z]+, shutting down Homebridge|\[HB Supervisor\].*Stopping services')
 RESTART_WINDOW = 90  # seconds around a restart in which "down" lines are the restart itself
 
 
