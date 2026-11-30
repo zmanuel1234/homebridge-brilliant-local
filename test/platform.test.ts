@@ -325,6 +325,40 @@ function definePlatformTests(hap: Hap): void {
     assert.equal(remote.received.filter((a) => a[0] === 0xc1 && a[3] === 0x12).every((a) => a[4] === 0x05 || a[4] === 0x06), true);
   });
 
+  test('platform: the Tuning tab\'s request reaches the switch through the real wiring (read, then set), and the Details file is written', async () => {
+    const devices: DiscoveredSwitch[] = [
+      { address: 52, name: 'Hallway Bedroom', role: 'light', motion: true },
+      { address: 55, name: 'Remote', role: 'companion', motion: true },
+    ];
+    const sim = new SimulatedMesh();
+    sim.addSwitch(52, { properties: { 0x05: 36, 0x06: 76, 0x07: 500, 0x20: 50, 0x50: 1 } });
+    const remote = sim.addSwitch(55, { properties: { 0x05: 25, 0x06: 63, 0x07: 500, 0x20: 50, 0x50: 1 } });
+    const { platform, storage } = homebridge({ mesh: { ...MESH } }, { sim, devices });
+    const dir = join(storage, 'brilliant-local');
+    const answered = async (id: string) => {
+      const end = Date.now() + 8000;
+      const file = join(dir, 'device-tuning.json');
+      while (Date.now() < end) {
+        try {
+          const st = JSON.parse(readFileSync(file, 'utf8')) as { result?: { id: string; ok: boolean; message: string } };
+          if (st.result?.id === id) return st.result;
+        } catch {
+          // not there yet
+        }
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      assert.fail('no answer from the Tuning side');
+    };
+    writeFileSync(join(dir, 'tuning-request.json'), JSON.stringify({ id: 'r1', at: Date.now(), action: 'read' }));
+    const read = await answered('r1');
+    assert.equal(read.ok, true, read.message);
+    writeFileSync(join(dir, 'tuning-request.json'), JSON.stringify({ id: 'r2', at: Date.now(), action: 'set', address: 55, key: 'led', value: 300 }));
+    const set = await answered('r2');
+    assert.equal(set.ok, true, set.message);
+    platform.mesh?.stop();
+    assert.equal(remote.properties![0x07], 300);
+  });
+
   test('platform: a missing keys file is an error in the log, and the mesh stays off', () => {
     const { lines, calls, platform } = homebridge({ mesh: MESH }, { real: true });
     assert.match(lines.join('\n'), /^error: Mesh: the keys file \/not\/used\/in\/tests\.json doesn't exist\. The switches show as not responding/m);

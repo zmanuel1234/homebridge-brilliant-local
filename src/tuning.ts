@@ -85,6 +85,8 @@ export interface DeviceTuningOptions {
   isUp: () => boolean;
   log: Pick<Logging, 'info' | 'warn' | 'debug'>;
   pollMs?: number;
+  /** How long a request waits for the radio to come back before it's refused (default 15 s). */
+  radioWaitMs?: number;
   now?: () => number;
 }
 
@@ -173,6 +175,8 @@ export class DeviceTuning {
     void (async () => {
       let out: { ok: boolean; message: string };
       try {
+        // The radio helper drops for a few seconds now and then (it resets the Bluetooth adapter after a start): wait for it rather than refuse.
+        for (let waited = 0; this.o.client && !this.o.isUp() && waited < (this.o.radioWaitMs ?? 15_000) && !this.stopped; waited += 250) await pause(250);
         out = !this.o.client || !this.o.isUp() ? { ok: false, message: "The Bluetooth radio service isn't connected, so nothing was read or changed." } : req.action === 'read' ? await this.readAll() : await this.change(req);
       } catch (err) {
         out = { ok: false, message: (err as Error).message };

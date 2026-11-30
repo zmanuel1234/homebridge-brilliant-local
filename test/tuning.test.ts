@@ -125,3 +125,22 @@ test('routes: the tuning state, and a checked request written privately, one at 
   assert.equal(statSync(join(dir, TUNING_REQUEST_FILE)).mode & 0o777, 0o600);
   assert.equal(r.tuningRequest({ action: 'read' }).ok, false);
 });
+
+test('tuning: a request that arrives while the radio is down waits for it, then goes ahead; a radio that stays down is refused', async () => {
+  const { mesh, tuning, send } = setup();
+  mesh.addSwitch(52, { properties: { 0x07: 500, 0x20: 50, 0x50: 1 } });
+  tuning.start();
+  mesh.isUp = false;
+  setTimeout(() => (mesh.isUp = true), 300);
+  const r = await send({ action: 'read' });
+  assert.equal(r.ok, true, r.message);
+  tuning.stop();
+  const t2 = setup();
+  t2.mesh.isUp = false;
+  const slow = new DeviceTuning({ dir: t2.dir, switches: [{ address: 52, name: 'A', companion: false }], client: { getProperty: async () => 1, setProperty: async () => 1 }, isUp: () => false, log: { debug() {}, warn() {}, info() {} } as never, pollMs: 10, radioWaitMs: 300 });
+  slow.start();
+  const refused = await t2.send({ action: 'read' });
+  slow.stop();
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /radio service isn't connected/);
+});

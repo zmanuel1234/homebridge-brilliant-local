@@ -870,14 +870,14 @@
         for (const [key, label, min, max] of TUNABLES) {
           const current = s.values ? s.values[key] : null;
           const id = s.address + ':' + key;
-          const typed = tuningEdits.has(id) ? tuningEdits.get(id) : current;
-          const input = el('input', { type: 'number', min, max, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', value: typed === null || typed === undefined ? '' : String(typed), 'aria-label': label + ' of ' + s.name, disabled: tuningBusy });
+          // Empty until typed in: the switch's present value is only a hint, never a pre-filled number.
+          const typed = tuningEdits.has(id) ? tuningEdits.get(id) : null;
+          const input = el('input', { type: 'number', min, max, step: 1, class: 'form-control form-control-sm', style: 'width: 7rem', value: typed === null || typed === undefined ? '' : String(typed), placeholder: current === null || current === undefined ? 'not read' : 'now ' + current, 'aria-label': label + ' of ' + s.name + (current === null || current === undefined ? '' : ' (now ' + current + ')'), disabled: tuningBusy });
           const apply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
           const sync = () => {
             const v = input.value === '' ? NaN : Number(input.value);
-            const changed = v !== current;
-            if (changed) tuningEdits.set(id, input.value === '' ? null : v); else tuningEdits.delete(id);
-            apply.disabled = tuningBusy || !changed || !Number.isInteger(v) || v < min || v > max;
+            if (input.value !== '') tuningEdits.set(id, v); else tuningEdits.delete(id);
+            apply.disabled = tuningBusy || !Number.isInteger(v) || v < min || v > max || v === current;
           };
           input.addEventListener('input', sync);
           apply.addEventListener('click', () => tuningRequest({ action: 'set', address: s.address, key, value: Number(input.value) }));
