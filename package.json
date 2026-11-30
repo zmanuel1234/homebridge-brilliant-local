@@ -1,8 +1,8 @@
 {
   "name": "homebridge-brilliant-local",
   "displayName": "Brilliant Local",
-  "version": "0.2.0-beta.15",
-  "description": "Local Homebridge control of Brilliant smart switches (over Bluetooth mesh) and panels, without the Brilliant cloud. Unofficial.",
+  "version": "0.2.0-beta.16",
+  "description": "Brilliant smart switches (over Bluetooth mesh) and panels in HomeKit: lights, dimmers and motion sensors. Fully local, without the Brilliant cloud; not made by Brilliant.",
   "author": "Manuel Zamfir",
   "license": "Apache-2.0",
   "homepage": "https://github.com/zmanuel1234/homebridge-brilliant-local#readme",
