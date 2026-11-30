@@ -89,6 +89,8 @@ PANEL_DOWN = re.compile(r'\[([^\]]+)\] Not connected to the panel agent')
 # isn't an outage. (A child bridge's own "shutting down child bridge process" line doesn't say which
 # bridge it is, so it isn't used.)
 RESTART = re.compile(r'\(Brilliant Local\) is running on port|\[HB Supervisor\].*Started Homebridge|Got SIG[A-Z]+, shutting down Homebridge|\[HB Supervisor\].*Stopping services')
+# Setting a panel up from the plugin's Setup tab reinstalls its agent, which drops the connection
+SETUP = re.compile(r'Incoming Request: /setup-panel')
 RESTART_WINDOW = 90  # seconds around a restart in which "down" lines are the restart itself
 
 
@@ -102,7 +104,7 @@ def parse(lines, start, end):
     rows, events, debug_hours = {}, [], set()
     order = date_order(lines)
     onoff_ok = {}  # switch -> time its last "read on/off" was answered
-    restarts = []
+    restarts, setups = [], []
 
     def row(hour, name):
         return rows.setdefault((hour, name), blank(hour, name))
@@ -151,9 +153,15 @@ def parse(lines, start, end):
             events.append((t, 'panel agent down', m.group(1)))
         elif RESTART.search(line):
             restarts.append(t)
+        elif SETUP.search(line):
+            setups.append(t)
     def near_restart(t):
         return any(abs((t - r).total_seconds()) <= RESTART_WINDOW for r in restarts)
-    events = [(t, e, d) for t, e, d in events if not near_restart(t)]
+    def after_setup(t):
+        return any(0 <= (t - u).total_seconds() <= RESTART_WINDOW for u in setups)
+    events = [(t, e, d) for t, e, d in events if not near_restart(t)
+              and not (e == 'panel agent down' and after_setup(t))]
+    events += [(u, 'panel setup', '') for u in setups]
     # one restart event per restart (Homebridge and the bridge each log one)
     seen = []
     for r in sorted(restarts):
