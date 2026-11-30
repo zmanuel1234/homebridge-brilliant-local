@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +13,7 @@ import ssh2 from 'ssh2';
 
 import { discoverPanels, labelFrom, type AnnouncedService, type ServiceBrowser } from '../src/setup/discover.js';
 import { writeKeysFile } from '../src/setup/files.js';
-import { helperStatus, installCommand } from '../src/setup/helper.js';
+import { helperStatus, installCommand, installedAdapter, listAdapters } from '../src/setup/helper.js';
 import { installAgent, isOpen, newToken, PANEL_PYTHON, readMesh, readPanelName, uninstallAgent } from '../src/setup/panel.js';
 import { connectPanel, fingerprint, HostKeyChangedError, PanelLoginError, type PanelShell, type RunResult } from '../src/setup/shell.js';
 
@@ -317,19 +317,53 @@ test('helper: status is the service running, its socket being there, and its cop
   const socket = join(dir, 'radio.sock');
   const installed = join(dir, 'installed.py');
   const shipped = join(dir, 'shipped.py');
+  const unit = join(dir, 'radio.service');
+  const sys = join(dir, 'sys');
+  const base = { adapter: null, adapterOk: true, adapters: [] };
   writeFileSync(shipped, 'print(1)\n');
-  assert.deepEqual(await helperStatus(async () => false, socket, installed, shipped), { running: false, socket: false, current: false });
+  assert.deepEqual(await helperStatus(async () => false, socket, installed, shipped, 'builtin', unit, sys), { running: false, socket: false, current: false, ...base });
   writeFileSync(socket, '');
   writeFileSync(installed, 'print(0)\n');
-  assert.deepEqual(await helperStatus(async () => true, socket, installed, shipped), { running: true, socket: true, current: false });
+  assert.deepEqual(await helperStatus(async () => true, socket, installed, shipped, 'builtin', unit, sys), { running: true, socket: true, current: false, ...base });
   writeFileSync(installed, 'print(1)\n');
-  assert.deepEqual(await helperStatus(async () => true, socket, installed, shipped), { running: true, socket: true, current: true });
+  assert.deepEqual(await helperStatus(async () => true, socket, installed, shipped, 'builtin', unit, sys), { running: true, socket: true, current: true, ...base });
+});
+
+test('helper: the adapter the service was set up with, whether the settings ask for that one, and the adapters there are', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'unit-'));
+  const unit = join(dir, 'radio.service');
+  assert.equal(installedAdapter(unit), null, 'not installed');
+  writeFileSync(unit, '[Service]\nExecStart=/usr/bin/python3 /usr/local/lib/brilliant-mesh/brilliant_mesh_radio.py --socket /run/brilliant-mesh/radio.sock\n');
+  assert.equal(installedAdapter(unit), 'hci0', 'a service from before the setting');
+  const status = (wanted: 'builtin' | 'usb' | 'hci0' | 'hci1') => helperStatus(async () => true, join(dir, 's'), join(dir, 'a'), join(dir, 'b'), wanted, unit, join(dir, 'sys'));
+  assert.equal((await status('builtin')).adapterOk, true, 'which was the built-in one');
+  assert.equal((await status('usb')).adapterOk, false);
+  writeFileSync(unit, '[Service]\nExecStart=/usr/bin/python3 /x.py --socket /run/r.sock --hci usb\n# --hci hci2\n');
+  assert.equal(installedAdapter(unit), 'usb');
+  assert.equal((await status('usb')).adapterOk, true);
+  assert.equal((await status('builtin')).adapterOk, false);
+  assert.equal((await status('hci1')).adapterOk, false);
+
+  // /sys/class/bluetooth/hciN links into the device tree; a USB adapter's path goes through /usb.
+  const sys = join(dir, 'sys');
+  mkdirSync(sys);
+  for (const [name, where] of [['hci10', 'x/usb2/2-1'], ['hci0', 'platform/soc/serial0/serial0-0'], ['hci1', 'scb/pcie/usb1/1-1/1-1.3']]) {
+    const target = join(dir, 'devices', where, 'bluetooth', name);
+    mkdirSync(target, { recursive: true });
+    symlinkSync(target, join(sys, name));
+  }
+  mkdirSync(join(sys, 'other'));
+  assert.deepEqual(listAdapters(sys), [{ name: 'hci0', usb: false }, { name: 'hci1', usb: true }, { name: 'hci10', usb: true }]);
+  assert.deepEqual(listAdapters(join(dir, 'none')), []);
 });
 
 test('helper: the install command names the shipped script and Homebridge\'s user, safely quoted', () => {
   assert.equal(installCommand('/var/lib/homebridge/node_modules/homebridge-brilliant-local', 'homebridge'), "sudo sh '/var/lib/homebridge/node_modules/homebridge-brilliant-local/tools/install-radio-service.sh' 'homebridge'");
   assert.match(installCommand('/x', null), /^# .*no name/);
   assert.equal(installCommand("/opt/it's here", 'pi'), "sudo sh '/opt/it'\\''s here/tools/install-radio-service.sh' 'pi'");
+  assert.equal(installCommand('/x', 'pi', 'builtin'), "sudo sh '/x/tools/install-radio-service.sh' 'pi'");
+  assert.equal(installCommand('/x', 'pi', 'usb'), "sudo sh '/x/tools/install-radio-service.sh' 'pi' 'usb'");
+  assert.equal(installCommand('/x', 'pi', 'hci1'), "sudo sh '/x/tools/install-radio-service.sh' 'pi' 'hci1'");
 });
 
 test('helper: the install script is valid sh, refuses bad users, and asks for sudo', { skip: process.getuid?.() === 0 ? 'running as root' : false }, () => {
@@ -338,6 +372,13 @@ test('helper: the install script is valid sh, refuses bad users, and asks for su
   const bad = spawnSync('sh', [script, 'x;rm'], { encoding: 'utf8' });
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /Usage/);
+  for (const adapter of ['hci4', 'usb;reboot', '-x', 'USB']) {
+    const wrong = spawnSync('sh', [script, 'nobody', adapter], { encoding: 'utf8' });
+    assert.equal(wrong.status, 1, adapter);
+    assert.match(wrong.stderr, /adapter must be/, adapter);
+  }
+  assert.match(spawnSync('sh', [script, 'nobody', 'usb', 'more'], { encoding: 'utf8' }).stderr, /Usage/);
+  assert.match(spawnSync('sh', [script, 'nobody', 'usb'], { encoding: 'utf8' }).stderr, /Run it with sudo: sudo sh .* nobody usb/);
   const notRoot = spawnSync('sh', [script, 'nobody'], { encoding: 'utf8' });
   assert.equal(notRoot.status, 1);
   assert.match(notRoot.stderr, /Run it with sudo/);
@@ -347,11 +388,11 @@ test('helper: the service the script writes runs a root-owned copy of the helper
   // The script's service text, filled in as the script does (the rest of the script needs root).
   const script = readFileSync(join(root, 'tools', 'install-radio-service.sh'), 'utf8');
   const unit = /cat > "\$unit\.new" <<EOF\n([\s\S]+?)\nEOF\n/.exec(script)![1];
-  const r = spawnSync('sh', ['-c', `user=hb; group=hbg; python=/usr/bin/python3; lib=/usr/local/lib/brilliant-mesh; cat <<EOF\n${unit}\nEOF`], { encoding: 'utf8' });
+  const r = spawnSync('sh', ['-c', `user=hb; group=hbg; adapter=usb; python=/usr/bin/python3; lib=/usr/local/lib/brilliant-mesh; cat <<EOF\n${unit}\nEOF`], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^User=hb$/m);
   assert.match(r.stdout, /^Group=hbg$/m);
-  assert.match(r.stdout, /^ExecStart=\/usr\/bin\/python3 \/usr\/local\/lib\/brilliant-mesh\/brilliant_mesh_radio\.py --socket \/run\/brilliant-mesh\/radio\.sock$/m);
+  assert.match(r.stdout, /^ExecStart=\/usr\/bin\/python3 \/usr\/local\/lib\/brilliant-mesh\/brilliant_mesh_radio\.py --socket \/run\/brilliant-mesh\/radio\.sock --hci usb$/m);
   for (const line of ['CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN', 'NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=yes', 'PrivateDevices=yes', 'IPAddressDeny=any', 'SystemCallFilter=@system-service', 'RestrictNamespaces=yes']) {
     assert.match(r.stdout, new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'), line);
   }

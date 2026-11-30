@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0-beta.18 - 2026-11-30
+
+A USB Bluetooth adapter for the switches.
+
+- New setting **Bluetooth adapter** (Setup tab, or Settings → Advanced): built-in, USB adapter, or hci0 to hci3. The Setup tab lists the adapters it finds and shows the radio service command for the chosen one; after changing it, run that command again (the Setup tab says so).
+- The radio service picks the built-in or USB adapter by kind each time it starts, since their numbers can swap between boots. Set to USB with none plugged in, it uses the built-in one and switches by itself once one is plugged in.
+- This update changes the radio helper: run the radio service command once more (the Setup tab shows it).
+- The diagnostics report says which adapter is set and which ones there are.
+
 ## 0.2.0-beta.17 - 2026-11-29
 
 Motion sensors only where Brilliant sends motion.

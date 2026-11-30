@@ -140,6 +140,54 @@ class FakeController(threading.Thread):
                 self.sock.send(bytes([PKT_EVENT, EV_LE_META, len(report) + 1, LE_ADV_REPORT]) + report)
 
 
+SYS_BLUETOOTH = '/sys/class/bluetooth'
+
+
+def adapters(root=SYS_BLUETOOTH):
+    """[(index, usb)] for each Bluetooth adapter, lowest number first. An adapter's number can
+    change between boots (a Raspberry Pi's built-in one is often hci0, but a USB adapter plugged in
+    at boot can take hci0 first), so the service picks one by kind: built-in or USB."""
+    found = []
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return found
+    for name in names:
+        if not (name.startswith('hci') and name[3:].isdigit()):
+            continue
+        path = os.path.realpath(os.path.join(root, name))
+        found.append((int(name[3:]), '/usb' in path))
+    return sorted(found)
+
+
+def choose_adapter(choice, found):
+    """The adapter number for --hci, and a note when it isn't the one asked for.
+    choice: 'builtin', 'usb', 'hciN' or 'N'. Returns (index, note, waiting): waiting is the kind
+    ('usb' or 'builtin') to restart for once one appears, or None."""
+    choice = str(choice).strip().lower()
+    if choice.startswith('hci'):
+        choice = choice[3:]
+    if choice.isdigit():
+        return int(choice), None, None
+    if choice == 'usb':
+        usb = [i for i, u in found if u]
+        if usb:
+            return usb[0], None, None
+        if found:
+            return found[0][0], 'no USB Bluetooth adapter is plugged in: using hci%d until one is' % found[0][0], 'usb'
+        return 0, 'no Bluetooth adapter found', 'usb'
+    if choice == 'builtin':
+        own = [i for i, u in found if not u]
+        if own:
+            return own[0], None, None
+        if found:
+            # Its own radio isn't attached (yet): a Raspberry Pi's is attached a moment after boot.
+            # On a computer whose own Bluetooth is itself on USB (most PCs) this is simply the one it has.
+            return found[0][0], 'no built-in Bluetooth adapter yet: using hci%d (USB) until one appears' % found[0][0], 'builtin'
+        return 0, 'no Bluetooth adapter found', 'builtin'
+    raise ValueError('--hci must be builtin, usb, or an adapter number such as hci1')
+
+
 def open_hci(index):
     s = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI)
     s.bind((index,))
@@ -371,10 +419,22 @@ class Server:
             threading.Thread(target=self.handle_client, args=(client,), daemon=True).start()
 
 
+def wait_for(kind, log, every=30, found=adapters, stop=None):
+    """The adapter of this kind ('usb' or 'builtin') wasn't there: once one is, exit so systemd
+    restarts the helper on it. Returns instead of exiting when stop is given (tests)."""
+    while True:
+        time.sleep(every)
+        if any(u == (kind == 'usb') for _, u in found()):
+            log('a %s Bluetooth adapter appeared: restarting to use it' % ('USB' if kind == 'usb' else 'built-in'))
+            if stop is not None:
+                return stop()
+            os._exit(0)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Bluetooth mesh radio helper for homebridge-brilliant-local')
     ap.add_argument('--socket', default='/run/brilliant-mesh/radio.sock', help='unix socket for the plugin')
-    ap.add_argument('--hci', type=int, default=0, help='Bluetooth adapter number (0 = hci0)')
+    ap.add_argument('--hci', default='builtin', help='Bluetooth adapter: builtin (default), usb, or a number such as hci1')
     ap.add_argument('--interval-ms', type=float, default=30, help='advertising interval while sending')
     ap.add_argument('--advertise-ms', type=int, default=300, help='how long each PDU is advertised')
     ap.add_argument('--fake-controller', action='store_true', help='no Bluetooth: a simulated controller, for tests')
@@ -387,6 +447,17 @@ def main(argv=None):
         hci, controller_side = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         FakeController(controller_side).start()
     else:
+        try:
+            index, note, waiting = choose_adapter(args.hci, adapters())
+        except ValueError as e:
+            log(str(e))
+            return 2
+        if note:
+            log(note)
+        log('using hci%d' % index)
+        args.hci = index
+        if waiting:
+            threading.Thread(target=wait_for, args=(waiting, log), daemon=True).start()
         try:
             hci = open_hci(args.hci)
         except OSError as e:
