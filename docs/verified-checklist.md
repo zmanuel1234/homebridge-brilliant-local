@@ -1,14 +1,13 @@
 # Homebridge Verified checklist
 
 The [Verified requirements](https://github.com/homebridge/plugins/wiki/Verified-Plugins), checked
-against this plugin. Last checked November 2026 (requirements dated 2026-11-01). The repository is
-private for now: the npm and release rows are for when it goes public.
+against this plugin. Last checked November 2026 (requirements dated 2026-11-01).
 
 | Requirement | Status |
 |---|---|
 | Dynamic platform plugin | Yes: `BrilliantLocal`, a dynamic platform |
 | Not the same as (or less than) an existing verified plugin | To check before applying: no verified plugin controls Brilliant switches locally |
-| Published on npm, source and issues on GitHub | When public: `publish.yml` publishes from GitHub Actions (npm trusted publishing) |
+| Published on npm, source and issues on GitHub | Yes: on npm since 0.2.0-beta.13; `publish.yml` publishes each release from GitHub Actions (npm trusted publishing) |
 | A GitHub release with notes for each version | Yes: each release has its notes from `CHANGELOG.md` |
 | Runs on Node.js 22, 24 and 26 | Yes: tested on each in CI |
 | Installs, and doesn't start unless configured | Yes: with no settings both parts stay off and nothing is added (`test/platform.test.ts`) |

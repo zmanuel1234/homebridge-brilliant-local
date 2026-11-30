@@ -5,7 +5,7 @@
 #
 # The plugin's settings page shows this command with the right folder and user, ready to copy into
 # the Homebridge UI's Terminal. Run it once, and again after an update that changed the helper
-# (update-pi.sh and the plugin's log say so). Running it again is safe.
+# (the plugin's Setup tab says so). Running it again is safe.
 #
 # What it does, as root:
 #   1. copies the helper into /usr/local/lib/brilliant-mesh/ (root-owned): the service never runs a

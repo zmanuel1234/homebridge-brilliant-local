@@ -2,7 +2,8 @@
 
 ## 0.2.0-beta.14 - 2026-11-29
 
-- Published to npm by GitHub Actions (trusted publishing, with provenance); no changes to the plugin.
+- On npm: install and update it from the Homebridge UI like any plugin (betas: the plugin's menu → Install Alternate Version). Published by GitHub Actions with npm trusted publishing and provenance.
+- `scripts/update-pi.sh`, for installing from GitHub releases while the repository was private, is gone; the README, security policy and workflows no longer mention the private repository.
 
 ## 0.2.0-beta.13 - 2026-11-29
 
