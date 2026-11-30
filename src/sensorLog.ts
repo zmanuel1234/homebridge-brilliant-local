@@ -4,7 +4,7 @@
 //   time,switch,address,event,level,low,high,signal,why
 //
 // - event: motion, cleared, on, off (what the switch announced), level (a reading of its motion
-//   level), limits (its lower and upper motion thresholds, when first read or changed).
+//   level), limits (its thresholds for no motion and for motion, low and high, when first read or changed).
 // - low, high: the thresholds last read, on every row, so a level is read against the limits in force.
 // - why: for a level, what asked for it: "motion" (a reading right after the sensor reported
 //   motion), "rest" (a regular one while nothing happens), "heard" (somebody else, a panel, asked

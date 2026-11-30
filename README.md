@@ -295,28 +295,33 @@ A panel entry looks like this:
 ### Sensors tab: the motion thresholds
 
 The plugin's settings page has a **Sensors** tab listing each switch that sends motion (companions
-too, not the ones you hide) with its lower and upper motion threshold, 0 to 100, the same two as in
-the Brilliant app. Type new values and press **Apply**: the plugin writes them to the switch, reads
+too, not the ones you hide) with its **threshold for no motion** and **threshold for motion**, 0 to 100,
+the same two as in the Brilliant app (the app's "Motion Sensitivity" screen). Type new values and press **Apply**: the plugin writes them to the switch, reads
 them back to be sure they took (and puts the old ones back if they didn't), and keeps the ones
 before the change, so **Undo** goes back. **Read from the switches** reads them again. The plugin
 reads them a short while after it starts, so the plugin and the Bluetooth radio service have to be
-running. Only these two settings are ever written; lower must be below upper. The page and the
+running. Only these two settings are ever written; the one for no motion must be below the one for motion. The page and the
 plugin pass requests through two small files in the plugin's folder in Homebridge's storage
 (`sensor-limits.json` and `limits-request.json`); a request the plugin doesn't pick up within a
 minute is dropped, never done later.
 
 ### Tuning the motion sensors
 
-Each switch's motion sensor has a lower and an upper threshold (set in the Brilliant app) that its
-motion level is compared with. To set them from real readings instead of guessing, turn on
-**Log the motion sensors' levels** (Advanced) and restart the child bridge. The plugin then writes
+Each switch's motion sensor reports **motion** when its level rises above its **threshold for
+motion** (the higher of its two thresholds, set in the Brilliant app's "Motion Sensitivity" screen,
+which also shows the level live) and **no motion** when it falls below its **threshold for no
+motion**; in between it keeps what it reported last. A higher threshold for motion makes a sensor
+less sensitive; a false trigger needs the level to rise above it. To set them from real readings
+instead of guessing, turn on **Log the motion sensors' levels** (Advanced) and restart the child
+bridge. The plugin then writes
 `sensor-levels.csv` in its folder in Homebridge's storage (`brilliant-local`; on the Homebridge
-image, `/var/lib/homebridge/brilliant-local/`), for every switch that sends motion (companions too; they're only ever asked these reads, never a command):
+image, `/var/lib/homebridge/brilliant-local/`), for every switch that sends motion (companions too;
+they're only ever asked these reads, never a command):
 
 - every motion and motion-cleared message and every on/off change a switch announces;
 - the switch's motion level, read about once a second from a motion message until a few seconds
   after it clears, and once every 5 minutes at rest;
-- its lower and upper thresholds, read at the start of each motion and hourly, noted when they change.
+- its two thresholds, read at the start of each motion and hourly, noted when they change.
 
 Every row carries the thresholds in force, so a level is read against the right limits. The
 readings are plain reads (nothing on a switch is changed), they wait while a command from Home is
@@ -331,9 +336,10 @@ python3 /var/lib/homebridge/node_modules/homebridge-brilliant-local/tools/brilli
 ```
 
 (`--last 6` for the last six hours, `--switch Hallway` for one switch.) It prints, per switch, its
-thresholds, its resting level against the lower threshold, and its motion events: how long each
-lasted and the highest level read, with the ones whose level never reached the lower threshold
-marked. The level is the switch's property `0x0b`, taken to be its motion level (its values move
+thresholds, its resting level (and how far below the threshold for motion the highest reading
+came), and its motion events: how long each lasted and the highest level read, with the ones
+never read above the threshold for motion marked (a level can rise above it and fall again between
+two readings a second apart). The level is the switch's property `0x0b`, taken to be its motion level (its values move
 as someone walks past). Turn the setting off when you're done.
 
 ## How it works

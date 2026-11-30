@@ -2,18 +2,22 @@
 """Motion-sensor calibration report, from the plugin's sensor level log.
 
 Turn on "Log the motion sensors' levels" in the plugin's settings (Advanced). The plugin then writes
-sensor-levels.csv in its folder in Homebridge's storage: each motion sensor's level, with its lower
-and upper thresholds, around every motion message and every 5 minutes. This reads that file:
+sensor-levels.csv in its folder in Homebridge's storage: each motion sensor's level, with its two
+thresholds, around every motion message and every 5 minutes. A sensor reports motion when its level
+rises above its "threshold for motion" (the upper one, 76 in the Brilliant app's example) and no
+motion when it falls below its "threshold for no motion" (the lower one); in between it keeps its
+state. The log and this report print them as "no motion / motion". This reads that file:
 
     brilliant-calibrate.py report [--file FILE] [--last HOURS] [--switch NAME] [--events N]
 
 and prints, per switch:
   - its thresholds (and when they changed);
-  - its resting level (the readings every 5 minutes with nothing happening), against the lower threshold;
+  - its resting level (the readings every 5 minutes with nothing happening), and how far below the
+    threshold for motion the highest one came;
   - its motion events: how many, how long each lasted, and the highest level read during each,
-    against the thresholds. Events whose level stayed below the lower threshold are the interesting
-    ones: motion reported without the level getting there (a false trigger, or a level that rose
-    and fell between two readings a second apart).
+    against the threshold for motion. Events whose level was never read above it are the interesting
+    ones: motion reported without a reading getting there (a level that rose and fell between two
+    readings a second apart, or something else).
 
 The "level" is the switch's property 0x0b, taken to be its motion level. Nothing is sent anywhere or
 changed, and this only reads the file. Python 3.9 or later, standard library only.
@@ -115,21 +119,24 @@ def report(path, last, switch, show):
             if r['event'] == 'limits':
                 limits.append((r['_t'], num(r['low']), num(r['high'])))
         for t, low, high in limits:
-            print('  thresholds %s / %s from %s' % (fmt(low), fmt(high), t.strftime('%m-%d %H:%M')))
+            print('  thresholds %s / %s (no motion / motion) from %s' % (fmt(low), fmt(high), t.strftime('%m-%d %H:%M')))
         if not limits:
             known = {(num(r['low']), num(r['high'])) for r in mine if r['low'] or r['high']}
             for low, high in sorted(known, key=str):
-                print('  thresholds %s / %s' % (fmt(low), fmt(high)))
+                print('  thresholds %s / %s (no motion / motion)' % (fmt(low), fmt(high)))
         low = next((num(r['low']) for r in reversed(mine) if r['low']), None)
         high = next((num(r['high']) for r in reversed(mine) if r['high']), None)
         rest_rows = [r for r in mine if r['event'] == 'level' and r['why'] == 'rest' and num(r['level']) is not None]
         rest = [num(r['level']) for r in rest_rows]
         if rest:
-            # each reading against the lower threshold in force when it was taken
-            over = sum(1 for r in rest_rows if num(r['low']) is not None and num(r['level']) >= num(r['low']))
+            # each reading against the threshold for motion in force when it was taken
+            gaps = [num(r['high']) - num(r['level']) for r in rest_rows if num(r['high']) is not None]
+            closest = ''
+            if gaps:
+                gap = min(gaps)
+                closest = '; the highest came %s below the threshold for motion' % fmt(gap) if gap >= 0 else '; the highest was %s above the threshold for motion' % fmt(-gap)
             print('  resting level (%d readings): lowest %s, typical %s, highest %s%s' % (
-                len(rest), fmt(min(rest)), fmt(statistics.median(rest)), fmt(max(rest)),
-                ('; %d of them at or above the lower threshold' % over) if any(num(r['low']) is not None for r in rest_rows) else ''))
+                len(rest), fmt(min(rest)), fmt(statistics.median(rest)), fmt(max(rest)), closest))
         else:
             print('  resting level: no readings yet')
         events = events_of(mine)
@@ -148,12 +155,12 @@ def report(path, last, switch, show):
                 peaks.append(peak)
                 if ev_high is not None and peak >= ev_high:
                     above += 1
-                if ev_low is not None and peak < ev_low:
+                if ev_high is not None and peak < ev_high:
                     quiet.append(ev)
         if peaks:
             print('  highest level read in each event: lowest %s, typical %s, highest %s (%d of %d events were read)' % (
                 fmt(min(peaks)), fmt(statistics.median(peaks)), fmt(max(peaks)), len(peaks), len(events)))
-            print('  reached the upper threshold in %d, stayed under the lower threshold in %d' % (above, len(quiet)))
+            print('  read above the threshold for motion in %d, never in %d' % (above, len(quiet)))
         else:
             print('  no levels were read during these events (the radio was busy, or the switch did not answer)')
         print('  last %d event(s):' % min(show, len(events)))
@@ -163,7 +170,7 @@ def report(path, last, switch, show):
             print('    %s  %s  peak %s  levels [%s]%s' % (
                 ev['start'].strftime('%m-%d %H:%M:%S'),
                 'lasted %.0f s' % length if length is not None else 'no end heard',
-                fmt(ev.get('peak')), readings, '  <- below the lower threshold' if ev in quiet else ''))
+                fmt(ev.get('peak')), readings, '  <- never read above the threshold for motion' if ev in quiet else ''))
 
 
 def main(argv=None):

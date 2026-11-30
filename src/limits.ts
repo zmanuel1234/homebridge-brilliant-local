@@ -1,5 +1,5 @@
 // The motion thresholds of the sensors, for the settings page's Sensors tab: the plugin reads
-// each sensor's lower and upper threshold, shows them to the page through a small file, and
+// each sensor's two thresholds ("no motion", the lower, and "motion", the upper), shows them to the page through a small file, and
 // changes them when the page asks.
 //
 // The settings page's server runs apart from the plugin and shares only Homebridge's storage
@@ -12,7 +12,7 @@
 //                        plugin wasn't there to answer can't be applied hours later
 //
 // Only the two thresholds are ever written (the mesh client refuses everything else), within
-// 0–100 and lower below upper; a change is read back from the switch, and put back if it didn't take.
+// 0–100 and the one for no motion below the one for motion; a change is read back from the switch, and put back if it didn't take.
 import type { Logging } from 'homebridge';
 import { randomBytes } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -67,7 +67,7 @@ export function limitsProblem(low: unknown, high: unknown): string | null {
   const whole = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
   if (!whole(low) || !whole(high)) return 'The thresholds must be whole numbers.';
   if (low < MIN_LIMIT || high > MAX_LIMIT || high < MIN_LIMIT || low > MAX_LIMIT) return `The thresholds must be from ${MIN_LIMIT} to ${MAX_LIMIT}.`;
-  if (low >= high) return 'The lower threshold must be below the upper one.';
+  if (low >= high) return 'The threshold for no motion must be below the threshold for motion.';
   return null;
 }
 
