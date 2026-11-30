@@ -605,7 +605,7 @@
       try {
         const sent = await ask('/limits-request', body);
         if (!sent.ok) return limitsSay(false, sent.message);
-        const end = Date.now() + 45000;
+        const end = Date.now() + 90000;
         while (Date.now() < end) {
           await sleep(1000);
           const answer = await ask('/limits');
@@ -657,7 +657,7 @@
         const buttons = el('div', { class: 'd-flex flex-wrap gap-2' }, apply);
         if (s.previous) {
           const undo = el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Undo (' + s.previous.low + ' / ' + s.previous.high + ')', disabled: limitsBusy });
-          undo.addEventListener('click', () => limitsRequest({ action: 'undo', address: s.address }));
+          undo.addEventListener('click', () => limitsRequest({ action: 'undo', address: s.address, expect: { low: s.previous.low, high: s.previous.high } }));
           buttons.append(undo);
         }
         const name = el('td', {}, el('div', { text: s.name }));

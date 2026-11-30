@@ -2,7 +2,7 @@
 // them (read back, put back when it doesn't take), the request file, and the page's routes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Logging } from 'homebridge';
@@ -66,7 +66,7 @@ test('request file: only a valid, recent one is taken', () => {
   const ok = { id: 'abc-1', at: now - 1000, action: 'set', address: 52, low: 10, high: 60 };
   assert.deepEqual(parseRequest(JSON.stringify(ok), now), ok);
   assert.deepEqual(parseRequest(JSON.stringify({ id: 'a', at: now, action: 'read' }), now), { id: 'a', at: now, action: 'read' });
-  assert.deepEqual(parseRequest(JSON.stringify({ id: 'a', at: now, action: 'undo', address: 52 }), now), { id: 'a', at: now, action: 'undo', address: 52 });
+  assert.deepEqual(parseRequest(JSON.stringify({ id: 'a', at: now, action: 'undo', address: 52, expect: { low: 10, high: 60 } }), now), { id: 'a', at: now, action: 'undo', address: 52, expect: { low: 10, high: 60 } });
   const bad: unknown[] = [
     'not json',
     null,
@@ -81,6 +81,8 @@ test('request file: only a valid, recent one is taken', () => {
     { ...ok, low: 60, high: 10 },
     { ...ok, high: 101 },
     { ...ok, property: 0x27, action: 'write' },
+    { id: 'a', at: now, action: 'undo', address: 52 }, // an undo says which values it means to go back to
+    { id: 'a', at: now, action: 'undo', address: 52, expect: { low: 60, high: 10 } },
   ];
   for (const r of bad) assert.equal(parseRequest(typeof r === 'string' ? r : JSON.stringify(r), now), null, JSON.stringify(r));
 });
@@ -123,7 +125,7 @@ test('limits: a change is written, read back, remembered for undo, logged, and u
   assert.deepEqual([entry.low, entry.high], [20, 90]);
   assert.deepEqual([entry.previous?.low, entry.previous?.high], [36, 76]);
   assert.match(infos.join('\n'), /"Hallway Bedroom" motion thresholds changed from 36\/76 to 20\/90/);
-  const undo = await send({ action: 'undo', address: 52 });
+  const undo = await send({ action: 'undo', address: 52, expect: { low: 36, high: 76 } });
   assert.equal(undo.ok, true, undo.message);
   assert.deepEqual([sw.properties![0x05], sw.properties![0x06]], [36, 76]);
   assert.deepEqual([state().sensors[0].previous?.low, state().sensors[0].previous?.high], [20, 90], 'undo can be undone');
@@ -165,7 +167,7 @@ test('limits: bad requests change nothing: unknown switch, no undo yet, threshol
   const sw = mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76 } });
   limits.start();
   assert.match((await send({ action: 'set', address: 31, low: 20, high: 90 })).message, /isn't one of the motion sensors/);
-  assert.match((await send({ action: 'undo', address: 52 })).message, /no earlier thresholds/);
+  assert.match((await send({ action: 'undo', address: 52, expect: { low: 10, high: 60 } })).message, /no earlier thresholds/);
   assert.match((await send({ action: 'set', address: 52, low: 70, high: 20 })).message, /not valid, so it was dropped/);
   limits.stop();
   assert.equal(sw.received.filter((a) => a[0] === 0xc1 && a[3] === 0x12).length, 0);
@@ -244,7 +246,102 @@ test('routes: a request is checked, written privately, and only one waits at a t
   assert.deepEqual([written.action, written.address, written.low, written.high, written.id], ['set', 52, 20, 90, sent.id]);
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.ok(parseRequest(readFileSync(file, 'utf8'), Date.now()), 'the plugin accepts what the page wrote');
+  assert.equal(r.limitsRequest({ action: 'undo', address: 52 }).ok, false, 'an undo says which values it means');
   const second = r.limitsRequest({ action: 'read' });
   assert.equal(second.ok, false);
   assert.match(second.message, /still waiting for the plugin/);
+});
+
+test('limits: a damaged state file never stops the plugin; it starts empty', () => {
+  for (const text of ['null', '[]', '{"sensors":[null]}', '{"sensors":[{"address":52,"previous":{"low":"x"}}]}', '{"sensors":5}', 'not json']) {
+    const { dir } = setup();
+    writeFileSync(join(dir, STATE_FILE), text);
+    const client = { getProperty: async () => 0, setProperty: async () => 0 };
+    assert.doesNotThrow(() => new SensorLimits({ dir, sensors: [{ address: 52, name: 'A', companion: false }], client, isUp: () => true, log: { debug() {}, warn() {}, info() {} } }), text);
+  }
+});
+
+test('limits: the first write taking and the second not puts the first back', async () => {
+  const { mesh, limits, send, state } = setup();
+  const sw = mesh.addSwitch(52, { properties: { 0x05: 20, 0x06: 40 }, ignoreSets: [0x05] });
+  limits.start();
+  // Both up: the upper goes first and takes; the lower is refused by the switch; the upper is put back.
+  const result = await send({ action: 'set', address: 52, low: 30, high: 60 });
+  limits.stop();
+  assert.equal(result.ok, false);
+  assert.match(result.message, /kept 20 for property 0x05 instead of 30/);
+  assert.match(result.message, /put back as it was/);
+  assert.deepEqual([sw.properties![0x05], sw.properties![0x06]], [20, 40]);
+  assert.equal(state().sensors[0].previous, undefined);
+});
+
+test('limits: an undo only goes back to the values the page showed; a second click after the first is refused', async () => {
+  const { mesh, limits, send, state } = setup();
+  const sw = mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76 } });
+  limits.start();
+  assert.equal((await send({ action: 'set', address: 52, low: 20, high: 90 })).ok, true);
+  const first = await send({ action: 'undo', address: 52, expect: { low: 36, high: 76 } });
+  assert.equal(first.ok, true);
+  // The same click again (the page still showed 36 / 76): previous is now 20 / 90, so it is refused, not "undone twice".
+  const second = await send({ action: 'undo', address: 52, expect: { low: 36, high: 76 } });
+  assert.equal(second.ok, false);
+  assert.match(second.message, /was changed since this page showed it/);
+  assert.deepEqual([sw.properties![0x05], sw.properties![0x06]], [36, 76]);
+  assert.deepEqual([state().sensors[0].previous?.low, state().sensors[0].previous?.high], [20, 90]);
+  limits.stop();
+});
+
+test('limits: a switch reporting values this page would never write is left alone', async () => {
+  const { mesh, limits, send } = setup();
+  const sw = mesh.addSwitch(52, { properties: { 0x05: 80, 0x06: 40 } });
+  limits.start();
+  const odd = await send({ action: 'set', address: 52, low: 20, high: 60 });
+  limits.stop();
+  assert.equal(odd.ok, false);
+  assert.match(odd.message, /reports thresholds of 80 and 40/);
+  assert.equal(sw.received.filter((a) => a[0] === 0xc1 && a[3] === 0x12).length, 0);
+});
+
+test('limits: a read the radio cuts short says so, instead of "read"', async () => {
+  const { dir, state, request } = setup();
+  let up = true;
+  const client = { getProperty: async () => { up = false; return 30; }, setProperty: async () => 0 };
+  const limits = new SensorLimits({
+    dir,
+    sensors: [{ address: 52, name: 'A', companion: false }, { address: 55, name: 'B', companion: true }],
+    client,
+    isUp: () => up,
+    log: { debug() {}, warn() {}, info() {} },
+    pollMs: 10,
+  });
+  limits.start();
+  request({ id: 'cut1', action: 'read' });
+  await until(() => existsSync(join(dir, STATE_FILE)) && state().result?.id === 'cut1');
+  limits.stop();
+  assert.equal(state().result?.ok, false);
+  assert.match(state().result?.message ?? '', /radio went away: 1 of 2 sensors weren't read/);
+});
+
+test('limits: a request file that is a link or huge is dropped, never followed', async () => {
+  const { mesh, limits, dir, state } = setup();
+  const sw = mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76 } });
+  const real = join(dir, 'elsewhere.json');
+  writeFileSync(real, JSON.stringify({ id: 'abc', at: Date.now(), action: 'set', address: 52, low: 10, high: 20 }));
+  symlinkSync(real, join(dir, REQUEST_FILE));
+  limits.start();
+  await until(() => !existsSync(join(dir, REQUEST_FILE)));
+  await wait(60);
+  assert.ok(existsSync(real), 'the file it pointed at is untouched');
+  assert.equal(sw.received.filter((a) => a[0] === 0xc1 && a[3] === 0x12).length, 0);
+  writeFileSync(join(dir, REQUEST_FILE), ' '.repeat(10_000));
+  await until(() => !existsSync(join(dir, REQUEST_FILE)));
+  limits.stop();
+  assert.equal(existsSync(join(dir, STATE_FILE)), false, 'no answer was invented');
+  void state;
+});
+
+test('client: a threshold write goes to one switch only', async () => {
+  const mesh = new SimulatedMesh();
+  const client = new MeshClient(mesh.creds, mesh, new Counter(), { address: PLUGIN, replyTimeoutMs: 40 });
+  for (const target of [0, 0xc000, 0xffff, PLUGIN, 1.5, -1]) await assert.rejects(client.setProperty(target, 0x05, 30), /is not a switch address/, String(target));
 });

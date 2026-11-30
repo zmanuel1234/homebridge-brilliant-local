@@ -215,6 +215,8 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
    */
   async setProperty(target: number, property: number, value: number, tries = 3): Promise<number> {
     const access = msg.propertySet(property, value);
+    // One switch only: not a group, everyone, or the plugin itself.
+    if (!Number.isInteger(target) || target < 1 || target > 0x7fff || target === this.address) throw new Error(`${target} is not a switch address`);
     const hex = `0x${(property & 0xff).toString(16).padStart(2, '0')}`;
     let seen: number | null = null;
     let lastError: unknown = null;

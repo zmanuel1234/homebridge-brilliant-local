@@ -357,6 +357,12 @@ export class SetupRoutes {
         if (typeof address !== 'number' || !Number.isInteger(address) || address < 1 || address > 0x7fff) throw new Error("that isn't a switch address");
         request.address = address;
       }
+      if (action === 'undo') {
+        const expect = body?.expect as { low?: unknown; high?: unknown } | null | undefined;
+        const problem = limitsProblem(expect?.low, expect?.high);
+        if (problem) throw new Error(problem);
+        request.expect = { low: expect?.low, high: expect?.high };
+      }
       if (action === 'set') {
         const problem = limitsProblem(body?.low, body?.high);
         if (problem) throw new Error(problem);

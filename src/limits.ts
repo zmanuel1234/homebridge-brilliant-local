@@ -14,7 +14,8 @@
 // Only the two thresholds are ever written (the mesh client refuses everything else), within
 // 0–100 and lower below upper; a change is read back from the switch, and put back if it didn't take.
 import type { Logging } from 'homebridge';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { MeshClient } from './mesh/client.js';
@@ -58,7 +59,8 @@ export interface LimitsState {
 export type LimitsRequest =
   | { id: string; at: number; action: 'read' }
   | { id: string; at: number; action: 'set'; address: number; low: number; high: number }
-  | { id: string; at: number; action: 'undo'; address: number };
+  /** `expect` is the "previous" thresholds the page showed: an undo only goes ahead if they're still the ones to go back to. */
+  | { id: string; at: number; action: 'undo'; address: number; expect: Limits };
 
 /** What's wrong with these thresholds, or null. */
 export function limitsProblem(low: unknown, high: unknown): string | null {
@@ -85,7 +87,11 @@ export function parseRequest(text: string, now: number): LimitsRequest | null {
   if (typeof o.id !== 'string' || !ID.test(o.id)) return null;
   if (typeof o.at !== 'number' || !Number.isFinite(o.at) || now - o.at > REQUEST_MAX_AGE_MS || o.at - now > 5000) return null;
   if (o.action === 'read') return { id: o.id, at: o.at, action: 'read' };
-  if (o.action === 'undo') return isAddress(o.address) ? { id: o.id, at: o.at, action: 'undo', address: o.address } : null;
+  if (o.action === 'undo') {
+    const e = o.expect as Partial<Limits> | null | undefined;
+    if (!isAddress(o.address) || !e || typeof e !== 'object' || limitsProblem(e.low, e.high)) return null;
+    return { id: o.id, at: o.at, action: 'undo', address: o.address, expect: { low: e.low as number, high: e.high as number } };
+  }
   if (o.action === 'set') {
     if (!isAddress(o.address) || limitsProblem(o.low, o.high)) return null;
     return { id: o.id, at: o.at, action: 'set', address: o.address, low: o.low as number, high: o.high as number };
@@ -96,8 +102,8 @@ export function parseRequest(text: string, now: number): LimitsRequest | null {
 /** Writes a file privately and whole (a reader never sees half of it). */
 export function writePrivate(file: string, text: string): void {
   mkdirSync(join(file, '..'), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text, { mode: 0o600 });
+  const tmp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
   renameSync(tmp, file);
 }
 
@@ -130,6 +136,8 @@ export class SensorLimits {
   private timer: NodeJS.Timeout | undefined;
   private startTimer: NodeJS.Timeout | undefined;
   private chain: Promise<void> = Promise.resolve();
+  /** Tasks queued or running: a new request is only taken when this is 0, so the page's answer is for the latest thing it asked. */
+  private queued = 0;
   private stopped = false;
 
   constructor(private readonly o: SensorLimitsOptions) {
@@ -148,14 +156,18 @@ export class SensorLimits {
 
   /** What the last run left, kept for the switches still there: their thresholds (as of when they were read) and the undo values. */
   private load(): LimitsState {
-    let old: Partial<LimitsState> = {};
+    const number = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) ? v : null);
+    const before = new Map<number, Record<string, unknown>>();
     try {
-      old = JSON.parse(readFileSync(this.stateFile, 'utf8')) as Partial<LimitsState>;
+      const old = JSON.parse(readFileSync(this.stateFile, 'utf8')) as { sensors?: unknown };
+      if (old && typeof old === 'object' && Array.isArray(old.sensors)) {
+        for (const e of old.sensors as unknown[]) {
+          if (e && typeof e === 'object' && typeof (e as { address?: unknown }).address === 'number') before.set((e as { address: number }).address, e as Record<string, unknown>);
+        }
+      }
     } catch {
       // none yet, or unreadable: start empty
     }
-    const before = new Map((Array.isArray(old.sensors) ? old.sensors : []).map((e) => [e.address, e]));
-    const number = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) ? v : null);
     return {
       updated: this.iso(),
       sensors: this.o.sensors.map((s) => {
@@ -168,14 +180,15 @@ export class SensorLimits {
           high: number(e?.high),
           read: typeof e?.read === 'string' ? e.read : null,
         };
-        const p = e?.previous;
-        if (p && number(p.low) !== null && number(p.high) !== null && typeof p.at === 'string' && !limitsProblem(p.low, p.high)) entry.previous = { low: p.low, high: p.high, at: p.at };
+        const p = e?.previous as Partial<Limits & { at: string }> | null | undefined;
+        if (p && typeof p === 'object' && number(p.low) !== null && number(p.high) !== null && typeof p.at === 'string' && !limitsProblem(p.low, p.high)) entry.previous = { low: p.low as number, high: p.high as number, at: p.at };
         return entry;
       }),
     };
   }
 
   private save(): void {
+    if (this.stopped) return;
     this.state.updated = this.iso();
     try {
       writePrivate(this.stateFile, JSON.stringify(this.state, null, 2) + '\n');
@@ -198,21 +211,32 @@ export class SensorLimits {
   /** The radio is up: read every sensor's thresholds once, after the first poll has gone by. */
   onRadioUp(): void {
     if (this.startTimer) clearTimeout(this.startTimer);
-    this.startTimer = setTimeout(() => void this.run(() => this.readAll()), this.o.startDelayMs ?? 15_000);
+    this.startTimer = setTimeout(() => void this.run(async () => void (await this.readAll())), this.o.startDelayMs ?? 15_000);
     this.startTimer.unref();
   }
 
   /** Runs one thing at a time. */
   private run(task: () => Promise<void>): Promise<void> {
-    this.chain = this.chain.then(task).catch((err) => this.o.log.debug(`Mesh: sensor thresholds: ${(err as Error).message}`));
+    this.queued++;
+    this.chain = this.chain
+      .then(task)
+      .catch((err) => this.o.log.debug(`Mesh: sensor thresholds: ${(err as Error).message}`))
+      .finally(() => void this.queued--);
     return this.chain;
   }
 
-  /** Takes the page's request, if there is one. */
+  /** Takes the page's request, if there is one and nothing else is being done. */
   private check(): void {
-    if (this.stopped) return;
+    if (this.stopped || this.queued > 0) return;
     let text: string;
     try {
+      // A plain small file the plugin's user wrote: not a link, a pipe or something huge.
+      const st = lstatSync(this.requestFile);
+      if (!st.isFile() || st.size > 4096) {
+        rmSync(this.requestFile, { force: true });
+        this.o.log.debug('Mesh: dropped a request file for the sensor thresholds that was not a small plain file.');
+        return;
+      }
       text = readFileSync(this.requestFile, 'utf8');
     } catch {
       return; // none
@@ -242,14 +266,20 @@ export class SensorLimits {
 
   private async handle(req: LimitsRequest): Promise<void> {
     let result: { ok: boolean; message: string };
-    if (!this.o.isUp()) {
+    if (this.now() - req.at > REQUEST_MAX_AGE_MS) {
+      result = { ok: false, message: 'That request waited too long, so it was dropped. Try again.' };
+    } else if (!this.o.isUp()) {
       result = { ok: false, message: "The Bluetooth radio service isn't connected, so nothing was read or changed." };
     } else {
       try {
         if (req.action === 'read') {
-          await this.readAll();
-          const failed = this.state.sensors.filter((e) => e.error).length;
-          result = failed ? { ok: false, message: `${failed} of ${this.state.sensors.length} sensors didn't answer.` } : { ok: true, message: 'Read the thresholds from every sensor.' };
+          const { failed, skipped } = await this.readAll();
+          const total = this.state.sensors.length;
+          result = skipped
+            ? { ok: false, message: `The radio went away: ${skipped} of ${total} sensors weren't read.` }
+            : failed
+              ? { ok: false, message: `${failed} of ${total} sensors didn't answer.` }
+              : { ok: true, message: 'Read the thresholds from every sensor.' };
         } else {
           result = await this.change(req);
         }
@@ -267,9 +297,14 @@ export class SensorLimits {
     return { low, high };
   }
 
-  private async readAll(): Promise<void> {
+  private async readAll(): Promise<{ failed: number; skipped: number }> {
+    let failed = 0;
+    let skipped = 0;
     for (const entry of this.state.sensors) {
-      if (this.stopped || !this.o.isUp()) break;
+      if (this.stopped || !this.o.isUp()) {
+        skipped++;
+        continue;
+      }
       try {
         const { low, high } = await this.readLimits(entry.address, 3);
         entry.low = low;
@@ -278,10 +313,12 @@ export class SensorLimits {
         delete entry.error;
       } catch (err) {
         entry.error = (err as Error).message;
+        failed++;
       }
       await pause(100);
     }
     this.save();
+    return { failed, skipped };
   }
 
   /** Writes thresholds in the order that keeps lower below upper all the way. */
@@ -296,6 +333,9 @@ export class SensorLimits {
   private async change(req: Extract<LimitsRequest, { action: 'set' | 'undo' }>): Promise<{ ok: boolean; message: string }> {
     const entry = this.state.sensors.find((e) => e.address === req.address);
     if (!entry) return { ok: false, message: "That switch isn't one of the motion sensors." };
+    if (req.action === 'undo' && entry.previous && (entry.previous.low !== req.expect.low || entry.previous.high !== req.expect.high)) {
+      return { ok: false, message: `"${entry.name}" was changed since this page showed it: look at the new values and try again.` };
+    }
     const target: Limits | undefined = req.action === 'undo' ? entry.previous : { low: req.low, high: req.high };
     if (!target) return { ok: false, message: 'There are no earlier thresholds to go back to.' };
     const problem = limitsProblem(target.low, target.high);
@@ -312,6 +352,8 @@ export class SensorLimits {
     entry.high = current.high;
     entry.read = this.iso();
     delete entry.error;
+    // A switch reporting something the plugin would never write can't be put back safely: leave it.
+    if (limitsProblem(current.low, current.high)) return { ok: false, message: `"${entry.name}" reports thresholds of ${current.low} and ${current.high}, which this page can't put back, so nothing was changed.` };
     if (current.low === target.low && current.high === target.high) return { ok: true, message: `"${entry.name}" already has these thresholds.` };
     try {
       await this.write(entry.address, current, target);

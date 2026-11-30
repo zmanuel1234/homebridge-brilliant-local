@@ -270,7 +270,7 @@ card), not a new pairing.
 | `mesh.hide` | none | Mesh addresses of switches to leave out of Home entirely (light and motion sensor). |
 | `mesh.lights` | none | `address` (1–32767) and `name`: renames that switch's light, or adds a switch the keys file doesn't list as a dimmable light. |
 | `mesh.motionSensors` | none | `address` and `name`: adds or renames a switch's motion sensor. |
-| `mesh.companions` | none | Addresses to treat as companions even if the keys file says otherwise. They're never sent a command (only reads of their motion thresholds, and a change to them you ask for on the Sensors tab) and can't be lights. |
+| `mesh.companions` | none | Addresses to treat as companions even if the keys file says otherwise. They're never sent a command (only reads of their motion level and thresholds, and a change to the thresholds you ask for on the Sensors tab) and can't be lights. |
 | `mesh.pollSeconds` | `300` | How often every light's state is read, as a safety net. `0` = never. |
 | `mesh.adapter` | `builtin` | The Bluetooth adapter the radio service uses: `builtin`, `usb`, or `hci0` to `hci3`. Run the radio service command again after changing it (section 2). |
 | `mesh.logSensorLevels` | `false` | Tuning aid: logs each motion sensor's level and thresholds to `sensor-levels.csv` (see "Tuning the motion sensors"). |
