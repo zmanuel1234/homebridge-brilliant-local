@@ -39,11 +39,30 @@ FIELDS = ['hour', 'switch', 'reads_ok', 'reads_failed', 'cmd_ok', 'cmd_failed',
 
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 STAMP = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)')
-# Homebridge's own stamp: [11/29/2026, 8:22:11 PM] (or 24-hour, without AM/PM)
+# Homebridge's own stamp, in the computer's date format: [11/29/2026, 8:22:11 PM] or
+# [29/11/2026, 20:22:11]; which number is the day is worked out from the log (date_order)
 HB_STAMP = re.compile(r'^\[(\d{1,2})/(\d{1,2})/(\d{4}),? (\d{1,2}):(\d\d):(\d\d)(?: ?([AP]M))?\]')
 
 
-def stamp(line):
+def date_order(lines):
+    """'dmy' or 'mdy' for Homebridge stamps: a first number above 12 is a day, a second one is;
+    if no line tells, a 24-hour clock means day first and AM/PM means month first."""
+    clock = None
+    for line in lines:
+        m = HB_STAMP.match(ANSI.sub('', line))
+        if not m:
+            continue
+        a, b = int(m.group(1)), int(m.group(2))
+        if a > 12:
+            return 'dmy'
+        if b > 12:
+            return 'mdy'
+        if clock is None:
+            clock = 'mdy' if m.group(7) else 'dmy'
+    return clock or 'mdy'
+
+
+def stamp(line, order='mdy'):
     """The line's local time, from a journal or a Homebridge log-file stamp; None if it has none."""
     m = STAMP.match(line)
     try:
@@ -53,6 +72,8 @@ def stamp(line):
         if not m:
             return None
         mo, d, y, h, mi, se, ap = m.groups()
+        if order == 'dmy':
+            mo, d = d, mo
         h = int(h) % 12 + (12 if ap == 'PM' else 0) if ap else int(h)
         return datetime(int(y), int(mo), int(d), h, int(mi), int(se))
     except ValueError:
@@ -74,6 +95,7 @@ def blank(hour, name):
 def parse(lines, start, end):
     """Counts per (hour, switch) and outage events, for lines stamped in [start, end)."""
     rows, events, debug_hours = {}, [], set()
+    order = date_order(lines)
     onoff_ok = {}  # switch -> time its last "read on/off" was answered
 
     def row(hour, name):
@@ -81,7 +103,7 @@ def parse(lines, start, end):
 
     for raw in lines:
         line = ANSI.sub('', raw.rstrip('\n'))
-        t = stamp(line)
+        t = stamp(line, order)
         if t is None:
             continue
         if not (start <= t < end):
