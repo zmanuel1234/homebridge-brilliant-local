@@ -268,7 +268,7 @@ export class SetupRoutes {
           const mode = (statSync(keysFile).mode & 0o777).toString(8);
           const { devices, problems } = parseDevices(JSON.parse(readFileSync(keysFile, 'utf8')) as Record<string, unknown>);
           add(`Keys file: readable, mode ${mode}, ${devices.length} switch(es)${problems.length ? `, problems: ${problems.join('; ')}` : ''}`);
-          for (const s of devices) add(`  ${s.address} ${s.role} ${s.name ?? '(no name)'}`);
+          for (const s of devices) add(`  ${s.address} ${s.role} ${s.name ?? '(no name)'}${s.motion === undefined ? '' : s.motion ? ', motion set up' : ', no motion in Brilliant'}`);
         } catch (err) {
           const code = (err as NodeJS.ErrnoException).code;
           add(`Keys file: ${code === 'ENOENT' ? 'missing' : code === 'EACCES' ? 'not readable' : 'not valid JSON'}`);

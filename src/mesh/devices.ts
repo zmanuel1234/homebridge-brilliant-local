@@ -11,6 +11,11 @@ export interface DiscoveredSwitch {
   /** Its name in the Brilliant app, if the extractor could read it. */
   name: string | null;
   role: SwitchRole;
+  /**
+   * Whether its motion sensor reports: in Brilliant, a switch's motion only reports when it controls
+   * a light. Undefined when the keys file doesn't say (made before 0.2.0-beta.17, or by hand).
+   */
+  motion?: boolean;
 }
 
 export interface ParsedDevices {
@@ -46,7 +51,9 @@ export function parseDevices(data: Record<string, unknown>): ParsedDevices {
       return;
     }
     const name = typeof d.name === 'string' && d.name.trim() !== '' ? d.name.trim() : null;
-    devices.push({ address: d.address, name, role: d.role });
+    const found: DiscoveredSwitch = { address: d.address, name, role: d.role };
+    if (typeof d.motion === 'boolean') found.motion = d.motion;
+    devices.push(found);
   });
   return { devices, problems };
 }
@@ -102,11 +109,20 @@ export function resolveMesh(s: MeshSettings, found: DiscoveredSwitch[]): Resolve
   const motion = new Map<MeshAddress, string>();
   if (s.motionAll) {
     for (const d of switches) {
-      if (hidden.has(d.address)) continue;
+      // A switch whose motion isn't set up in Brilliant never reports: no sensor that stays clear
+      if (hidden.has(d.address) || d.motion === false) continue;
       motion.set(d.address, `${lights.get(d.address) ?? defaultName(d)} Motion`);
     }
   }
-  for (const m of s.motionSensors) if (!hidden.has(m.address)) motion.set(m.address, m.name);
+  const silent: string[] = [];
+  for (const m of s.motionSensors) {
+    if (hidden.has(m.address)) continue;
+    motion.set(m.address, m.name);
+    if (switches.some((d) => d.address === m.address && d.motion === false)) silent.push(m.name);
+  }
+  if (silent.length) {
+    notes.push(`${silent.join(', ')}: motion isn't set up for ${silent.length === 1 ? 'this switch' : 'these switches'} in Brilliant, so ${silent.length === 1 ? 'it stays' : 'they stay'} clear until ${silent.length === 1 ? 'its' : 'their'} motion controls a light there`);
+  }
 
   const shown = new Set([...lights.keys(), ...motion.keys()]);
   const hiddenHere = [...hidden].filter((a) => !shown.has(a) && (switches.some((d) => d.address === a) || s.lights.some((l) => l.address === a) || s.motionSensors.some((m) => m.address === a)));

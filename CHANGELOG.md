@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.17 - 2026-11-29
+
+Motion sensors only where Brilliant sends motion.
+
+- "Read my switches" also notes which switches have motion set up in Brilliant. A switch's motion sensor only reports when, in the Brilliant app, its motion controls a light; for the others, the Setup tab offers no motion sensor and says why, "A motion sensor for every switch" leaves them out, and a motion sensor added for one anyway gets a note in the log. Set up a panel again with "Read my switches" ticked to see it.
+
 ## 0.2.0-beta.16 - 2026-11-29
 
 - npm's description of the plugin is worded like the author's other plugins.
