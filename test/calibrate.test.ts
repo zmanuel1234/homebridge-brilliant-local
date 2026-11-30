@@ -1,0 +1,61 @@
+// scripts/brilliant-calibrate.py: reads the plugin's sensor level log (the format src/sensorLog.ts writes).
+// PYTHON picks the interpreter (python.yml runs these on Python 3.9, as on the Pi).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { HEADER } from '../src/sensorLog.js';
+
+const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+const script = join(root, 'scripts', 'brilliant-calibrate.py');
+const PYTHON = process.env.PYTHON || 'python3';
+const have = spawnSync(PYTHON, ['--version'], { encoding: 'utf8' }).status === 0;
+
+const T = (s: string) => `2026-11-30T${s}-05:00`;
+const LOG = [
+  HEADER,
+  `${T('10:00:00.000')},Hallway Bedroom,52,limits,,8,20,-80,start`,
+  `${T('10:00:30.000')},Hallway Bedroom,52,level,2,8,20,-80,rest`,
+  `${T('10:05:30.000')},Hallway Bedroom,52,level,4,8,20,-80,rest`,
+  // a real walk-by: reaches the upper threshold
+  `${T('10:10:00.000')},Hallway Bedroom,52,motion,,8,20,-85,`,
+  `${T('10:10:01.000')},Hallway Bedroom,52,level,12,8,20,-80,motion`,
+  `${T('10:10:02.000')},Hallway Bedroom,52,level,25,8,20,-80,motion`,
+  `${T('10:10:06.000')},Hallway Bedroom,52,cleared,,8,20,-85,`,
+  `${T('10:10:07.000')},Hallway Bedroom,52,level,5,8,20,-80,motion`,
+  // motion reported, level never got to the lower threshold
+  `${T('10:20:00.000')},Hallway Bedroom,52,motion,,8,20,-85,`,
+  `${T('10:20:01.000')},Hallway Bedroom,52,level,3,8,20,-80,motion`,
+  `${T('10:20:02.000')},Hallway Bedroom,52,level,6,8,20,-80,motion`,
+  `${T('10:20:04.000')},Hallway Bedroom,52,cleared,,8,20,-85,`,
+  // the limits were changed in the app
+  `${T('10:30:00.000')},Hallway Bedroom,52,limits,,10,25,-80,changed`,
+  `${T('10:30:05.000')},"Hall, ""Entrance""",53,level,1,,,-80,rest`,
+].join('\n');
+
+test('calibrate: events, resting level, thresholds and the events that never reached the lower threshold', { skip: have ? false : `${PYTHON} isn't available` }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'calibrate-'));
+  const file = join(dir, 'sensor-levels.csv');
+  writeFileSync(file, `${LOG}\n`);
+  const run = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--last', '48'], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const out = run.stdout;
+  assert.match(out, /Hallway Bedroom\n/);
+  assert.match(out, /thresholds 8 \/ 20 from 11-30 10:00/);
+  assert.match(out, /thresholds 10 \/ 25 from 11-30 10:30/);
+  assert.match(out, /resting level \(2 readings\): lowest 2, typical 3, highest 4; 0 of them at or above the lower threshold/);
+  assert.match(out, /motion events: 2/);
+  assert.match(out, /highest level read in each event: lowest 6, typical 15\.5, highest 25 \(2 of 2 events were read\)/);
+  assert.match(out, /reached the upper threshold in 1, stayed under the lower threshold in 1/);
+  assert.match(out, /10:20:00 {2}lasted 4 s {2}peak 6 {2}levels \[3, 6\] {2}<- below the lower threshold/);
+  assert.match(out, /10:10:00 {2}lasted 6 s {2}peak 25 {2}levels \[12, 25, 5\]/);
+  assert.match(out, /Hall, "Entrance"\n/);
+  // A filter, and a missing file.
+  assert.doesNotMatch(spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--switch', 'bedroom'], { encoding: 'utf8' }).stdout, /Entrance/);
+  const missing = spawnSync(PYTHON, ['-I', script, 'report', '--file', join(dir, 'none.csv')], { encoding: 'utf8' });
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /No rows/);
+});

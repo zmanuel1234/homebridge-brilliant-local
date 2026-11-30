@@ -261,7 +261,7 @@ export class SetupRoutes {
       add(`Bluetooth: set to ${wanted}; service set up with ${helper.adapter ?? 'nothing (not installed)'}${helper.adapterOk ? '' : ' (install it again)'}; adapters: ${found}`);
       // Only the settings known to be harmless, never paths outside Homebridge's storage.
       const shown: Record<string, unknown> = {};
-      for (const key of ['enabled', 'discover', 'motionAll', 'hide', 'lights', 'motionSensors', 'companions', 'address', 'pollSeconds', 'adapter']) {
+      for (const key of ['enabled', 'discover', 'motionAll', 'hide', 'lights', 'motionSensors', 'companions', 'address', 'pollSeconds', 'adapter', 'logSensorLevels']) {
         if (mesh[key] !== undefined) shown[key] = mesh[key];
       }
       const keysFile = typeof mesh.keysFile === 'string' && mesh.keysFile.trim() ? mesh.keysFile.trim() : '';

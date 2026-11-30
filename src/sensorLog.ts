@@ -1,0 +1,320 @@
+// A log of each motion sensor's level, for tuning its sensitivity. Off unless the settings ask
+// (mesh.logSensorLevels). It writes one CSV in the plugin's own folder in Homebridge's storage:
+//
+//   time,switch,address,event,level,low,high,signal,why
+//
+// - event: motion, cleared, on, off (what the switch announced), level (a reading of its motion
+//   level), limits (its lower and upper motion thresholds, when first read or changed).
+// - low, high: the thresholds last read, on every row, so a level is read against the limits in force.
+// - why: for a level, what asked for it: "motion" (a reading right after the sensor reported
+//   motion), "rest" (a regular one while nothing happens), "heard" (somebody else, a panel, asked
+//   and the answer went by); for limits: "start", "motion", "hourly", "heard" or "changed".
+//
+// Readings are plain reads of switch properties: nothing is changed on a switch. They're
+// optional work: one at a time, never while a command is waiting for its answer, and with few
+// retries, so they don't get in the way of Home. The file shows when people move around the
+// house, so it's private (0600), capped, and never part of the diagnostics report.
+import type { Logging } from 'homebridge';
+import { appendFileSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+import type { MeshClient, MeshTrace } from './mesh/client.js';
+import { PROP_MOTION_DETECTED, PROP_MOTION_HIGH_THRESHOLD, PROP_MOTION_LOW_THRESHOLD } from './mesh/messages.js';
+
+/** The switch property that reads as the motion level (observed: values 5 to 17 while walking past). */
+export const PROP_MOTION_LEVEL = 0x0b;
+
+export const HEADER = 'time,switch,address,event,level,low,high,signal,why';
+
+export interface Sensor {
+  address: number;
+  name: string;
+}
+
+export interface SensorLogOptions {
+  file: string;
+  sensors: Sensor[];
+  /** The plugin's own mesh address: replies to it are ours, not a panel's. */
+  plugin: number;
+  client: Pick<MeshClient, 'getProperty' | 'pending'>;
+  isUp: () => boolean;
+  log: Logging;
+  now?: () => number;
+  maxBytes?: number;
+  /** Between a sensor's readings while it reports motion. */
+  readGapMs?: number;
+  /** How long after "motion cleared" readings go on. */
+  afterClearMs?: number;
+  /** The longest a motion burst of readings lasts. */
+  burstMaxMs?: number;
+  /** Between a sensor's resting readings. */
+  restEveryMs?: number;
+  /** Between a sensor's threshold readings. */
+  limitsEveryMs?: number;
+  /** Tries per reading (the client's usual four would hold the radio for seconds). */
+  attempts?: number;
+  /** How often buffered rows are written to the file. */
+  flushMs?: number;
+  /** After starting: when the first threshold reading is (the first resting level is three times that), staggered per sensor. */
+  firstReadMs?: number;
+}
+
+interface State {
+  sensor: Sensor;
+  low: number | null;
+  high: number | null;
+  burst: boolean;
+  clearedAt: number | null;
+  restDue: number;
+  limitsDue: number;
+  lastRssi: number | null;
+  /** The last row of each heard kind, to merge a message repeated by the relays. */
+  lastHeard: Map<string, { at: number; value: number }>;
+}
+
+const MERGE_MS = 2000;
+/** How long a reading waits for a command in flight to finish, before it's skipped. */
+const QUIET_WAIT_MS = 1500;
+
+/** Local time with milliseconds and the UTC offset: 2026-11-30T10:48:02.314-05:00. */
+export function stamp(ms: number): string {
+  const d = new Date(ms);
+  const p = (n: number, w = 2) => String(n).padStart(w, '0');
+  const off = -d.getTimezoneOffset();
+  const sign = off < 0 ? '-' : '+';
+  return (
+    `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}` +
+    `${sign}${p(Math.floor(Math.abs(off) / 60))}:${p(Math.abs(off) % 60)}`
+  );
+}
+
+const csv = (v: string | number | null | undefined): string => {
+  if (v === null || v === undefined) return '';
+  const s = String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+export class SensorLog {
+  private readonly states = new Map<number, State>();
+  private readonly now: () => number;
+  private readonly maxBytes: number;
+  private readonly readGapMs: number;
+  private readonly afterClearMs: number;
+  private readonly burstMaxMs: number;
+  private readonly restEveryMs: number;
+  private readonly limitsEveryMs: number;
+  private readonly attempts: number;
+  private readonly flushMs: number;
+  private buffer: string[] = [];
+  private flushTimer: NodeJS.Timeout | null = null;
+  private tick: NodeJS.Timeout | null = null;
+  private stopped = false;
+  /** One reading at a time, across all sensors. */
+  private chain: Promise<void> = Promise.resolve();
+  private fileReady = false;
+
+  constructor(private readonly o: SensorLogOptions) {
+    this.now = o.now ?? Date.now;
+    this.maxBytes = o.maxBytes ?? 5 * 1024 * 1024;
+    this.readGapMs = o.readGapMs ?? 1000;
+    this.afterClearMs = o.afterClearMs ?? 5000;
+    this.burstMaxMs = o.burstMaxMs ?? 60_000;
+    this.restEveryMs = o.restEveryMs ?? 5 * 60_000;
+    this.limitsEveryMs = o.limitsEveryMs ?? 60 * 60_000;
+    this.attempts = o.attempts ?? 2;
+    this.flushMs = o.flushMs ?? 10_000;
+    const t = this.now();
+    const first = o.firstReadMs ?? 10_000;
+    o.sensors.forEach((sensor, i) => {
+      this.states.set(sensor.address, {
+        sensor,
+        low: null,
+        high: null,
+        burst: false,
+        clearedAt: null,
+        // Staggered, so the sensors aren't all read at once.
+        limitsDue: t + first + (i * first) / 3,
+        restDue: t + 3 * first + (i * first) / 2,
+        lastRssi: null,
+        lastHeard: new Map(),
+      });
+    });
+  }
+
+  start(): void {
+    if (this.tick || !this.states.size) return;
+    this.tick = setInterval(() => this.schedule(), Math.min(10_000, this.restEveryMs));
+    this.tick.unref?.();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.tick) clearInterval(this.tick);
+    this.tick = null;
+    this.flush();
+  }
+
+  /** Fed every message the mesh client hears (the same events as the debug log). */
+  onTrace(e: MeshTrace): void {
+    if (this.stopped || e.kind !== 'heard') return;
+    const st = this.states.get(e.src);
+    if (!st) return;
+    const ours = e.dst === this.o.plugin;
+    if (ours && e.rssi !== null) st.lastRssi = e.rssi;
+    const s = e.status;
+    if (!s) return;
+    if (s.kind === 'onoff') {
+      // A reply to the plugin's own read is a state, not an event.
+      if (!ours) this.heard(st, s.on ? 'on' : 'off', e.rssi);
+    } else if (s.kind === 'property') {
+      if (s.property === PROP_MOTION_DETECTED && !ours) {
+        const detected = s.value !== 0;
+        this.heard(st, detected ? 'motion' : 'cleared', e.rssi);
+        if (detected) void this.burst(st);
+        else st.clearedAt = this.now();
+      } else if (!ours && s.property === PROP_MOTION_LEVEL) {
+        if (this.fresh(st, 'level', s.value)) this.row(st, 'level', { level: s.value, signal: e.rssi, why: 'heard' });
+      } else if (!ours && (s.property === PROP_MOTION_LOW_THRESHOLD || s.property === PROP_MOTION_HIGH_THRESHOLD)) {
+        if (this.fresh(st, `limit${s.property}`, s.value)) {
+          if (s.property === PROP_MOTION_LOW_THRESHOLD) st.low = s.value;
+          else st.high = s.value;
+          this.row(st, 'limits', { signal: e.rssi, why: 'heard' });
+        }
+      }
+    }
+  }
+
+  /** A message the sensor announced, merged with its own repeats. */
+  private heard(st: State, event: 'motion' | 'cleared' | 'on' | 'off', rssi: number | null): void {
+    if (this.fresh(st, event, 1)) this.row(st, event, { signal: rssi });
+  }
+
+  /** False for the same kind of message again within MERGE_MS (the relays repeat each one). */
+  private fresh(st: State, kind: string, value: number): boolean {
+    const t = this.now();
+    const before = st.lastHeard.get(kind);
+    if (before && t - before.at < MERGE_MS && before.value === value) return false;
+    st.lastHeard.set(kind, { at: t, value });
+    return true;
+  }
+
+  private row(st: State, event: string, f: { level?: number | null; signal?: number | null; why?: string }): void {
+    this.buffer.push(
+      [stamp(this.now()), st.sensor.name, st.sensor.address, event, f.level ?? '', st.low ?? '', st.high ?? '', f.signal ?? '', f.why ?? ''].map(csv).join(','),
+    );
+    if (this.buffer.length >= 50) this.flush();
+    else this.flushTimer ??= setTimeout(() => this.flush(), this.flushMs);
+    this.flushTimer?.unref?.();
+  }
+
+  // ------------------------------------------------------------------ readings
+
+  /** Readings whose time has come: resting levels and thresholds. */
+  private schedule(): void {
+    if (this.stopped || !this.o.isUp()) return;
+    const t = this.now();
+    for (const st of this.states.values()) {
+      if (st.limitsDue <= t) {
+        st.limitsDue = t + this.limitsEveryMs;
+        void this.readLimits(st, st.low === null ? 'start' : 'hourly');
+      }
+      if (st.restDue <= t) {
+        // Not while motion is being read: that isn't the level at rest. Try again shortly.
+        const busy = st.burst || (st.clearedAt !== null && t - st.clearedAt <= this.afterClearMs);
+        st.restDue = t + (busy ? Math.min(10_000, this.restEveryMs) : this.restEveryMs);
+        if (!busy) void this.readLevel(st, 'rest');
+      }
+    }
+  }
+
+  /** After a sensor reports motion: its limits once, then its level about every second until a few seconds after it clears. */
+  private async burst(st: State): Promise<void> {
+    st.clearedAt = null;
+    if (st.burst || this.stopped) return;
+    st.burst = true;
+    const started = this.now();
+    try {
+      await this.readLimits(st, 'motion');
+      while (!this.stopped && this.o.isUp()) {
+        const t = this.now();
+        if (t - started > this.burstMaxMs) break;
+        if (st.clearedAt !== null && t - st.clearedAt > this.afterClearMs) break;
+        await this.readLevel(st, 'motion');
+        await new Promise((r) => setTimeout(r, this.readGapMs));
+      }
+    } finally {
+      st.burst = false;
+    }
+  }
+
+  private async readLevel(st: State, why: string): Promise<void> {
+    const value = await this.read(st, PROP_MOTION_LEVEL);
+    if (value !== null) this.row(st, 'level', { level: value, signal: st.lastRssi, why });
+  }
+
+  private async readLimits(st: State, why: string): Promise<void> {
+    const low = await this.read(st, PROP_MOTION_LOW_THRESHOLD);
+    const high = await this.read(st, PROP_MOTION_HIGH_THRESHOLD);
+    if (low === null || high === null) return;
+    const changed = st.low !== low || st.high !== high;
+    const first = st.low === null;
+    st.low = low;
+    st.high = high;
+    // Written when first read or changed; a reading that finds the same limits again isn't news.
+    if (changed) this.row(st, 'limits', { signal: st.lastRssi, why: first ? why : 'changed' });
+  }
+
+  /** One property read, queued behind the others and skipped while a command is waiting. Null: no value. */
+  private read(st: State, property: number): Promise<number | null> {
+    const run = async (): Promise<number | null> => {
+      // Home's commands first: wait a moment for the radio to be free, else skip this reading.
+      for (let waited = 0; this.o.client.pending > 0 && waited < QUIET_WAIT_MS; waited += 25) await new Promise((r) => setTimeout(r, 25));
+      if (this.stopped || !this.o.isUp() || this.o.client.pending > 0) return null;
+      try {
+        return await this.o.client.getProperty(st.sensor.address, property, this.attempts);
+      } catch (err) {
+        this.o.log.debug(`[${st.sensor.name}] Sensor log: reading property 0x${property.toString(16)} failed: ${(err as Error).message}.`);
+        return null;
+      }
+    };
+    const result = this.chain.then(run, run);
+    this.chain = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  // ------------------------------------------------------------------ the file
+
+  /** Writes the buffered rows. Capped: past maxBytes the file becomes the one older copy (.1). */
+  flush(): void {
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    if (!this.buffer.length) return;
+    const text = this.buffer.join('\n') + '\n';
+    this.buffer = [];
+    try {
+      const file = this.o.file;
+      if (!this.fileReady) {
+        mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+        this.fileReady = true;
+      }
+      let size = -1;
+      try {
+        size = statSync(file).size;
+      } catch {
+        // not there yet
+      }
+      if (size >= 0 && size + text.length > this.maxBytes) {
+        renameSync(file, `${file}.1`);
+        size = -1;
+      }
+      if (size <= 0) writeFileSync(file, `${HEADER}\n`, { mode: 0o600 });
+      appendFileSync(file, text);
+    } catch (err) {
+      this.o.log.warn(`Mesh: couldn't write the sensor level log (${(err as Error).message}); logging stops until Homebridge restarts.`);
+      this.stopped = true;
+    }
+  }
+}

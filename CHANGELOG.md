@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0-beta.19 - 2026-11-30
+
+A log of the motion sensors' levels, for tuning their sensitivity.
+
+- New setting **Log the motion sensors' levels (for tuning)**, off by default (Advanced). When on, the plugin writes `sensor-levels.csv` in its folder in Homebridge's storage: for every switch that sends motion, its motion and motion-cleared messages, its on/off changes, its motion level read about once a second from a motion message until a few seconds after it clears (and once every 5 minutes at rest), and its lower and upper thresholds. Every row carries the thresholds in force. The readings are plain reads, wait for Home's commands, and the file is private and capped at 5 MB (one older copy kept).
+- `scripts/brilliant-calibrate.py report` reads that file: each switch's thresholds, resting level and motion events, with the events whose level never reached the lower threshold marked. See "Tuning the motion sensors" in the README.
+- The mesh client can read a switch's properties (read-only), with fewer tries for optional reads.
+
 ## 0.2.0-beta.18 - 2026-11-30
 
 A USB Bluetooth adapter for the switches.

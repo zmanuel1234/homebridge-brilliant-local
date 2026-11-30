@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Motion-sensor calibration report, from the plugin's sensor level log.
+
+Turn on "Log the motion sensors' levels" in the plugin's settings (Advanced). The plugin then writes
+sensor-levels.csv in its folder in Homebridge's storage: each motion sensor's level, with its lower
+and upper thresholds, around every motion message and every 5 minutes. This reads that file:
+
+    brilliant-calibrate.py report [--file FILE] [--last HOURS] [--switch NAME] [--events N]
+
+and prints, per switch:
+  - its thresholds (and when they changed);
+  - its resting level (the readings every 5 minutes with nothing happening), against the lower threshold;
+  - its motion events: how many, how long each lasted, and the highest level read during each,
+    against the thresholds. Events whose level stayed below the lower threshold are the interesting
+    ones: motion reported without the level getting there (a false trigger, or a level that rose
+    and fell between two readings a second apart).
+
+The "level" is the switch's property 0x0b, taken to be its motion level. Nothing is sent anywhere or
+changed, and this only reads the file. Python 3.9 or later, standard library only.
+"""
+import argparse
+import csv
+import os
+import statistics
+import sys
+from datetime import datetime, timedelta
+
+DEFAULT_FILE = os.environ.get('BRILLIANT_SENSOR_LOG', '/var/lib/homebridge/brilliant-local/sensor-levels.csv')
+AFTER_CLEAR = 6.0  # seconds after "motion cleared" that still belong to the event
+
+
+def read_rows(path):
+    """All rows of the file and its older copy (.1), oldest first."""
+    rows = []
+    for p in (path + '.1', path):
+        if not os.path.exists(p):
+            continue
+        with open(p, newline='', errors='replace') as f:
+            for r in csv.DictReader(f):
+                try:
+                    r['_t'] = datetime.fromisoformat(r['time'])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                rows.append(r)
+    rows.sort(key=lambda r: r['_t'])
+    return rows
+
+
+def num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def fmt(v):
+    return '-' if v is None else ('%g' % v)
+
+
+def events_of(rows):
+    """[(start, end or None, [levels read during it], signal list)] from one switch's rows in time order."""
+    events, cur = [], None
+    for r in rows:
+        t, e = r['_t'], r['event']
+        if e == 'motion':
+            if cur is None or (cur['end'] is not None and (t - cur['end']).total_seconds() > AFTER_CLEAR):
+                cur = {'start': t, 'end': None, 'levels': [], 'signals': []}
+                events.append(cur)
+            else:
+                cur['end'] = None  # moved again before the end window
+            s = num(r['signal'])
+            if s is not None:
+                cur['signals'].append(s)
+        elif e == 'cleared' and cur is not None and cur['end'] is None:
+            cur['end'] = t
+        elif e == 'level' and cur is not None and r['why'] in ('motion', 'heard'):
+            if cur['end'] is None or (t - cur['end']).total_seconds() <= AFTER_CLEAR:
+                v = num(r['level'])
+                if v is not None:
+                    cur['levels'].append((t, v, num(r['low']), num(r['high'])))
+    return events
+
+
+def report(path, last, switch, show):
+    rows = read_rows(path)
+    if not rows:
+        sys.exit('No rows in %s (or its .1 copy). Is "Log the motion sensors\' levels" on in the plugin\'s settings, and has the child bridge restarted since?' % path)
+    since = rows[-1]['_t'] - timedelta(hours=last)
+    rows = [r for r in rows if r['_t'] >= since]
+    names = sorted({r['switch'] for r in rows})
+    if switch:
+        names = [n for n in names if switch.lower() in n.lower()]
+        if not names:
+            sys.exit('No switch with "%s" in its name in the log.' % switch)
+    print('%s to %s: %d row(s), %d switch(es).' % (rows[0]['_t'].strftime('%Y-%m-%d %H:%M'), rows[-1]['_t'].strftime('%Y-%m-%d %H:%M'), len(rows), len(names)))
+    for name in names:
+        mine = [r for r in rows if r['switch'] == name]
+        print('\n%s' % name)
+        limits = []
+        for r in mine:
+            if r['event'] == 'limits':
+                limits.append((r['_t'], num(r['low']), num(r['high'])))
+        for t, low, high in limits:
+            print('  thresholds %s / %s from %s' % (fmt(low), fmt(high), t.strftime('%m-%d %H:%M')))
+        if not limits:
+            known = {(num(r['low']), num(r['high'])) for r in mine if r['low'] or r['high']}
+            for low, high in sorted(known, key=str):
+                print('  thresholds %s / %s' % (fmt(low), fmt(high)))
+        low = next((num(r['low']) for r in reversed(mine) if r['low']), None)
+        high = next((num(r['high']) for r in reversed(mine) if r['high']), None)
+        rest_rows = [r for r in mine if r['event'] == 'level' and r['why'] == 'rest' and num(r['level']) is not None]
+        rest = [num(r['level']) for r in rest_rows]
+        if rest:
+            # each reading against the lower threshold in force when it was taken
+            over = sum(1 for r in rest_rows if num(r['low']) is not None and num(r['level']) >= num(r['low']))
+            print('  resting level (%d readings): lowest %s, typical %s, highest %s%s' % (
+                len(rest), fmt(min(rest)), fmt(statistics.median(rest)), fmt(max(rest)),
+                ('; %d of them at or above the lower threshold' % over) if any(num(r['low']) is not None for r in rest_rows) else ''))
+        else:
+            print('  resting level: no readings yet')
+        events = events_of(mine)
+        print('  motion events: %d' % len(events))
+        if not events:
+            continue
+        peaks, quiet, above = [], [], 0
+        for ev in events:
+            levels = [v for _t, v, _l, _h in ev['levels']]
+            peak = max(levels) if levels else None
+            ev['peak'] = peak
+            # each event against the thresholds in force then (every row carries them)
+            ev_low = next((l for _t, _v, l, _h in reversed(ev['levels']) if l is not None), low)
+            ev_high = next((h for _t, _v, _l, h in reversed(ev['levels']) if h is not None), high)
+            if peak is not None:
+                peaks.append(peak)
+                if ev_high is not None and peak >= ev_high:
+                    above += 1
+                if ev_low is not None and peak < ev_low:
+                    quiet.append(ev)
+        if peaks:
+            print('  highest level read in each event: lowest %s, typical %s, highest %s (%d of %d events were read)' % (
+                fmt(min(peaks)), fmt(statistics.median(peaks)), fmt(max(peaks)), len(peaks), len(events)))
+            print('  reached the upper threshold in %d, stayed under the lower threshold in %d' % (above, len(quiet)))
+        else:
+            print('  no levels were read during these events (the radio was busy, or the switch did not answer)')
+        print('  last %d event(s):' % min(show, len(events)))
+        for ev in events[-show:]:
+            length = (ev['end'] - ev['start']).total_seconds() if ev['end'] else None
+            readings = ', '.join('%g' % v for _t, v, _l, _h in ev['levels'][:12])
+            print('    %s  %s  peak %s  levels [%s]%s' % (
+                ev['start'].strftime('%m-%d %H:%M:%S'),
+                'lasted %.0f s' % length if length is not None else 'no end heard',
+                fmt(ev.get('peak')), readings, '  <- below the lower threshold' if ev in quiet else ''))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='Motion-sensor calibration report')
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    r = sub.add_parser('report', help="report on the plugin's sensor level log")
+    r.add_argument('--file', default=DEFAULT_FILE, help='the log file (default: %(default)s)')
+    r.add_argument('--last', type=float, default=24, help='hours to report on, back from the newest row (default 24)')
+    r.add_argument('--switch', help='only switches with this in their name')
+    r.add_argument('--events', type=int, default=8, help='how many recent events to list per switch (default 8)')
+    args = ap.parse_args(argv)
+    report(args.file, args.last, args.switch, args.events)
+
+
+if __name__ == '__main__':
+    main()

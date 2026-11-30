@@ -20,6 +20,8 @@ export interface SimSwitch {
   silent: boolean;
   /** Changes, but only its announcement to everyone is heard (its reply to the sender is lost). */
   announceOnly?: boolean;
+  /** Brilliant properties it answers a get for (property id → value); others get no answer. */
+  properties?: Record<number, number>;
   received: Buffer[];
 }
 
@@ -105,6 +107,16 @@ export class SimulatedMesh extends EventEmitter<RadioEvents> implements Radio {
         sw.level = p.readUInt16LE(0);
         this.from(address, sw.announceOnly ? 0xffff : to, this.levelStatus(sw, p[2]));
         break;
+      case 0xc12008: {
+        // 11 <property>: a get; the report is 13 <property> <value, 2 bytes LE> 00
+        const value = p[0] === 0x11 ? sw.properties?.[p[1]] : undefined;
+        if (value !== undefined) {
+          const b = Buffer.from([0xc1, 0x20, 0x08, 0x13, p[1], 0, 0, 0x00]);
+          b.writeUInt16LE(value, 5);
+          this.from(address, to, b);
+        }
+        break;
+      }
       default:
         break;
     }

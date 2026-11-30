@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import type { MeshSettings } from './config.js';
 import { MeshClient, type MeshTrace } from './mesh/client.js';
+import { SensorLog } from './sensorLog.js';
 import { PROP_MOTION_DETECTED } from './mesh/messages.js';
 import { resolveMesh, type DiscoveredSwitch, type ResolvedMesh } from './mesh/devices.js';
 import { loadKeysFile } from './mesh/keys.js';
@@ -35,6 +36,8 @@ export class MeshLink {
   readonly radio: Radio;
   /** The lights, motion sensors and companions to use: the keys file's switches with the settings applied. */
   readonly resolved: ResolvedMesh;
+  /** The motion sensor level log, when the settings ask for it. */
+  private sensorLog: SensorLog | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
   private polling = false;
   private stopped = false;
@@ -74,9 +77,22 @@ export class MeshLink {
       replyTimeoutMs: o.replyTimeoutMs,
       attempts: o.attempts,
       neverSend: this.resolved.companions,
-      trace: (event) => o.log.debug(formatTrace(event, (address) => names.get(address), s.address)),
+      trace: (event) => {
+        o.log.debug(formatTrace(event, (address) => names.get(address), s.address));
+        this.sensorLog?.onTrace(event);
+      },
     });
     this.pollGapMs = o.pollGapMs ?? 300;
+    if (s.logSensorLevels) {
+      // Every switch that sends motion (the keys file says; older files don't, so those count), not
+      // companions (never sent anything). Named as in the debug log.
+      const sensors = devices
+        .filter((d) => d.motion !== false && !this.resolved.companions.includes(d.address))
+        .map((d) => ({ address: d.address, name: names.get(d.address) ?? `Switch ${d.address}` }));
+      const file = join(o.storagePath, 'brilliant-local', 'sensor-levels.csv');
+      this.sensorLog = new SensorLog({ file, sensors, plugin: s.address, client: this.client, isUp: () => this.radio.isUp, log: o.log });
+      o.log.info(`Mesh: logging ${sensors.length} motion sensor(s)' levels to ${file}.`);
+    }
 
     this.radio.on('up', () => {
       o.log.info('Mesh: connected to the radio helper.');
@@ -103,6 +119,7 @@ export class MeshLink {
   start(): void {
     if (this.radio instanceof HelperRadio) this.radio.start();
     else if (this.radio.isUp) void this.poll();
+    this.sensorLog?.start();
     if (this.o.settings.pollSeconds > 0) {
       this.pollTimer = setInterval(() => void this.poll(), this.o.settings.pollSeconds * 1000);
     }
@@ -111,6 +128,7 @@ export class MeshLink {
   stop(): void {
     this.stopped = true;
     if (this.pollTimer) clearInterval(this.pollTimer);
+    this.sensorLog?.stop();
     this.radio.close();
   }
 
