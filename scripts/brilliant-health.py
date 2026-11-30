@@ -86,7 +86,7 @@ CMD_FAILED = re.compile(r"\[([^\]]+)\] Couldn't (?:turn|set)")
 RADIO_DOWN = re.compile(r'Mesh: radio helper unavailable')
 PANEL_DOWN = re.compile(r'\[([^\]]+)\] Not connected to the panel agent')
 # The Brilliant bridge (re)starting: its connections close on the way down, which isn't an outage
-RESTART = re.compile(r'\(Brilliant Local\) is running on port|\[HB Supervisor\].*Started Homebridge')
+RESTART = re.compile(r'\(Brilliant Local\) is running on port|\[HB Supervisor\].*Started Homebridge|Got SIG[A-Z]+, shutting down')
 RESTART_WINDOW = 90  # seconds around a restart in which "down" lines are the restart itself
 
 
