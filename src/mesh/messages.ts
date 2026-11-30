@@ -30,7 +30,23 @@ export const PROP_DOUBLE_TAP_ENABLED = 0x19;
  * proxy and replay-cache resets, firmware update, touch tuning…) can damage hardware or break
  * the mesh, so writing it is refused in code, not just left out of the settings.
  */
-export const WRITABLE_PROPERTIES: ReadonlySet<number> = new Set([PROP_MOTION_LOW_THRESHOLD, PROP_MOTION_HIGH_THRESHOLD]);
+export const PROP_MOTION_MIN_SAMPLES = 0x20;
+export const PROP_MOTION_MEDIAN_FILTER = 0x50;
+
+/**
+ * The properties this plugin may write, each with the range it may be set within. The two motion
+ * thresholds are 0–100 (the Brilliant app's scale). The status light's brightness and the motion
+ * filtering are experiments from the Tuning tab: bounded tightly, one switch at a time, read back
+ * and put back if they don't take.
+ */
+export const WRITABLE_RANGES: ReadonlyMap<number, { min: number; max: number }> = new Map([
+  [PROP_MOTION_LOW_THRESHOLD, { min: 0, max: 100 }],
+  [PROP_MOTION_HIGH_THRESHOLD, { min: 0, max: 100 }],
+  [PROP_STATUS_LIGHT_MAX_BRIGHTNESS, { min: 0, max: 1000 }],
+  [PROP_MOTION_MIN_SAMPLES, { min: 1, max: 200 }],
+  [PROP_MOTION_MEDIAN_FILTER, { min: 1, max: 9 }],
+]);
+export const WRITABLE_PROPERTIES: ReadonlySet<number> = new Set(WRITABLE_RANGES.keys());
 
 /** Brilliant's brightness scale: level 0–1000 is 0–100 %. */
 export const MAX_LEVEL = 1000;
@@ -65,7 +81,8 @@ export function propertyGet(property: number): Buffer {
 
 export function propertySet(property: number, value: number): Buffer {
   if (!WRITABLE_PROPERTIES.has(property)) throw new Error(`writing switch property 0x${property.toString(16).padStart(2, '0')} is not allowed`);
-  if (!Number.isInteger(value) || value < 0 || value > 100) throw new RangeError(`value ${value} is outside 0–100`);
+  const range = WRITABLE_RANGES.get(property)!;
+  if (!Number.isInteger(value) || value < range.min || value > range.max) throw new RangeError(`value ${value} is outside ${range.min}–${range.max}`);
   const b = Buffer.alloc(7);
   BRILLIANT.copy(b);
   b[3] = BRILLIANT_SET;

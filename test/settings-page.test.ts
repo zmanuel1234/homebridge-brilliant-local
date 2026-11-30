@@ -397,11 +397,16 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.match(page, /ask\('\/limits'\)/);
   assert.match(page, /ask\('\/limits-request', body\)/);
   assert.match(page, /id="tabDetails"/);
+  assert.match(page, /id="tabTuning"/);
+  assert.match(page, /ask\('\/tuning'\)/);
+  assert.match(page, /ask\('\/tuning-request', body\)/);
   assert.match(page, /ask\('\/details'\)/);
   assert.match(page, /ask\('\/details-request'\)/);
   const server = readFileSync(join(root, 'src', 'homebridge-ui', 'server.ts'), 'utf8');
   assert.match(server, /onRequest\('\/limits'/);
   assert.match(server, /onRequest\('\/limits-request'/);
+  assert.match(server, /onRequest\('\/tuning'/);
+  assert.match(server, /onRequest\('\/tuning-request'/);
   assert.match(server, /onRequest\('\/details'/);
   assert.match(server, /onRequest\('\/details-request'/);
   for (const id of [...page.matchAll(/\$\('([a-z-]+)'\)/g)].map((m) => m[1])) assert.match(page, new RegExp(`id="${id}"`), `#${id} exists`);

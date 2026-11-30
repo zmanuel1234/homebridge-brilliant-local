@@ -248,11 +248,16 @@ test('messages: formats match what the switches use', () => {
   assert.throws(() => msg.levelSet(1001, 0), RangeError);
 });
 
-test('messages: only the motion thresholds can ever be written', () => {
-  for (const dangerous of [0x03, 0x04, 0x1a, 0x27, 0x31, 0x32, 0x07, 0x19]) {
+test('messages: only five properties can ever be written, each within its own range', () => {
+  for (const dangerous of [0x03, 0x04, 0x1a, 0x27, 0x31, 0x32, 0x19, 0x1b, 0x57, 0x1f, 0x2e, 0x2f]) {
     assert.throws(() => msg.propertySet(dangerous, 1), /not allowed/, `0x${dangerous.toString(16)}`);
   }
+  assert.deepEqual([...msg.WRITABLE_PROPERTIES].sort((a, b) => a - b), [0x05, 0x06, 0x07, 0x20, 0x50]);
   assert.throws(() => msg.propertySet(0x05, 101), RangeError);
+  assert.throws(() => msg.propertySet(0x07, 1001), RangeError);
+  assert.throws(() => msg.propertySet(0x20, 0), RangeError);
+  assert.throws(() => msg.propertySet(0x50, 10), RangeError);
+  assert.doesNotThrow(() => msg.propertySet(0x07, 500));
 });
 
 test('messages: brightness converts between HomeKit percent and Brilliant level', () => {

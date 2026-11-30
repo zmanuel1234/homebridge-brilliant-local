@@ -5,7 +5,7 @@
    * and light or dark mode. What it doesn't style here gets the colours of its own windows in dark
    * mode: inputs #242424, menus #333 with #eee text (as in the user's other plugins' pages).
    */
-  #bl-setup .bl-muted, #bl-sensors .bl-muted, #bl-details .bl-muted { opacity: 0.75; }
+  #bl-setup .bl-muted, #bl-sensors .bl-muted, #bl-details .bl-muted, #bl-tuning .bl-muted { opacity: 0.75; }
   #bl-setup .bl-step { padding-top: 0.75rem; margin-top: 0.75rem; border-top: 1px solid rgba(128, 128, 128, 0.25); }
   #bl-setup .bl-num {
     display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
@@ -14,13 +14,13 @@
   }
   #bl-setup .bl-row { padding: 0.5rem 0; border-bottom: 1px solid rgba(128, 128, 128, 0.25); }
   #bl-setup .bl-row:last-child { border-bottom: 0; }
-  #bl-setup .alert, #bl-sensors .alert, #bl-details .alert { padding: 0.375rem 0.625rem; margin: 0.375rem 0 0; }
-  #bl-setup .table, #bl-sensors .table, #bl-details .table { --bs-table-bg: transparent; color: inherit; margin-bottom: 0; }
-  #bl-setup .table th, #bl-sensors .table th, #bl-details .table th { font-weight: 600; opacity: 0.85; }
+  #bl-setup .alert, #bl-sensors .alert, #bl-details .alert, #bl-tuning .alert { padding: 0.375rem 0.625rem; margin: 0.375rem 0 0; }
+  #bl-setup .table, #bl-sensors .table, #bl-details .table, #bl-tuning .table { --bs-table-bg: transparent; color: inherit; margin-bottom: 0; }
+  #bl-setup .table th, #bl-sensors .table th, #bl-details .table th, #bl-tuning .table th { font-weight: 600; opacity: 0.85; }
   #bl-setup .bl-code, #bl-sensors .bl-code, #bl-details .bl-code { font-family: var(--bs-font-monospace, monospace); font-size: 0.75rem; }
-  body.dark-mode #bl-setup .form-control, body.dark-mode #bl-sensors .form-control { background-color: #242424; border-color: #242424; color: #fff; }
+  body.dark-mode #bl-setup .form-control, body.dark-mode #bl-sensors .form-control, body.dark-mode #bl-tuning .form-control { background-color: #242424; border-color: #242424; color: #fff; }
   body.dark-mode #bl-setup .form-control::placeholder { color: #999; }
-  body.dark-mode #bl-setup .table, body.dark-mode #bl-sensors .table, body.dark-mode #bl-details .table { --bs-table-color: #eee; --bs-table-border-color: rgba(255, 255, 255, 0.12); }
+  body.dark-mode #bl-setup .table, body.dark-mode #bl-sensors .table, body.dark-mode #bl-details .table, body.dark-mode #bl-tuning .table { --bs-table-color: #eee; --bs-table-border-color: rgba(255, 255, 255, 0.12); }
   /* Tabs as in Homebridge's own plugin window (and the user's other plugins): no borders, the active tab filled. */
   .nav-tabs { --bs-nav-tabs-border-width: 0; gap: 0.25rem; }
   .nav-tabs .nav-link { color: inherit; border-radius: 0.375rem; }
@@ -34,6 +34,7 @@
   <li class="nav-item"><button type="button" class="nav-link active" id="tabSetup">Setup</button></li>
   <li class="nav-item"><button type="button" class="nav-link" id="tabSensors">Sensors</button></li>
   <li class="nav-item"><button type="button" class="nav-link" id="tabDetails">Details</button></li>
+  <li class="nav-item"><button type="button" class="nav-link" id="tabTuning">Tuning</button></li>
   <li class="nav-item"><button type="button" class="nav-link" id="tabSettings">Settings</button></li>
 </ul>
 
@@ -145,6 +146,23 @@
     </div>
     <div id="bl-details-result" class="small" style="display: none"></div>
     <div id="bl-details-box" class="mt-2"></div>
+  </div>
+</div>
+
+<div class="card mb-3 d-none" id="bl-tuning">
+  <div class="card-body">
+    <h5 class="card-title mb-1">Tuning <span class="badge bg-warning text-dark">Experimental</span></h5>
+    <p class="small bl-muted mb-2">Settings on the switches themselves. These are experiments: their exact effect isn't confirmed, so
+      <strong>try one switch and one setting at a time</strong>. The plugin reads the switch's value first, changes it, reads it back and
+      puts it back if it didn't take; <strong>Undo</strong> goes back to the value before the last change. The status light's
+      brightness is cosmetic. The motion filtering numbers (samples between updates, median filter size) may make a sensor calmer or
+      slower to react.</p>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <button id="bl-tuning-read" type="button" class="btn btn-primary btn-sm m-0">Read from the switches</button>
+      <span id="bl-tuning-when" class="small bl-muted"></span>
+    </div>
+    <div id="bl-tuning-result" class="small" style="display: none"></div>
+    <div id="bl-tuning-box" class="mt-2"></div>
   </div>
 </div>
 
@@ -698,8 +716,8 @@
     const SWITCH_ROWS = [
       ['Motion', [['motionLow', 'No motion below'], ['motionHigh', 'Motion above'], ['motionScore', 'Level now'], ['motionDetected', 'Motion now']]],
       ['Switch\'s own motion rule', [['motionMinSamples', 'Samples between updates'], ['motionFilter', 'Median filter size']]],
-      ['Heat', [['temperature', 'Internal temperature (raw)'], ['tempLimit', 'Over-temperature limit (raw)']]],
-      ['Touch', [['led', 'Status light brightness'], ['doubleTap', 'Double tap'], ['forwarding', 'Gestures sent on'], ['slideOvershoot', 'Slide past the end']]],
+      ['Heat', [['temperature', 'Internal temperature (raw)']]],
+      ['Touch', [['led', 'Status light brightness']]],
     ];
     const show = (v) => (v === null || v === undefined ? '–' : v === true ? 'yes' : v === false ? 'no' : String(v));
     const degrees = (v) => (v === null || v === undefined ? '–' : v.toFixed(1) + ' °C');
@@ -784,6 +802,102 @@
     }
     $('bl-details-read').addEventListener('click', detailsRequest);
 
+
+    // ---------------------------------------------------------------- tuning (experimental writes)
+
+    // { updated, switches: [{ address, name, companion, values, previous, read, error }], result }
+    let tuning = null;
+    let tuningBusy = false;
+    const tuningEdits = new Map(); // address:key -> typed
+    const TUNABLES = [
+      ['led', 'Status light brightness', 0, 1000],
+      ['motionMinSamples', 'Samples between updates', 1, 200],
+      ['motionFilter', 'Median filter size', 1, 9],
+    ];
+    const tuningSay = (ok, text) => message($('bl-tuning-result'), ok, text);
+
+    async function loadTuning() {
+      const answer = await ask('/tuning');
+      if (answer.ok) tuning = answer.state;
+      renderTuning();
+    }
+
+    async function tuningRequest(body) {
+      if (tuningBusy) return;
+      tuningBusy = true;
+      tuningSay(true, '');
+      renderTuning();
+      homebridge.showSpinner();
+      try {
+        const sent = await ask('/tuning-request', body);
+        if (!sent.ok) return tuningSay(false, sent.message);
+        const end = Date.now() + 120000;
+        while (Date.now() < end) {
+          await sleep(1000);
+          const answer = await ask('/tuning');
+          if (!answer.ok || !answer.state) continue;
+          tuning = answer.state;
+          const r = tuning.result;
+          if (r && r.id === sent.id) {
+            if (body.address !== undefined) tuningEdits.delete(body.address + ':' + body.key);
+            return tuningSay(r.ok, r.message);
+          }
+        }
+        tuningSay(false, "The plugin didn't answer. It has to be running with the mesh switches turned on (Setup tab), and the Bluetooth radio service up.");
+      } finally {
+        homebridge.hideSpinner();
+        tuningBusy = false;
+        renderTuning();
+      }
+    }
+
+    function renderTuning() {
+      const box = $('bl-tuning-box');
+      box.textContent = '';
+      $('bl-tuning-read').disabled = tuningBusy;
+      $('bl-tuning-when').textContent = tuning && tuning.updated ? 'Updated ' + new Date(tuning.updated).toLocaleString() : '';
+      const switches = tuning && Array.isArray(tuning.switches) ? tuning.switches : [];
+      if (!switches.length) {
+        box.append(el('p', { class: 'small', text: 'No switches yet. The plugin has to be running with the mesh switches turned on (Setup tab).' }));
+        return;
+      }
+      const tbody = el('tbody');
+      for (const s of switches) {
+        const name = el('td', {}, el('div', { text: s.name }));
+        if (s.companion) name.append(el('div', { class: 'small bl-muted', text: 'companion switch' }));
+        if (s.error) name.append(el('div', { class: 'small text-danger', text: "Didn't answer the last time it was asked." }));
+        const cells = [name];
+        for (const [key, label, min, max] of TUNABLES) {
+          const current = s.values ? s.values[key] : null;
+          const id = s.address + ':' + key;
+          const typed = tuningEdits.has(id) ? tuningEdits.get(id) : current;
+          const input = el('input', { type: 'number', min, max, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', value: typed === null || typed === undefined ? '' : String(typed), 'aria-label': label + ' of ' + s.name, disabled: tuningBusy });
+          const apply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
+          const sync = () => {
+            const v = input.value === '' ? NaN : Number(input.value);
+            const changed = v !== current;
+            if (changed) tuningEdits.set(id, input.value === '' ? null : v); else tuningEdits.delete(id);
+            apply.disabled = tuningBusy || !changed || !Number.isInteger(v) || v < min || v > max;
+          };
+          input.addEventListener('input', sync);
+          apply.addEventListener('click', () => tuningRequest({ action: 'set', address: s.address, key, value: Number(input.value) }));
+          sync();
+          const row = el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, input, apply);
+          const p = s.previous ? s.previous[key] : null;
+          if (p) {
+            const undo = el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Undo (' + p.value + ')', disabled: tuningBusy });
+            undo.addEventListener('click', () => tuningRequest({ action: 'undo', address: s.address, key, expect: p.value }));
+            row.append(undo);
+          }
+          cells.push(el('td', {}, row));
+        }
+        tbody.append(el('tr', {}, ...cells));
+      }
+      box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
+        el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), ...TUNABLES.map((t) => el('th', { text: t[1] })))), tbody)));
+    }
+    $('bl-tuning-read').addEventListener('click', () => tuningRequest({ action: 'read' }));
+
     // Tabs: Setup and Sensors (each a card alone, so the page stays short) and Settings (the settings form alone).
     // The form shows the settings as the card left them, saved or not.
     let tab = 'setup';
@@ -792,18 +906,22 @@
       $('tabSetup').classList.toggle('active', which === 'setup');
       $('tabSensors').classList.toggle('active', which === 'sensors');
       $('tabDetails').classList.toggle('active', which === 'details');
+      $('tabTuning').classList.toggle('active', which === 'tuning');
       $('tabSettings').classList.toggle('active', which === 'settings');
       $('bl-setup').classList.toggle('d-none', which !== 'setup');
       $('bl-sensors').classList.toggle('d-none', which !== 'sensors');
       $('bl-details').classList.toggle('d-none', which !== 'details');
       if (which === 'sensors') loadLimits();
+      $('bl-tuning').classList.toggle('d-none', which !== 'tuning');
       if (which === 'details') loadDetails();
+      if (which === 'tuning') loadTuning();
       if (which === 'settings') homebridge.showSchemaForm();
       else homebridge.hideSchemaForm();
     }
     $('tabSetup').addEventListener('click', () => showTab('setup'));
     $('tabSensors').addEventListener('click', () => showTab('sensors'));
     $('tabDetails').addEventListener('click', () => showTab('details'));
+    $('tabTuning').addEventListener('click', () => showTab('tuning'));
     $('tabSettings').addEventListener('click', () => showTab('settings'));
     // Applied again when Homebridge reports the page ready (harmless if it already took effect).
     homebridge.addEventListener('ready', () => showTab(tab));

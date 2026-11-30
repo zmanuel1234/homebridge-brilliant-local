@@ -10,6 +10,7 @@ import { join, resolve, sep } from 'node:path';
 import { DEFAULT_ADAPTER, DEFAULT_PANEL_PORT, isAdapter } from '../config.js';
 import type { BluetoothAdapter } from '../config.js';
 import { DETAILS_FILE, DETAILS_REQUEST_FILE, type DetailsState } from '../details.js';
+import { TUNING_FILE, TUNING_REQUEST_FILE, tuningProblem, type TuningState } from '../tuning.js';
 import { LIMITS_FOLDER, REQUEST_FILE, REQUEST_MAX_AGE_MS, STATE_FILE, limitsProblem, writePrivate, type LimitsState } from '../limits.js';
 import { PLATFORM_NAME } from '../settings.js';
 import { parseDevices, type DiscoveredSwitch } from '../mesh/devices.js';
@@ -408,6 +409,47 @@ export class SetupRoutes {
       const id = randomUUID();
       writePrivate(file, JSON.stringify({ id, at: Date.now(), action: 'read' }));
       return { ok: true, message: '', id };
+    } catch (err) {
+      return fail(err);
+    }
+  }
+
+  /** The Tuning tab's switches as the plugin last read them (null: it hasn't yet). */
+  tuning(): Answer {
+    let state: TuningState | null = null;
+    try {
+      const parsed = JSON.parse(readFileSync(join(this.d.storagePath, LIMITS_FOLDER, TUNING_FILE), 'utf8')) as TuningState;
+      if (parsed && Array.isArray(parsed.switches)) state = parsed;
+    } catch {
+      // not written yet
+    }
+    return { ok: true, message: '', state };
+  }
+
+  /** Asks the plugin to read the tunable settings, or to set or undo one setting on one switch (checked again by the plugin). */
+  tuningRequest(body: Body): Answer {
+    try {
+      const action = body?.action;
+      if (action !== 'read' && action !== 'set' && action !== 'undo') throw new Error('unknown request');
+      const request: Record<string, unknown> = { id: randomUUID(), at: Date.now(), action };
+      if (action !== 'read') {
+        const address = body?.address;
+        if (typeof address !== 'number' || !Number.isInteger(address) || address < 1 || address > 0x7fff) throw new Error("that isn't a switch address");
+        const value = action === 'set' ? body?.value : body?.expect;
+        const problem = tuningProblem(body?.key, value);
+        if (problem) throw new Error(problem);
+        request.address = address;
+        request.key = body?.key;
+        request[action === 'set' ? 'value' : 'expect'] = value;
+      }
+      const file = join(this.d.storagePath, LIMITS_FOLDER, TUNING_REQUEST_FILE);
+      try {
+        if (Date.now() - statSync(file).mtimeMs < REQUEST_MAX_AGE_MS) throw new Error('Another request is still waiting for the plugin: try again in a moment.');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      }
+      writePrivate(file, JSON.stringify(request));
+      return { ok: true, message: '', id: request.id };
     } catch (err) {
       return fail(err);
     }

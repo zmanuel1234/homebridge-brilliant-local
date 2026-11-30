@@ -19,6 +19,8 @@ class SettingsServer extends HomebridgePluginUiServer {
     this.onRequest('/limits-request', (body: Record<string, unknown> | undefined) => routes.limitsRequest(body));
     this.onRequest('/details', () => routes.details());
     this.onRequest('/details-request', () => routes.detailsRequest());
+    this.onRequest('/tuning', () => routes.tuning());
+    this.onRequest('/tuning-request', (body: Record<string, unknown> | undefined) => routes.tuningRequest(body));
     this.onRequest('/remove-agent', (body: Record<string, unknown> | undefined) => routes.removeAgent(body));
     this.ready();
   }

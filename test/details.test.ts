@@ -87,9 +87,10 @@ test('details: reads the switches (signed temperature, flags) and the panels, an
   assert.equal(hall.values.motionLow, 36);
   assert.equal(hall.values.temperature, -10, 'signed 16-bit');
   assert.equal(hall.values.motionDetected, false);
-  assert.equal(hall.values.doubleTap, true);
+  assert.equal('doubleTap' in hall.values, false, 'read-only touch settings are not read at all');
   assert.equal(hall.values.led, 80);
-  assert.equal(hall.values.tempLimit, null, 'a property the switch does not answer');
+  assert.equal(hall.values.motionMinSamples, null, 'a property the switch does not answer');
+  assert.ok(!asked.includes(0x19) && !asked.includes(0x1b) && !asked.includes(0x57) && !asked.includes(0x1f));
   assert.equal(statSync(join(dir, DETAILS_FILE)).mode & 0o777, 0o600);
   // Only gets: nothing the plugin sends for details is ever a set.
   assert.ok(asked.length > 0);

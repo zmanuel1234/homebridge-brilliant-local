@@ -36,11 +36,7 @@ export const SWITCH_PROPERTIES: { id: number; key: string; label: string; kind: 
   { id: 0x20, key: 'motionMinSamples', label: 'Motion: samples between updates', kind: 'number' },
   { id: 0x50, key: 'motionFilter', label: 'Motion: median filter size', kind: 'number' },
   { id: 0x0d, key: 'temperature', label: 'Internal temperature (raw)', kind: 'signed' },
-  { id: 0x1f, key: 'tempLimit', label: 'Over-temperature limit (raw)', kind: 'signed' },
   { id: 0x07, key: 'led', label: 'Status light brightness', kind: 'number' },
-  { id: 0x19, key: 'doubleTap', label: 'Double tap enabled', kind: 'bool' },
-  { id: 0x1b, key: 'forwarding', label: 'Gestures sent on (1 on/off, 2 dimming)', kind: 'number' },
-  { id: 0x57, key: 'slideOvershoot', label: 'Slide past the end turns off', kind: 'number' },
 ];
 
 export interface SwitchDetailEntry {

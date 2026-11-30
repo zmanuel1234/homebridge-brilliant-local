@@ -8,6 +8,7 @@ import { MeshLink, type MeshLinkOptions } from './meshLink.js';
 import { PanelLight, PanelMotion, type PanelAccessoryContext } from './panels/accessories.js';
 import { PanelClient, type PanelLoad, type PanelState } from './panels/client.js';
 import { DeviceDetails } from './details.js';
+import { DeviceTuning } from './tuning.js';
 import { LIMITS_FOLDER } from './limits.js';
 import type { PanelSettings } from './config.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
@@ -32,6 +33,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   /** The names the panels are called in the settings, in the order of `panelClients`. */
   private readonly panelNames: string[] = [];
   private details: DeviceDetails | null = null;
+  private tuning: DeviceTuning | null = null;
   private readonly panelLights = new Map<string, PanelLight>();
   private readonly panelMotion = new Map<string, PanelMotion>();
 
@@ -117,6 +119,10 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       link?.onRadioUp(() => this.details?.onRadioUp());
       if (link?.isUp) this.details.onRadioUp();
       this.details.start();
+      if (link) {
+        this.tuning = new DeviceTuning({ dir: join(this.api.user.storagePath(), LIMITS_FOLDER), switches: link.sensors, client: link.client ?? null, isUp: () => !!link.isUp, log: this.log });
+        this.tuning.start();
+      }
     }
 
     // Accessories from earlier settings (or versions) that aren't wanted any more.
@@ -275,6 +281,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
 
   private stop(): void {
     this.details?.stop();
+    this.tuning?.stop();
     for (const client of this.panelClients) client.close();
     for (const sensor of this.motionSensors) sensor.stop();
     this.mesh?.stop();
