@@ -43,7 +43,7 @@
           },
           "motionAll": {
             "title": "A motion sensor for every switch",
-            "description": "Adds each switch's motion sensor (companions included), named after the switch.",
+            "description": "Adds each switch's motion sensor (companions included), named after the switch. Switches whose motion isn't set up in Brilliant (it must control a light there) are left out: they never report it.",
             "type": "boolean",
             "default": false
           },

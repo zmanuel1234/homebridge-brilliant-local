@@ -1,5 +1,6 @@
 # Writes homebridge-brilliant-local's keys file: the mesh keys and the list of Brilliant switches
-# (mesh address, name in the app, light or companion), as JSON on stdout. Runs once on one of your
+# (mesh address, name in the app, light or companion, and whether its motion sensor is set up in
+# Brilliant), as JSON on stdout. Runs once on one of your
 # own panels, as root (see the README); read-only there: it reads the panel's saved state and asks
 # its message bus for the switches' names, and changes nothing. Only a summary without keys goes
 # to stderr. Runs on the panel's own Python (3.10 today; 3.9 or later).
@@ -119,16 +120,21 @@ async def names():
         await asyncio.sleep(0.25)
     await obs.start(proc, None)
     dev = await asyncio.wait_for(obs.get_device('ble_mesh'), 10)
-    found = {}
+    found, motion = {}, {}
     for pid, p in (dev.peripherals or {}).items():
         v = p.variables or {}
         m = re.search(r'[0-9a-f]{32}$', str(pid).lower())
         name = getattr(v.get('display_name'), 'value', None)
         if m and isinstance(name, str):
-            found[m.group(0)] = name.strip()
-    return found
+            # listed even with an empty name (kept, unnamed); a non-empty name wins
+            found[m.group(0)] = found.get(m.group(0)) or name.strip()
+        # A switch's motion sensor only reports when, in Brilliant, its motion controls a light:
+        # its settings then have a "light_config:ble_mesh:<light id>" entry
+        if m and str(pid).startswith('switch_config:'):
+            motion[m.group(0)] = any(str(k).startswith('light_config:') for k in v)
+    return found, motion
 try:
-    app_names = asyncio.run(asyncio.wait_for(names(), 20))
+    app_names, motion_set = asyncio.run(asyncio.wait_for(names(), 20))
 except Exception as e:
     # Without the bus, removed switches can't be told apart from current ones: a removed switch's
     # old address could now belong to something else, so nothing is written.
@@ -138,8 +144,11 @@ except Exception as e:
 if switches and not set(switches) & set(app_names):
     fail('the panel\'s switch list matched none of its saved switches; nothing written')
 kept = {i: x for i, x in switches.items() if i in app_names}
-out['devices'] = sorted(({'address': x['address'], 'name': app_names.get(i) or None, 'role': x['role']}
-                         for i, x in kept.items()), key=lambda x: x['address'])
+def entry(i, x):
+    e = {'address': x['address'], 'name': app_names.get(i) or None, 'role': x['role']}
+    if i in motion_set: e['motion'] = motion_set[i]   # left out when the panel doesn't say
+    return e
+out['devices'] = sorted((entry(i, x) for i, x in kept.items()), key=lambda x: x['address'])
 if len({x['address'] for x in out['devices']}) != len(out['devices']):
     fail('two switches share a mesh address; nothing written')
 text = json.dumps(out).encode()
@@ -148,7 +157,8 @@ while text: text = text[os.write(OUT, text):]
 os.close(OUT)
 print('%d switches:' % len(out['devices']), file=sys.stderr)
 for x in out['devices']:
-    print('  %5d  %-9s  %s' % (x['address'], x['role'], x['name'] or '(no name)'), file=sys.stderr)
+    m = {True: '  motion set up', False: '  no motion in Brilliant'}.get(x.get('motion'), '')
+    print('  %5d  %-9s  %s%s' % (x['address'], x['role'], x['name'] or '(no name)', m), file=sys.stderr)
 if len(kept) < len(switches):
     print('skipped %d saved switch record(s) the bus does not list (removed switches)' % (len(switches) - len(kept)), file=sys.stderr)
 if conflicts:

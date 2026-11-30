@@ -462,8 +462,10 @@
           ? el('input', { type: 'text', class: 'form-control form-control-sm', value: lightName, 'aria-label': 'Name for ' + appName })
           : el('span', { class: 'bl-muted', text: appName });
         if (isLight) nameBox.addEventListener('change', () => save((c) => edits.renameLight(c, s.address, appName, nameBox.value)));
-        const motionOn = m.motionAll === true || motion.has(s.address);
-        const motionBox = el('input', { type: 'checkbox', class: 'form-check-input', checked: motionOn, disabled: m.motionAll === true, 'aria-label': 'Motion sensor for ' + appName });
+        // In Brilliant a switch's motion only reports when it controls a light (read from the panel)
+        const silent = s.motion === false;
+        const motionOn = (m.motionAll === true && !silent) || motion.has(s.address);
+        const motionBox = el('input', { type: 'checkbox', class: 'form-check-input', checked: motionOn, disabled: m.motionAll === true || (silent && !motionOn), 'aria-label': 'Motion sensor for ' + appName });
         motionBox.addEventListener('change', () => save((c) => edits.setMotion(c, s.address, motionBox.checked, lightName)));
         // Its name, companions included, once it's shown
         const motionName = motionOn
@@ -476,12 +478,13 @@
           el('td', { text: String(s.address) }),
           el('td', { text: isLight ? 'light' : 'companion' }),
           el('td', {}, nameBox),
-          el('td', {}, motionBox, motionName),
+          el('td', {}, motionBox, motionName, silent ? el('div', { class: 'small bl-muted mt-1', text: 'Not set up in Brilliant: its motion only reports once it controls a light (set that in the Brilliant app, then read the switches again).' }) : null),
           el('td', {}, hideBox)));
       }
       table.append(body);
       box.append(scroll);
-      if (m.motionAll === true) box.append(el('p', { class: 'bl-muted mt-1 mb-0', text: '"A motion sensor for every switch" is on (Settings tab), so every switch has one.' }));
+      if (m.motionAll === true) box.append(el('p', { class: 'bl-muted mt-1 mb-0', text: '"A motion sensor for every switch" is on (Settings tab), so every switch with motion set up in Brilliant has one.' }));
+      if (list.length && list.every((x) => x.motion === undefined)) box.append(el('p', { class: 'bl-muted mt-1 mb-0', text: 'To see which switches report motion, set up a panel again with "Read my switches" ticked.' }));
     }
 
     $('bl-report').addEventListener('click', async () => {

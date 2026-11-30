@@ -78,3 +78,32 @@ test('resolve: a switch at the plugin\'s own address is left out and reported; a
   assert.match(r.problems[0], /also a switch's address in the keys file/);
   assert.deepEqual(resolveMesh(mesh({ address: 35 }), FOUND).companions, [35]);
 });
+
+test('devices: "motion" from the keys file is kept when it\'s true or false, left out otherwise', () => {
+  const { devices } = parseDevices({
+    devices: [
+      { address: 31, name: 'Hall', role: 'light', motion: true },
+      { address: 35, name: 'Up', role: 'companion', motion: false },
+      { address: 50, role: 'light', motion: 'yes' },
+    ],
+  });
+  assert.deepEqual(devices, [
+    { address: 31, name: 'Hall', role: 'light', motion: true },
+    { address: 35, name: 'Up', role: 'companion', motion: false },
+    { address: 50, name: null, role: 'light' },
+  ]);
+});
+
+test('resolve: "a motion sensor for every switch" leaves out switches whose motion isn\'t set up in Brilliant; one added by hand stays, with a note', () => {
+  const found: DiscoveredSwitch[] = [
+    { address: 31, name: 'Hall', role: 'light', motion: true },
+    { address: 35, name: 'Upstairs', role: 'companion', motion: false },
+    { address: 50, name: 'Den', role: 'light' },
+  ];
+  const all = resolveMesh(mesh({ motionAll: true }), found);
+  assert.deepEqual(all.motionSensors.map((m) => m.address), [31, 50], 'unknown (older keys file) still gets one');
+  assert.equal(all.notes.some((n) => /motion isn't set up/.test(n)), false);
+  const byHand = resolveMesh(mesh({ motionSensors: [{ address: 35, name: 'Stairs Motion' }] }), found);
+  assert.deepEqual(byHand.motionSensors, [{ address: 35, name: 'Stairs Motion' }]);
+  assert.ok(byHand.notes.some((n) => /^Stairs Motion: motion isn't set up for this switch in Brilliant, so it stays clear until its motion controls a light there$/.test(n)), byHand.notes.join(' | '));
+});

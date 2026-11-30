@@ -47,7 +47,14 @@ class RPCObserver:
             # tools/extract-mesh.py's tests: the mesh switches' names, from the environment.
             import json, os
             names = json.loads(os.environ.get('BRILLIANT_STUB_BLE_MESH', '{}'))
-            return NS(id='ble_mesh', peripherals={i: periph(27, display_name=n) for i, n in names.items()})
+            peripherals = {i: periph(27, display_name=n) for i, n in names.items()}
+            # Its switch settings, as on a real panel: switch id -> the lights its motion controls
+            # (a "light_config:ble_mesh:<light id>" variable each)
+            for i, lights in json.loads(os.environ.get('BRILLIANT_STUB_SWITCH_CONFIG', '{}')).items():
+                p = periph(0, display_name=names.get(i, ''))
+                p.variables.update({'light_config:ble_mesh:' + l: var('{}') for l in lights})
+                peripherals['switch_config:' + i] = p
+            return NS(id='ble_mesh', peripherals=peripherals)
         return STATE.device
 
     async def subscribe(self, request, callback_func=None, forward_to_message_bus=True):

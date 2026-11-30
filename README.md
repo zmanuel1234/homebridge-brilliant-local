@@ -117,7 +117,9 @@ copy for the radio service:
    from its first login and checks it before sending the password; if it changes (normal after
    a panel software update), it says so and goes on only when you click again.
 3. **Switches:** every switch from the keys file, with its name in the Brilliant app: rename a
-   light, add a switch's motion sensor and name it (companions too), or hide a switch.
+   light, add a switch's motion sensor and name it (companions too), or hide a switch. In
+   Brilliant, a switch's motion sensor only reports when its motion controls a light (set in the
+   Brilliant app); the table says which switches don't, and offers no motion sensor for them.
 
 Each panel row also has **Install the agent**: untick it to only read the switches from that
 panel, installing nothing (for the switches alone). Once a panel's agent runs, its own lights are
@@ -254,7 +256,7 @@ card), not a new pairing.
 | `mesh.enabled` | `false` | Turns the switches on. |
 | `mesh.keysFile` | — | Full path of the keys file. Required when the switches are on. |
 | `mesh.discover` | `true` | Adds the switches the keys file lists (off: only `mesh.lights` are added, and the file's companions still can't be lights): each switch with a light becomes a dimmable light named as in the Brilliant app; companions (switches that only forward their touches to another switch) are never sent a command. |
-| `mesh.motionAll` | `false` | A motion sensor for every switch in the keys file, companions included, named "<switch> Motion". |
+| `mesh.motionAll` | `false` | A motion sensor for every switch in the keys file, companions included, named "<switch> Motion"; not for switches whose motion isn't set up in Brilliant (they never report it). |
 | `mesh.hide` | none | Mesh addresses of switches to leave out of Home entirely (light and motion sensor). |
 | `mesh.lights` | none | `address` (1–32767) and `name`: renames that switch's light, or adds a switch the keys file doesn't list as a dimmable light. |
 | `mesh.motionSensors` | none | `address` and `name`: adds or renames a switch's motion sensor. |
@@ -288,7 +290,9 @@ A panel entry looks like this:
   light shows **No Response** for that command; nothing else is affected.
 - State comes from everything the switches say on the mesh, including their answers to the
   panels; every light is also read when the radio helper connects and every `pollSeconds`.
-- Motion is each switch's own broadcast; it ends about 11 seconds after motion stops.
+- Motion is each switch's own broadcast; it ends about 11 seconds after motion stops. A switch
+  only broadcasts it when, in the Brilliant app, its motion controls a light; "Read my switches"
+  notes which switches do.
 - Brightness: Home's 1–100 % is Brilliant's level 10–1000. Setting 0 % turns the light off.
 - The plugin's sequence number is kept in Homebridge's storage folder
   (`brilliant-local/sequence-<address>.json`). Don't delete it, or the switches ignore the plugin
@@ -338,6 +342,7 @@ Home app so each light appears once.
 | One light: "switch N didn't answer" | Range: the computer must hear at least one switch; other switches relay |
 | Switches work but never update from the wall | The helper hears nothing: `journalctl -u brilliant-mesh-radio`; another program may be using the adapter |
 | A panel's lights are **No Response** | The log says why: "nothing is listening" (agent not installed or not running: install it again), "refused the token" (the token in the settings), or a timeout (the panel's address, or a port the panel's firewall blocks: keep a port above 32767, like the default 38765) |
+| A motion sensor never triggers | In Brilliant, a switch only reports motion when its motion controls a light: in the Brilliant app, set that switch's motion to turn on a light, then set up a panel again with "Read my switches" ticked |
 | Slow lights, sensors that don't trigger | Turn on debug for the plugin's child bridge. "Mesh timing" lines show each try of each command (waiting, on air, the switch's reply or none); "Mesh heard" lines show every message from the switches with its signal strength (above about -80 dBm is good); "Home asked" and the lines after it show the whole delay; "Told Home" lines show when Home heard about a change |
 
 ## Updates and compatibility
