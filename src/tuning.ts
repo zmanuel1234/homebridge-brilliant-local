@@ -7,10 +7,10 @@
 //   device-tuning.json    the plugin writes it
 //   tuning-request.json   the page writes it; the plugin takes and deletes it (dropped after a minute)
 import type { Logging } from 'homebridge';
-import { lstatSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { REQUEST_MAX_AGE_MS, writePrivate, type LimitsSensor } from './limits.js';
+import { REQUEST_MAX_AGE_MS, takeRequestText, writePrivate, type LimitsSensor } from './limits.js';
 import type { MeshClient } from './mesh/client.js';
 import { PROP_MOTION_MEDIAN_FILTER, PROP_MOTION_MIN_SAMPLES, PROP_STATUS_LIGHT_MAX_BRIGHTNESS, WRITABLE_RANGES } from './mesh/messages.js';
 
@@ -44,6 +44,7 @@ export interface TuningState {
 export type TuningRequest =
   | { id: string; at: number; action: 'read' }
   | { id: string; at: number; action: 'set'; address: number; key: TunableKey; value: number }
+  /** `expect` is the value the page is showing for the setting now: an undo only goes ahead if the switch still has it. */
   | { id: string; at: number; action: 'undo'; address: number; key: TunableKey; expect: number };
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -159,17 +160,8 @@ export class DeviceTuning {
 
   private check(): void {
     if (this.stopped || this.busy) return;
-    let text: string;
-    try {
-      const st = lstatSync(this.requestFile);
-      if (!st.isFile() || st.size > 4096) {
-        rmSync(this.requestFile, { force: true });
-        return;
-      }
-      text = readFileSync(this.requestFile, 'utf8');
-    } catch {
-      return;
-    }
+    const text = takeRequestText(this.requestFile);
+    if (text === null) return;
     const req = parseTuningRequest(text, this.now());
     try {
       rmSync(this.requestFile, { force: true });
@@ -226,7 +218,6 @@ export class DeviceTuning {
     if (!entry) return { ok: false, message: "That isn't one of the plugin's switches." };
     const t = tunable(req.key);
     const prev = entry.previous[req.key];
-    if (req.action === 'undo' && prev && prev.value !== req.expect) return { ok: false, message: `"${entry.name}" was changed since this page showed it: look at the new value and try again.` };
     const target = req.action === 'undo' ? prev?.value : req.value;
     if (target === undefined) return { ok: false, message: 'There is no earlier value to go back to.' };
     const problem = tuningProblem(req.key, target);
@@ -241,6 +232,11 @@ export class DeviceTuning {
     }
     entry.values[req.key] = current;
     delete entry.error;
+    // An undo goes ahead only if the switch still has the value the page was showing (it may have been changed in the Brilliant app since).
+    if (req.action === 'undo' && current !== req.expect) {
+      entry.read = this.iso();
+      return { ok: false, message: `"${entry.name}" was changed since this page showed it (it is ${current} now): look at the new value and try again.` };
+    }
     if (tuningProblem(req.key, current)) return { ok: false, message: `"${entry.name}" reports ${current} for ${t.label}, which this page can't put back, so nothing was changed.` };
     if (current === target) return { ok: true, message: `"${entry.name}" already has ${t.label} at ${target}.` };
     try {

@@ -70,7 +70,7 @@ test('tuning: read, set (read back), and undo to the value before', async () => 
   assert.equal(set.ok, true, set.message);
   assert.equal(mesh.switches.get(52)!.properties![0x07], 200);
   assert.equal(state().switches[0].previous.led?.value, 500);
-  const undo = await send({ action: 'undo', address: 52, key: 'led', expect: 500 });
+  const undo = await send({ action: 'undo', address: 52, key: 'led', expect: 200 });
   assert.equal(undo.ok, true, undo.message);
   assert.equal(mesh.switches.get(52)!.properties![0x07], 500);
   assert.equal(statSync(join(dir, TUNING_FILE)).mode & 0o777, 0o600);
@@ -78,17 +78,20 @@ test('tuning: read, set (read back), and undo to the value before', async () => 
 });
 
 test('tuning: a switch that does not answer is left alone; one that ignores the change is put back', async () => {
-  const { mesh, tuning, send } = setup();
+  const { mesh, tuning, send, state } = setup();
   tuning.start();
   mesh.addSwitch(52, { silent: true, properties: { 0x07: 500 } });
   const none = await send({ action: 'set', address: 52, key: 'led', value: 200 });
   assert.equal(none.ok, false);
   assert.match(none.message, /didn't answer, so nothing was changed/);
   mesh.switches.get(52)!.silent = false;
+  mesh.switches.get(52)!.properties = { 0x07: 500, 0x20: 50, 0x50: 1 };
   mesh.switches.get(52)!.ignoreSets = true;
   const ignored = await send({ action: 'set', address: 52, key: 'motionFilter', value: 3 });
   assert.equal(ignored.ok, false);
-  assert.equal(mesh.switches.get(52)!.properties![0x07], 500);
+  assert.match(ignored.message, /kept 1|put back/);
+  assert.equal(mesh.switches.get(52)!.properties![0x50], 1, 'the switch still has what it had');
+  assert.equal(state().switches[0].previous.motionFilter, undefined, 'a change that did not take is not recorded for undo');
   tuning.stop();
 });
 
@@ -98,9 +101,12 @@ test('tuning: a changed-since undo is refused', async () => {
   tuning.start();
   await send({ action: 'read' });
   await send({ action: 'set', address: 52, key: 'led', value: 200 });
-  const stale = await send({ action: 'undo', address: 52, key: 'led', expect: 123 });
+  // Changed elsewhere (the Brilliant app) after the page showed 200: the undo must not write over it.
+  mesh.switches.get(52)!.properties![0x07] = 300;
+  const stale = await send({ action: 'undo', address: 52, key: 'led', expect: 200 });
   assert.equal(stale.ok, false);
-  assert.match(stale.message, /changed since/);
+  assert.match(stale.message, /changed since this page showed it \(it is 300 now\)/);
+  assert.equal(mesh.switches.get(52)!.properties![0x07], 300, 'left as it was');
   tuning.stop();
 });
 

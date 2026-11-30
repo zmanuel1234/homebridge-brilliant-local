@@ -15,7 +15,7 @@
 // 0–100 and the one for no motion below the one for motion; a change is read back from the switch, and put back if it didn't take.
 import type { Logging } from 'homebridge';
 import { randomBytes } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { MeshClient } from './mesh/client.js';
@@ -27,6 +27,38 @@ export const REQUEST_FILE = 'limits-request.json';
 export const MIN_LIMIT = 0;
 export const MAX_LIMIT = 100;
 /** How old a request may be when the plugin takes it. */
+/**
+ * The text of a request file the page left, or null (none, or not a small plain file, in which
+ * case it's removed). The file is opened without following a link and checked on the open handle,
+ * so a swap between the check and the read can't redirect the read.
+ */
+export function takeRequestText(file: string): string | null {
+  let fd: number;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    try {
+      rmSync(file, { force: true }); // a link or something else that can't be opened plainly
+    } catch {
+      // leave it
+    }
+    return null;
+  }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > 4096) {
+      rmSync(file, { force: true });
+      return null;
+    }
+    const buf = Buffer.alloc(st.size);
+    const n = readSync(fd, buf, 0, st.size, 0);
+    return buf.subarray(0, n).toString('utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export const REQUEST_MAX_AGE_MS = 60_000;
 
 export interface Limits {
@@ -228,19 +260,9 @@ export class SensorLimits {
   /** Takes the page's request, if there is one and nothing else is being done. */
   private check(): void {
     if (this.stopped || this.queued > 0) return;
-    let text: string;
-    try {
-      // A plain small file the plugin's user wrote: not a link, a pipe or something huge.
-      const st = lstatSync(this.requestFile);
-      if (!st.isFile() || st.size > 4096) {
-        rmSync(this.requestFile, { force: true });
-        this.o.log.debug('Mesh: dropped a request file for the sensor thresholds that was not a small plain file.');
-        return;
-      }
-      text = readFileSync(this.requestFile, 'utf8');
-    } catch {
-      return; // none
-    }
+    // A plain small file the plugin's user wrote: not a link, a pipe or something huge.
+    const text = takeRequestText(this.requestFile);
+    if (text === null) return;
     const req = parseRequest(text, this.now());
     try {
       rmSync(this.requestFile, { force: true });

@@ -302,7 +302,8 @@ class RealBus:
     async def details(self):
         """The panel's extras (see details_of): one read, never a write."""
         async with self.read_lock:
-            device = await asyncio.wait_for(self._obs.get_device(self._own), 5)
+            # Short: a light command arriving meanwhile waits behind this read.
+            device = await asyncio.wait_for(self._obs.get_device(self._own), 2)
         return details_of(device)
 
     def refresh_soon(self, delay):

@@ -2,13 +2,13 @@
 // the request file, and the page's routes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Logging } from 'homebridge';
 import { MeshClient } from '../src/mesh/client.js';
 import { DETAILS_FILE, DETAILS_REQUEST_FILE, DeviceDetails, parseDetailsRequest, type DetailsState } from '../src/details.js';
-import { LIMITS_FOLDER } from '../src/limits.js';
+import { LIMITS_FOLDER, takeRequestText } from '../src/limits.js';
 import { SetupRoutes, type Deps } from '../src/homebridge-ui/routes.js';
 import { SimulatedMesh } from './helpers/simulated-mesh.js';
 
@@ -128,4 +128,33 @@ test('routes: the details as the plugin wrote them, or none yet; a read request 
   const body = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
   assert.deepEqual([body.id, body.action], [first.id, 'read']);
   assert.equal(r.detailsRequest().ok, false);
+});
+
+test('details: a request that arrives while a read is running is taken and answered, not dropped', async () => {
+  const { mesh, details, send, state } = setup();
+  mesh.addSwitch(52, { properties: { 0x05: 36 } });
+  mesh.addSwitch(55, { properties: { 0x05: 25 } });
+  details.start();
+  details.onRadioUp(); // starts a switch read shortly
+  await wait(30);
+  const result = await send();
+  details.stop();
+  assert.equal(typeof result.ok, 'boolean');
+  assert.equal(state().result?.id !== undefined, true);
+});
+
+test('request file: a link or an oversize file is removed, never read', async () => {
+  const { dir } = setup();
+  const file = join(dir, DETAILS_REQUEST_FILE);
+  const target = join(dir, 'elsewhere.json');
+  writeFileSync(target, JSON.stringify({ id: 'x', at: Date.now(), action: 'read' }));
+  symlinkSync(target, file);
+  assert.equal(takeRequestText(file), null);
+  assert.equal(existsSync(file), false, 'the link was removed');
+  assert.equal(existsSync(target), true, 'what it pointed at is untouched');
+  writeFileSync(file, 'x'.repeat(5000));
+  assert.equal(takeRequestText(file), null);
+  assert.equal(existsSync(file), false);
+  writeFileSync(file, '{"a":1}');
+  assert.equal(takeRequestText(file), '{"a":1}');
 });

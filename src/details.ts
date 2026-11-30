@@ -9,10 +9,10 @@
 //   details-request.json   the page writes it ("read again"), the plugin takes it (and deletes
 //                          it); one older than a minute is dropped
 import type { Logging } from 'homebridge';
-import { lstatSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { REQUEST_MAX_AGE_MS, writePrivate, type LimitsSensor } from './limits.js';
+import { REQUEST_MAX_AGE_MS, takeRequestText, writePrivate, type LimitsSensor } from './limits.js';
 import type { MeshClient } from './mesh/client.js';
 import type { PanelDetails } from './panels/client.js';
 
@@ -208,18 +208,9 @@ export class DeviceDetails {
   }
 
   private check(): void {
-    if (this.stopped || this.queued > 0) return;
-    let text: string;
-    try {
-      const st = lstatSync(this.requestFile);
-      if (!st.isFile() || st.size > 4096) {
-        rmSync(this.requestFile, { force: true });
-        return;
-      }
-      text = readFileSync(this.requestFile, 'utf8');
-    } catch {
-      return; // none
-    }
+    if (this.stopped) return;
+    const text = takeRequestText(this.requestFile);
+    if (text === null) return;
     const req = parseDetailsRequest(text, this.now());
     try {
       rmSync(this.requestFile, { force: true });

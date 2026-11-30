@@ -886,7 +886,7 @@
           const p = s.previous ? s.previous[key] : null;
           if (p) {
             const undo = el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Undo (' + p.value + ')', disabled: tuningBusy });
-            undo.addEventListener('click', () => tuningRequest({ action: 'undo', address: s.address, key, expect: p.value }));
+            undo.addEventListener('click', () => tuningRequest({ action: 'undo', address: s.address, key, expect: current }));
             row.append(undo);
           }
           cells.push(el('td', {}, row));
