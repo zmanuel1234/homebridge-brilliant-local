@@ -267,7 +267,7 @@ function definePlatformTests(hap: Hap): void {
     assert.doesNotMatch(log, /fefefefe/);
   });
 
-  test('platform: with the sensor level log on, every switch that sends motion is logged (not companions, not switches without motion set up), to a private file', async () => {
+  test('platform: with the sensor level log on, every switch that sends motion is logged (companions too, not switches without motion set up), to a private file', async () => {
     const devices: DiscoveredSwitch[] = [
       { address: 52, name: 'Hallway Bedroom', role: 'light', motion: true },
       { address: 53, name: 'Hallway Entrance', role: 'light' },
@@ -276,6 +276,7 @@ function definePlatformTests(hap: Hap): void {
     ];
     const sim = new SimulatedMesh();
     sim.addSwitch(52, { properties: { 0x0b: 14, 0x05: 8, 0x06: 20 } });
+    const remote = sim.addSwitch(55, { properties: { 0x0b: 9, 0x05: 8, 0x06: 20 } });
     sim.addSwitch(31);
     sim.addSwitch(34);
     const off = homebridge({ mesh: { ...MESH, logSensorLevels: false } }, { devices });
@@ -284,17 +285,19 @@ function definePlatformTests(hap: Hap): void {
     const { lines, platform } = homebridge({ mesh: { ...MESH, logSensorLevels: true } }, { sim, devices });
     const found = /Mesh: logging (\d+) motion sensor\(s\)' levels to (\S+)\./.exec(lines.join('\n'));
     assert.ok(found, 'it says what it logs and where');
-    assert.equal(found[1], '2', 'Hallway Bedroom and Hallway Entrance (an older keys file says nothing about motion)');
+    assert.equal(found[1], '3', 'Hallway Bedroom, Hallway Entrance (an older keys file says nothing about motion) and the Remote companion');
     assert.match(found[2], /brilliant-local\/sensor-levels\.csv$/);
     sim.from(52, 0xffff, Buffer.from([0xc1, 0x20, 0x08, 0x13, 0x0c, 0x01, 0x00, 0x00]));
     sim.from(55, 0xffff, Buffer.from([0xc1, 0x20, 0x08, 0x13, 0x0c, 0x01, 0x00, 0x00]));
     const end = Date.now() + 5000;
-    while (Date.now() < end && !(existsSync(found[2]) && /,level,14,/.test(readFileSync(found[2], 'utf8')))) await new Promise((r) => setTimeout(r, 25));
+    while (Date.now() < end && !(existsSync(found[2]) && /,level,14,/.test(readFileSync(found[2], 'utf8')) && /,Remote,55,level,9,/.test(readFileSync(found[2], 'utf8')))) await new Promise((r) => setTimeout(r, 25));
     platform.mesh?.stop();
     const text = readFileSync(found[2], 'utf8');
     assert.match(text, /,Hallway Bedroom,52,motion,/);
     assert.match(text, /,Hallway Bedroom,52,level,14,8,20,/);
-    assert.doesNotMatch(text, /,55,/);
+    assert.match(text, /,Remote,55,level,9,8,20,/);
+    assert.ok(remote.received.every((a) => a[0] === 0xc1 && a[3] === 0x11), 'the companion was only sent property reads');
+    assert.doesNotMatch(text, /,Spare,54,/);
   });
 
   test('platform: a missing keys file is an error in the log, and the mesh stays off', () => {

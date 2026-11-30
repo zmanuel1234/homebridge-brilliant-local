@@ -74,9 +74,14 @@ test('client: a property read asks for that property only, changes nothing, and 
   mesh.from(54, PLUGIN, Buffer.from([0xc1, 0x20, 0x08, 0x13, 0x0c, 0x01, 0x00, 0x00]));
   assert.equal(await pending, 9);
   assert.ok(slow.received.length >= 2, 'it was asked again: the motion report did not answer it');
-  // A companion is never asked.
+  // A companion may be asked a property read (it changes nothing), but never a command.
   const guarded = new MeshClient(mesh.creds, mesh, new Counter(), { address: PLUGIN, replyTimeoutMs: 50, neverSend: [60] });
-  await assert.rejects(guarded.getProperty(60, 0x0b), RefusedTargetError);
+  const companion = mesh.addSwitch(60, { properties: { 0x0b: 21 } });
+  assert.equal(await guarded.getProperty(60, 0x0b), 21);
+  assert.deepEqual(companion.received.filter((a) => a[0] === 0xc1).map((a) => a.subarray(3).toString('hex')), ['110b']);
+  await assert.rejects(guarded.setOnOff(60, true), RefusedTargetError);
+  await assert.rejects(guarded.getLevel(60), RefusedTargetError);
+  assert.equal(companion.on, false, 'nothing was set');
 });
 
 test('client: each transaction gets a new TID; retries of one command keep it, with new sequence numbers', async () => {
