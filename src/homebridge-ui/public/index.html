@@ -719,11 +719,9 @@
     let details = null;
     let detailsBusy = false;
     const detailsSay = (ok, text) => message($('bl-details-result'), ok, text);
-    const SWITCH_ROWS = [
-      ['Motion', [['motionLow', 'No motion below'], ['motionHigh', 'Motion above'], ['motionScore', 'Level now'], ['motionDetected', 'Motion now']]],
-      ['Switch\'s own motion rule', [['motionMinSamples', 'Samples between updates'], ['motionFilter', 'Median filter size']]],
-      ['Heat', [['temperature', 'Internal temperature (raw)']]],
-      ['Touch', [['led', 'Status light brightness']]],
+    const SWITCH_COLUMNS = [
+      ['motionLow', 'No motion below'], ['motionHigh', 'Motion above'], ['motionScore', 'Level now'], ['motionDetected', 'Motion now'],
+      ['motionMinSamples', 'Samples between updates'], ['motionFilter', 'Median filter'], ['temperature', 'Internal temperature (raw)'], ['led', 'Status light'],
     ];
     const show = (v) => (v === null || v === undefined ? '–' : v === true ? 'yes' : v === false ? 'no' : String(v));
     const degrees = (v) => (v === null || v === undefined ? '–' : v.toFixed(1) + ' °C');
@@ -791,19 +789,17 @@
       }
       if (switches.length) {
         box.append(el('h6', { class: 'mt-3', text: 'Switches' }));
-        for (const s of switches) {
+        // One row per switch, one column per setting (a column nobody answers isn't shown).
+        const cols = SWITCH_COLUMNS.filter(([key]) => switches.some((o) => o.values && o.values[key] !== null && o.values[key] !== undefined));
+        const rows = switches.map((s) => {
           const v = s.values || {};
-          const head = el('div', { class: 'mt-2', text: s.name + (s.companion ? ' (companion switch)' : '') });
-          box.append(head);
-          if (s.error) box.append(el('p', { class: 'small text-danger mb-1', text: "Didn't answer" + (s.read ? ' (last read ' + new Date(s.read).toLocaleString() + ')' : '') + '.' }));
-          const rows = [];
-          for (const [group, items] of SWITCH_ROWS) for (const [key, label] of items) {
-            // A property no switch answers isn't shown at all.
-            if (switches.every((o) => !o.values || o.values[key] === null || o.values[key] === undefined)) continue;
-            rows.push([group + ': ' + label, show(v[key])]);
-          }
-          box.append(table(['', ''], rows));
-        }
+          const name = el('td', {}, el('div', { text: s.name }));
+          if (s.companion) name.append(el('div', { class: 'small bl-muted', text: 'companion switch' }));
+          if (s.error) name.append(el('div', { class: 'small text-danger', text: "Didn't answer" + (s.read ? ' (last read ' + new Date(s.read).toLocaleString() + ')' : '') + '.' }));
+          return el('tr', {}, name, ...cols.map(([key]) => el('td', { text: show(v[key]) })));
+        });
+        box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
+          el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), ...cols.map(([, label]) => el('th', { text: label })))), el('tbody', {}, ...rows))));
       }
     }
     $('bl-details-read').addEventListener('click', detailsRequest);
