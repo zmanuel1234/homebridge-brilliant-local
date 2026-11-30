@@ -32,9 +32,8 @@
 <!-- Three tabs: Setup (the guided steps), Sensors (the motion thresholds) and Settings (every setting, in the form) -->
 <ul class="nav nav-tabs mb-3" role="tablist">
   <li class="nav-item"><button type="button" class="nav-link active" id="tabSetup">Setup</button></li>
-  <li class="nav-item"><button type="button" class="nav-link" id="tabSensors">Sensors</button></li>
+  <li class="nav-item"><button type="button" class="nav-link" id="tabSensors">Sensors &amp; tuning</button></li>
   <li class="nav-item"><button type="button" class="nav-link" id="tabDetails">Details</button></li>
-  <li class="nav-item"><button type="button" class="nav-link" id="tabTuning">Tuning</button></li>
   <li class="nav-item"><button type="button" class="nav-link" id="tabSettings">Settings</button></li>
 </ul>
 
@@ -907,22 +906,19 @@
       $('tabSetup').classList.toggle('active', which === 'setup');
       $('tabSensors').classList.toggle('active', which === 'sensors');
       $('tabDetails').classList.toggle('active', which === 'details');
-      $('tabTuning').classList.toggle('active', which === 'tuning');
       $('tabSettings').classList.toggle('active', which === 'settings');
       $('bl-setup').classList.toggle('d-none', which !== 'setup');
       $('bl-sensors').classList.toggle('d-none', which !== 'sensors');
       $('bl-details').classList.toggle('d-none', which !== 'details');
-      if (which === 'sensors') loadLimits();
-      $('bl-tuning').classList.toggle('d-none', which !== 'tuning');
+      if (which === 'sensors') { loadLimits(); loadTuning(); }
+      $('bl-tuning').classList.toggle('d-none', which !== 'sensors');
       if (which === 'details') loadDetails();
-      if (which === 'tuning') loadTuning();
       if (which === 'settings') homebridge.showSchemaForm();
       else homebridge.hideSchemaForm();
     }
     $('tabSetup').addEventListener('click', () => showTab('setup'));
     $('tabSensors').addEventListener('click', () => showTab('sensors'));
     $('tabDetails').addEventListener('click', () => showTab('details'));
-    $('tabTuning').addEventListener('click', () => showTab('tuning'));
     $('tabSettings').addEventListener('click', () => showTab('settings'));
     // Applied again when Homebridge reports the page ready (harmless if it already took effect).
     homebridge.addEventListener('ready', () => showTab(tab));

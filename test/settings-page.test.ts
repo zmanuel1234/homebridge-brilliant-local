@@ -397,7 +397,7 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.match(page, /ask\('\/limits'\)/);
   assert.match(page, /ask\('\/limits-request', body\)/);
   assert.match(page, /id="tabDetails"/);
-  assert.match(page, /id="tabTuning"/);
+  assert.doesNotMatch(page, /id="tabTuning"/, 'tuning lives on the Sensors tab');
   assert.match(page, /ask\('\/tuning'\)/);
   assert.match(page, /ask\('\/tuning-request', body\)/);
   assert.match(page, /ask\('\/details'\)/);
