@@ -4,7 +4,7 @@
 Turn on "Log the motion sensors' levels" in the plugin's settings (Advanced). The plugin then writes
 sensor-levels.csv in its folder in Homebridge's storage: each motion sensor's level, with its two
 thresholds, around every motion message and every 5 minutes. A sensor reports motion when its level
-rises above its "threshold for motion" (the upper one, 76 in the Brilliant app's example) and no
+rises above its "threshold for motion" (the upper one) and no
 motion when it falls below its "threshold for no motion" (the lower one); in between it keeps its
 state. The log and this report print them as "no motion / motion". This reads that file:
 
@@ -149,7 +149,6 @@ def report(path, last, switch, show):
             peak = max(levels) if levels else None
             ev['peak'] = peak
             # each event against the thresholds in force then (every row carries them)
-            ev_low = next((l for _t, _v, l, _h in reversed(ev['levels']) if l is not None), low)
             ev_high = next((h for _t, _v, _l, h in reversed(ev['levels']) if h is not None), high)
             if peak is not None:
                 peaks.append(peak)
