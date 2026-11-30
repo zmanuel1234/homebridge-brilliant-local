@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+The two motion thresholds are named as in the Brilliant app.
+
+- A switch's motion sensor reports motion when its level rises above its **threshold for motion** (the higher one) and no motion when it falls below its **threshold for no motion** (the lower one); in between it keeps its last state. The Sensors tab, the README, the settings text and `tools/brilliant-calibrate.py` now say so; before, they called them "lower" and "upper" and the report treated the lower one as the one a level had to reach. The report now shows how far below the threshold for motion the highest resting reading came, and marks events never read above it.
+
 ## 0.2.0-beta.22 - 2026-11-30
 
 A Sensors tab for the motion thresholds.

@@ -117,8 +117,10 @@
 <div class="card mb-3 d-none" id="bl-sensors">
   <div class="card-body">
     <h5 class="card-title mb-1">Sensors</h5>
-    <p class="small bl-muted mb-2">Each switch's motion sensor compares its motion level with a lower and an upper threshold (0 to 100),
-      the same two as in the Brilliant app. Changing them here changes them on the switch itself, right away, and
+    <p class="small bl-muted mb-2">Each switch's motion sensor reports <strong>motion</strong> when its level rises above the
+      <strong>threshold for motion</strong>, and <strong>no motion</strong> when it falls below the <strong>threshold for no motion</strong>;
+      in between it keeps what it reported last. These are the same two (0 to 100) as in the Brilliant app. A higher threshold for
+      motion makes a sensor less sensitive. Changing them here changes them on the switch itself, right away, and
       <strong>Undo</strong> puts back the ones before the last change. To see the levels they're compared with, turn on
       <strong>Log the motion sensors' levels</strong> (Settings tab, Advanced) and see "Tuning the motion sensors" in the README.</p>
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
@@ -639,8 +641,8 @@
       for (const s of sensors) {
         const typed = limitEdits.get(s.address) || { low: s.low, high: s.high };
         const field = (value, label) => el('input', { type: 'number', min: 0, max: 100, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', value: value === null || value === undefined ? '' : String(value), 'aria-label': label + ' of ' + s.name, disabled: limitsBusy });
-        const low = field(typed.low, 'Lower threshold');
-        const high = field(typed.high, 'Upper threshold');
+        const low = field(typed.low, 'Threshold for no motion');
+        const high = field(typed.high, 'Threshold for motion');
         const apply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0' , text: 'Apply' });
         const sync = () => {
           const l = whole(low.value);
@@ -666,7 +668,7 @@
         tbody.append(el('tr', {}, name, el('td', {}, low), el('td', {}, high), el('td', {}, buttons)));
       }
       box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
-        el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), el('th', { text: 'Lower' }), el('th', { text: 'Upper' }), el('th', {}))), tbody)));
+        el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), el('th', { text: 'No motion below' }), el('th', { text: 'Motion above' }), el('th', {}))), tbody)));
     }
     $('bl-limits-read').addEventListener('click', () => limitsRequest({ action: 'read' }));
 
