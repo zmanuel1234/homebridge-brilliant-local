@@ -2,7 +2,7 @@
 
 ## 0.2.0-beta.21 - 2026-11-30
 
-- The Setup tab's "Check again" says what's wrong when the radio service is running but not ready (an older helper, or set up for a different adapter), instead of "Not running yet".
+- The Setup tab's "Check again" says what's wrong when the radio service is running but not ready (an older helper, set up for a different adapter, or not ready yet), instead of "Not running yet".
 
 ## 0.2.0-beta.20 - 2026-11-30
 

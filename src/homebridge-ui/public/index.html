@@ -272,9 +272,9 @@
       const ready = !!(h && h.running && h.socket && h.current && h.adapterOk !== false);
       // Say what's wrong, as the status above does: a running service isn't "not running".
       const why = h && h.running && h.socket && h.current && h.adapterOk === false
-        ? 'The service is running, but set up for a different adapter (' + h.adapter + '). Run the command to switch it.'
+        ? 'The service is running, but set up for ' + h.adapter + ' and you chose ' + (mesh().adapter || 'builtin') + '. Run the command to switch it.'
         : h && h.running && h.socket && !h.current
-          ? 'The service is running an older helper. Run the command once more.'
+          ? 'The service is running an older helper. Run the command again.'
           : h && h.running && !h.socket
             ? 'The service is running but not ready yet. Wait a few seconds and check again.'
             : 'Not running yet. If the command printed an error, it says what to do.';
