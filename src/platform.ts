@@ -1,10 +1,14 @@
 import type { API, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge';
 
+import { join } from 'node:path';
+
 import { MeshLight, MeshMotionSensor, type MeshAccessoryContext } from './accessories.js';
 import { parseSettings, type BrilliantLocalSettings } from './config.js';
 import { MeshLink, type MeshLinkOptions } from './meshLink.js';
 import { PanelLight, PanelMotion, type PanelAccessoryContext } from './panels/accessories.js';
 import { PanelClient, type PanelLoad, type PanelState } from './panels/client.js';
+import { DeviceDetails } from './details.js';
+import { LIMITS_FOLDER } from './limits.js';
 import type { PanelSettings } from './config.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
 
@@ -25,6 +29,9 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   public readonly lights: MeshLight[] = [];
   public readonly motionSensors: MeshMotionSensor[] = [];
   public readonly panelClients: PanelClient[] = [];
+  /** The names the panels are called in the settings, in the order of `panelClients`. */
+  private readonly panelNames: string[] = [];
+  private details: DeviceDetails | null = null;
   private readonly panelLights = new Map<string, PanelLight>();
   private readonly panelMotion = new Map<string, PanelMotion>();
 
@@ -96,6 +103,22 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       this.log.info('Panels: off.');
     }
 
+    // The settings page's Details tab: read-only extras from the panels and the switches.
+    if (this.mesh || this.panelClients.length) {
+      const link = this.mesh;
+      this.details = new DeviceDetails({
+        dir: join(this.api.user.storagePath(), LIMITS_FOLDER),
+        panels: () => this.panelClients.map((client, i) => ({ name: this.panelNames[i], client })),
+        switches: link?.sensors ?? [],
+        client: link?.client ?? null,
+        isUp: () => !!link?.isUp,
+        log: this.log,
+      });
+      link?.onRadioUp(() => this.details?.onRadioUp());
+      if (link?.isUp) this.details.onRadioUp();
+      this.details.start();
+    }
+
     // Accessories from earlier settings (or versions) that aren't wanted any more.
     const stale = [...this.accessories.values()].filter((a) => !wanted.has(a.UUID));
     if (stale.length) {
@@ -153,6 +176,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private startPanel(panel: PanelSettings, wanted: Set<string>): void {
     const client = new PanelClient({ host: panel.host, port: panel.port, token: panel.token });
     this.panelClients.push(client);
+    this.panelNames.push(panel.name);
     // Keep this panel's cached accessories until the panel says which loads it has.
     for (const accessory of this.accessories.values()) {
       const ctx = accessory.context as Partial<PanelAccessoryContext>;
@@ -168,7 +192,10 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         this.panelMotion.set(accessory.UUID, new PanelMotion(this.api, client, accessory, ctx.name ?? accessory.displayName, this.log));
       }
     }
-    client.on('up', () => this.log.info(`[${panel.name}] Connected to the panel agent.`));
+    client.on('up', () => {
+      this.log.info(`[${panel.name}] Connected to the panel agent.`);
+      this.details?.onPanelUp();
+    });
     client.on('down', (reason) => this.log.warn(`[${panel.name}] Not connected to the panel agent (${reason}); its lights show as not responding until it's back.`));
     client.on('state', (state) => this.panelState(panel, client, state));
     client.start();
@@ -247,6 +274,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   }
 
   private stop(): void {
+    this.details?.stop();
     for (const client of this.panelClients) client.close();
     for (const sensor of this.motionSensors) sensor.stop();
     this.mesh?.stop();

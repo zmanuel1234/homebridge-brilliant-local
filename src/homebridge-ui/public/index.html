@@ -5,7 +5,7 @@
    * and light or dark mode. What it doesn't style here gets the colours of its own windows in dark
    * mode: inputs #242424, menus #333 with #eee text (as in the user's other plugins' pages).
    */
-  #bl-setup .bl-muted, #bl-sensors .bl-muted { opacity: 0.75; }
+  #bl-setup .bl-muted, #bl-sensors .bl-muted, #bl-details .bl-muted { opacity: 0.75; }
   #bl-setup .bl-step { padding-top: 0.75rem; margin-top: 0.75rem; border-top: 1px solid rgba(128, 128, 128, 0.25); }
   #bl-setup .bl-num {
     display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
@@ -14,13 +14,13 @@
   }
   #bl-setup .bl-row { padding: 0.5rem 0; border-bottom: 1px solid rgba(128, 128, 128, 0.25); }
   #bl-setup .bl-row:last-child { border-bottom: 0; }
-  #bl-setup .alert, #bl-sensors .alert { padding: 0.375rem 0.625rem; margin: 0.375rem 0 0; }
-  #bl-setup .table, #bl-sensors .table { --bs-table-bg: transparent; color: inherit; margin-bottom: 0; }
-  #bl-setup .table th, #bl-sensors .table th { font-weight: 600; opacity: 0.85; }
-  #bl-setup .bl-code, #bl-sensors .bl-code { font-family: var(--bs-font-monospace, monospace); font-size: 0.75rem; }
+  #bl-setup .alert, #bl-sensors .alert, #bl-details .alert { padding: 0.375rem 0.625rem; margin: 0.375rem 0 0; }
+  #bl-setup .table, #bl-sensors .table, #bl-details .table { --bs-table-bg: transparent; color: inherit; margin-bottom: 0; }
+  #bl-setup .table th, #bl-sensors .table th, #bl-details .table th { font-weight: 600; opacity: 0.85; }
+  #bl-setup .bl-code, #bl-sensors .bl-code, #bl-details .bl-code { font-family: var(--bs-font-monospace, monospace); font-size: 0.75rem; }
   body.dark-mode #bl-setup .form-control, body.dark-mode #bl-sensors .form-control { background-color: #242424; border-color: #242424; color: #fff; }
   body.dark-mode #bl-setup .form-control::placeholder { color: #999; }
-  body.dark-mode #bl-setup .table, body.dark-mode #bl-sensors .table { --bs-table-color: #eee; --bs-table-border-color: rgba(255, 255, 255, 0.12); }
+  body.dark-mode #bl-setup .table, body.dark-mode #bl-sensors .table, body.dark-mode #bl-details .table { --bs-table-color: #eee; --bs-table-border-color: rgba(255, 255, 255, 0.12); }
   /* Tabs as in Homebridge's own plugin window (and the user's other plugins): no borders, the active tab filled. */
   .nav-tabs { --bs-nav-tabs-border-width: 0; gap: 0.25rem; }
   .nav-tabs .nav-link { color: inherit; border-radius: 0.375rem; }
@@ -33,6 +33,7 @@
 <ul class="nav nav-tabs mb-3" role="tablist">
   <li class="nav-item"><button type="button" class="nav-link active" id="tabSetup">Setup</button></li>
   <li class="nav-item"><button type="button" class="nav-link" id="tabSensors">Sensors</button></li>
+  <li class="nav-item"><button type="button" class="nav-link" id="tabDetails">Details</button></li>
   <li class="nav-item"><button type="button" class="nav-link" id="tabSettings">Settings</button></li>
 </ul>
 
@@ -129,6 +130,21 @@
     </div>
     <div id="bl-limits-result" class="small" style="display: none"></div>
     <div id="bl-limits" class="mt-2"></div>
+  </div>
+</div>
+
+<div class="card mb-3 d-none" id="bl-details">
+  <div class="card-body">
+    <h5 class="card-title mb-1">Details</h5>
+    <p class="small bl-muted mb-2">What the plugin can read from your panels and switches. Nothing on this tab changes anything.
+      Temperatures are the devices' own internal readings (heat inside the device), not room temperatures; the switches report them
+      as raw numbers whose unit isn't confirmed.</p>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <button id="bl-details-read" type="button" class="btn btn-primary btn-sm m-0">Read again</button>
+      <span id="bl-details-when" class="small bl-muted"></span>
+    </div>
+    <div id="bl-details-result" class="small" style="display: none"></div>
+    <div id="bl-details-box" class="mt-2"></div>
   </div>
 </div>
 
@@ -672,6 +688,97 @@
     }
     $('bl-limits-read').addEventListener('click', () => limitsRequest({ action: 'read' }));
 
+
+    // ---------------------------------------------------------------- details (read-only)
+
+    // { updated, panels: [{ name, read, error, details: { sensor, temps } }], switches: [{ address, name, companion, values, read, error }], result }
+    let details = null;
+    let detailsBusy = false;
+    const detailsSay = (ok, text) => message($('bl-details-result'), ok, text);
+    const SWITCH_ROWS = [
+      ['Motion', [['motionLow', 'No motion below'], ['motionHigh', 'Motion above'], ['motionScore', 'Level now'], ['motionDetected', 'Motion now']]],
+      ['Switch\'s own motion rule', [['motionTurnsOn', 'Motion turns light on'], ['motionTurnsOff', 'Motion turns light off'], ['motionMinSamples', 'Samples between updates'], ['motionFilter', 'Median filter size']]],
+      ['Heat', [['temperature', 'Internal temperature (raw)'], ['tempLimit', 'Over-temperature limit (raw)']]],
+      ['Touch', [['led', 'Status light brightness'], ['doubleTap', 'Double tap'], ['forwarding', 'Gestures sent on'], ['slideOvershoot', 'Slide past the end']]],
+    ];
+    const show = (v) => (v === null || v === undefined ? '–' : v === true ? 'yes' : v === false ? 'no' : String(v));
+    const degrees = (v) => (v === null || v === undefined ? '–' : v.toFixed(1) + ' °C');
+
+    async function loadDetails() {
+      const answer = await ask('/details');
+      if (answer.ok) details = answer.state;
+      renderDetails();
+    }
+
+    async function detailsRequest() {
+      if (detailsBusy) return;
+      detailsBusy = true;
+      detailsSay(true, '');
+      renderDetails();
+      homebridge.showSpinner();
+      try {
+        const sent = await ask('/details-request');
+        if (!sent.ok) return detailsSay(false, sent.message);
+        const end = Date.now() + 180000;
+        while (Date.now() < end) {
+          await sleep(1500);
+          const answer = await ask('/details');
+          if (!answer.ok || !answer.state) continue;
+          details = answer.state;
+          const r = details.result;
+          if (r && r.id === sent.id) return detailsSay(r.ok, r.message);
+        }
+        detailsSay(false, "The plugin didn't answer. It has to be running, with the mesh switches or a panel turned on (Setup tab).");
+      } finally {
+        homebridge.hideSpinner();
+        detailsBusy = false;
+        renderDetails();
+      }
+    }
+
+    function renderDetails() {
+      const box = $('bl-details-box');
+      box.textContent = '';
+      $('bl-details-read').disabled = detailsBusy;
+      $('bl-details-when').textContent = details && details.updated ? 'Updated ' + new Date(details.updated).toLocaleString() : '';
+      const panels = details && Array.isArray(details.panels) ? details.panels : [];
+      const switches = details && Array.isArray(details.switches) ? details.switches : [];
+      if (!panels.length && !switches.length) {
+        box.append(el('p', { class: 'small', text: 'No readings yet. Press "Read again". The plugin has to be running with the mesh switches or a panel turned on (Setup tab); it reads a short while after it starts. For the panels, the panel agent must be installed again (Setup tab) if it was installed with an older version.' }));
+        return;
+      }
+      const table = (head, rows) => el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
+        el('thead', {}, el('tr', {}, ...head.map((h) => el('th', { text: h })))), el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', { text: c })))))));
+      for (const p of panels) {
+        box.append(el('h6', { class: 'mt-3', text: 'Panel: ' + p.name }));
+        if (p.error) box.append(el('p', { class: 'small text-danger', text: "Couldn't read it: " + p.error + (p.read ? ' (last read ' + new Date(p.read).toLocaleString() + ')' : '') }));
+        const d = p.details;
+        if (!d) continue;
+        const s = d.sensor;
+        const t = d.temps;
+        const rows = [
+          ['Motion sensor: no motion below', show(s.low)], ['Motion sensor: motion above', show(s.high)], ['Motion level (snapshot)', show(s.level)],
+          ['Motion level reporting on', show(s.levelOn)], ['Screen motion detection', show(s.screen)], ['Lights motion detection', show(s.lights)],
+          ['Processor temperature', degrees(t.cpu)], ['Faceplate, coldest', degrees(t.faceplateMin)], ['Faceplate, hottest', degrees(t.faceplateMax)],
+          ...(t.modules || []).map((m) => ['Module: ' + m.name, degrees(m.c)]),
+        ];
+        box.append(table(['', ''], rows));
+      }
+      if (switches.length) {
+        box.append(el('h6', { class: 'mt-3', text: 'Switches' }));
+        for (const s of switches) {
+          const v = s.values || {};
+          const head = el('div', { class: 'mt-2', text: s.name + (s.companion ? ' (companion switch)' : '') });
+          box.append(head);
+          if (s.error) box.append(el('p', { class: 'small text-danger mb-1', text: "Didn't answer" + (s.read ? ' (last read ' + new Date(s.read).toLocaleString() + ')' : '') + '.' }));
+          const rows = [];
+          for (const [group, items] of SWITCH_ROWS) for (const [key, label] of items) rows.push([group + ': ' + label, show(v[key])]);
+          box.append(table(['', ''], rows));
+        }
+      }
+    }
+    $('bl-details-read').addEventListener('click', detailsRequest);
+
     // Tabs: Setup and Sensors (each a card alone, so the page stays short) and Settings (the settings form alone).
     // The form shows the settings as the card left them, saved or not.
     let tab = 'setup';
@@ -679,15 +786,19 @@
       tab = which;
       $('tabSetup').classList.toggle('active', which === 'setup');
       $('tabSensors').classList.toggle('active', which === 'sensors');
+      $('tabDetails').classList.toggle('active', which === 'details');
       $('tabSettings').classList.toggle('active', which === 'settings');
       $('bl-setup').classList.toggle('d-none', which !== 'setup');
       $('bl-sensors').classList.toggle('d-none', which !== 'sensors');
+      $('bl-details').classList.toggle('d-none', which !== 'details');
       if (which === 'sensors') loadLimits();
+      if (which === 'details') loadDetails();
       if (which === 'settings') homebridge.showSchemaForm();
       else homebridge.hideSchemaForm();
     }
     $('tabSetup').addEventListener('click', () => showTab('setup'));
     $('tabSensors').addEventListener('click', () => showTab('sensors'));
+    $('tabDetails').addEventListener('click', () => showTab('details'));
     $('tabSettings').addEventListener('click', () => showTab('settings'));
     // Applied again when Homebridge reports the page ready (harmless if it already took effect).
     homebridge.addEventListener('ready', () => showTab(tab));

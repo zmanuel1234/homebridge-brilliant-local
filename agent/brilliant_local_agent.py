@@ -7,7 +7,8 @@ way Brilliant's own services do (the connection recipe brilliant-mqtt verified, 
 author's read-only probe confirmed on firmware v26.11.18.1), and to the plugin over TCP.
 
 Safety: it only ever sets "on" and "intensity" on this panel's own LIGHT loads
-(gangbox_peripheral_N). Every other peripheral and variable is refused.
+(gangbox_peripheral_N). Every other peripheral and variable is refused. It also answers
+"details" (the panel's own motion thresholds and level, and its temperatures): a read.
 
 Security: the plugin and the agent share a secret token (64 hex characters, in the token file).
 It never crosses the network: each connection starts with a challenge-response in both
@@ -120,6 +121,50 @@ def snapshot_from_device(device):
             m = (p.variables or {}).get('movement_detected')
             motion = None if m is None else m.value == '1'
     return {'loads': loads, 'motion': motion}
+
+
+def _number(x, low=-1000.0, high=100000.0):
+    """A bus value as a number, or None (a missing, empty or silly one)."""
+    try:
+        v = float(x.value)
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return v if low <= v <= high and v == v else None
+
+
+def details_of(device):
+    """Read-only extras for the settings page, from a full device: the panel's own motion sensor
+    (its two thresholds and its level) and the temperatures it reports. Numbers and the lights'
+    display names only; nothing is ever set."""
+    peripherals = device.peripherals or {}
+
+    def variables(pid):
+        p = peripherals.get(pid)
+        return (p.variables or {}) if p is not None else {}
+
+    fp = variables('faceplate_peripheral')
+    flag = lambda name: None if fp.get(name) is None else fp[name].value == '1'
+    sensor = {
+        'low': _number(fp.get('pir_motion_detection_low_threshold'), 0, 255),
+        'high': _number(fp.get('pir_motion_detection_high_threshold'), 0, 255),
+        'level': _number(fp.get('pir_motion_score'), 0, 100000),
+        'levelOn': flag('enable_pir_motion_score'),
+        'screen': flag('enable_screen_motion_detection'),
+        'lights': flag('enable_light_motion_detection'),
+    }
+    modules = []
+    for pid in sorted(peripherals):
+        if pid.startswith('gangbox_peripheral_'):
+            v = variables(pid)
+            name = v.get('display_name')
+            modules.append({'name': str(name.value)[:60] if name is not None and name.value else pid, 'c': _number(v.get('temperature'), -50, 200)})
+    temps = {
+        'cpu': _number(variables('hardware_peripheral').get('cpu_temperature'), -50, 200),
+        'faceplateMin': _number(fp.get('coldest_internal_temperature'), -50, 200),
+        'faceplateMax': _number(fp.get('hottest_internal_temperature'), -50, 200),
+        'modules': modules[:8],
+    }
+    return {'sensor': sensor, 'temps': temps}
 
 
 def check_set(snapshot, load_id, on=None, level=None):
@@ -254,6 +299,12 @@ class RealBus:
             device = await asyncio.wait_for(self._obs.get_device(self._own), 5)
             self._update(snapshot_from_device(device))
 
+    async def details(self):
+        """The panel's extras (see details_of): one read, never a write."""
+        async with self.read_lock:
+            device = await asyncio.wait_for(self._obs.get_device(self._own), 5)
+        return details_of(device)
+
     def refresh_soon(self, delay):
         """One full read shortly, however many pushes arrive meanwhile."""
         if self._refresh_pending:
@@ -371,6 +422,12 @@ class FakeBus:
     async def poll(self):
         while True:
             await asyncio.sleep(3600)
+
+    async def details(self):
+        return {
+            'sensor': {'low': 14.0, 'high': 25.0, 'level': 7.0, 'levelOn': False, 'screen': True, 'lights': False},
+            'temps': {'cpu': 39.0, 'faceplateMin': 34.4, 'faceplateMax': 41.9, 'modules': [{'name': 'Test Light', 'c': 44.3}, {'name': 'Test Lamp', 'c': 37.9}]},
+        }
 
     async def set(self, load_id, values):
         self.writes.append((load_id, dict(values)))
@@ -559,6 +616,13 @@ class Agent:
                 except Exception as e:
                     error = str(e) or 'failed'
             s.send({'ev': 'result', 'id': req_id, 'ok': error is None, **({'error': error} if error else {})})
+        elif op == 'details':
+            req_id = body.get('id')
+            try:
+                data = await self.bus.details()
+                s.send({'ev': 'details', 'id': req_id, 'ok': True, 'data': data})
+            except Exception as e:
+                s.send({'ev': 'details', 'id': req_id, 'ok': False, 'error': str(e) or 'failed'})
         elif op == 'fake' and self.fake:
             self.bus.external(body.get('change') or {})
         else:

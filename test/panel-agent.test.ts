@@ -91,6 +91,24 @@ test('agent: the plugin\'s client logs in, reads, switches and dims, and follows
   }
 });
 
+test('agent: details are a read: the panel\'s own sensor and temperatures, nothing else', { skip, timeout: 30_000 }, async () => {
+  const port = await freePort();
+  const agent = await startAgent(port);
+  const client = new PanelClient({ host: '127.0.0.1', port, token: TOKEN });
+  try {
+    const first = once(client, 'state') as Promise<[PanelState]>;
+    client.start();
+    await first;
+    const d = await client.details();
+    assert.deepEqual(d.sensor, { low: 14, high: 25, level: 7, levelOn: false, screen: true, lights: false });
+    assert.equal(d.temps.cpu, 39);
+    assert.deepEqual(d.temps.modules.map((m) => m.name), ['Test Light', 'Test Lamp']);
+  } finally {
+    client.close();
+    agent.kill();
+  }
+});
+
 test('client: an agent that closes before greeting (not the allowed address) is explained', { timeout: 10_000 }, async () => {
   const server = createServer((socket) => socket.destroy());
   server.listen(0, '127.0.0.1');

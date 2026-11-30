@@ -20,6 +20,10 @@ export const PROP_MOTION_LOW_THRESHOLD = 0x05;
 export const PROP_MOTION_HIGH_THRESHOLD = 0x06;
 export const PROP_MOTION_DETECTED = 0x0c;
 export const PROP_TEMPERATURE = 0x0d;
+/** Read-only here: the status light's brightness (0x07) and whether double tap is on (0x19). */
+export const PROP_STATUS_LIGHT_MAX_BRIGHTNESS = 0x07;
+export const PROP_DOUBLE_TAP_ENABLED = 0x19;
+
 
 /**
  * Properties the plugin may ever write. Everything else (load type, dimming limits, reboot,

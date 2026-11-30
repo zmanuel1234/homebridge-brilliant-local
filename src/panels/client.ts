@@ -28,6 +28,37 @@ export interface PanelState {
   motion: boolean | null;
 }
 
+/** What the agent's read-only "details" answer holds: the panel's own motion sensor and temperatures (null: not reported). */
+export interface PanelDetails {
+  sensor: { low: number | null; high: number | null; level: number | null; levelOn: boolean | null; screen: boolean | null; lights: boolean | null };
+  temps: { cpu: number | null; faceplateMin: number | null; faceplateMax: number | null; modules: { name: string; c: number | null }[] };
+}
+
+const num = (v: unknown, low: number, high: number): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= low && v <= high ? v : null);
+const flag = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
+
+/** The agent's details, checked: numbers within sane ranges and short names, never anything else. Null if it isn't the right shape. */
+export function parsePanelDetails(data: unknown): PanelDetails | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const d = data as { sensor?: Record<string, unknown>; temps?: Record<string, unknown> };
+  if (typeof d.sensor !== 'object' || d.sensor === null || typeof d.temps !== 'object' || d.temps === null) return null;
+  const s = d.sensor;
+  const t = d.temps;
+  const modules = Array.isArray(t.modules) ? t.modules : [];
+  return {
+    sensor: { low: num(s.low, 0, 255), high: num(s.high, 0, 255), level: num(s.level, 0, 100_000), levelOn: flag(s.levelOn), screen: flag(s.screen), lights: flag(s.lights) },
+    temps: {
+      cpu: num(t.cpu, -50, 200),
+      faceplateMin: num(t.faceplateMin, -50, 200),
+      faceplateMax: num(t.faceplateMax, -50, 200),
+      modules: modules.slice(0, 8).flatMap((m: unknown) => {
+        const x = m as { name?: unknown; c?: unknown } | null;
+        return x && typeof x.name === 'string' ? [{ name: x.name.slice(0, 60), c: num(x.c, -50, 200) }] : [];
+      }),
+    },
+  };
+}
+
 export interface PanelClientEvents {
   state: [state: PanelState];
   up: [];
@@ -49,7 +80,7 @@ const hmac = (key: Buffer, text: string) => createHmac('sha256', key).update(tex
 const sameHex = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 interface Waiting {
-  resolve: () => void;
+  resolve: (value?: unknown) => void;
   reject: (err: Error) => void;
   timer: NodeJS.Timeout;
 }
@@ -117,8 +148,22 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
         this.waiting.delete(id);
         reject(new Error('the panel did not answer'));
       }, this.commandTimeoutMs);
-      this.waiting.set(id, { resolve, reject, timer });
+      this.waiting.set(id, { resolve: () => resolve(), reject, timer });
       this.send({ op: 'set', id, load, ...change });
+    });
+  }
+
+  /** Asks for the panel's own motion sensor and temperatures: a read, the agent changes nothing. */
+  details(): Promise<PanelDetails> {
+    if (!this.up) return Promise.reject(new Error('the panel agent is not connected'));
+    const id = this.nextId++;
+    return new Promise<PanelDetails>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiting.delete(id);
+        reject(new Error("the agent didn't answer (an agent installed before this was added needs to be installed again)"));
+      }, this.commandTimeoutMs);
+      this.waiting.set(id, { resolve: (v) => resolve(v as PanelDetails), reject, timer });
+      this.send({ op: 'details', id });
     });
   }
 
@@ -265,6 +310,16 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
         clearTimeout(w.timer);
         if (body.ok === true) w.resolve();
         else w.reject(new Error(`the panel refused: ${typeof body.error === 'string' ? body.error : 'unknown error'}`));
+        return;
+      }
+      case 'details': {
+        const w = typeof body.id === 'number' ? this.waiting.get(body.id) : undefined;
+        if (!w) return;
+        this.waiting.delete(body.id as number);
+        clearTimeout(w.timer);
+        const parsed = body.ok === true ? parsePanelDetails(body.data) : null;
+        if (parsed) w.resolve(parsed);
+        else w.reject(new Error(body.ok === true ? 'the agent sent details this plugin cannot read' : `the panel refused: ${typeof body.error === 'string' ? body.error.slice(0, 100) : 'unknown error'}`));
         return;
       }
       default:

@@ -42,6 +42,9 @@ export class MeshLink {
   /** The motion sensor level log, when the settings ask for it. */
   private sensorLog: SensorLog | null = null;
   private limits: SensorLimits | null = null;
+  /** The switches that report motion (the Sensors and Details tabs list them). */
+  readonly sensors: { address: number; name: string; companion: boolean }[];
+  private readonly upListeners: Array<() => void> = [];
   private pollTimer: NodeJS.Timeout | null = null;
   private polling = false;
   private stopped = false;
@@ -93,6 +96,7 @@ export class MeshLink {
     const sensors = devices
       .filter((d) => d.motion !== false && !s.hide.includes(d.address))
       .map((d) => ({ address: d.address, name: names.get(d.address) ?? `Switch ${d.address}`, companion: this.resolved.companions.includes(d.address) || d.role === 'companion' }));
+    this.sensors = sensors;
     if (s.logSensorLevels) {
       const file = join(o.storagePath, 'brilliant-local', 'sensor-levels.csv');
       this.sensorLog = new SensorLog({ file, sensors, plugin: s.address, client: this.client, isUp: () => this.radio.isUp, log: o.log });
@@ -106,6 +110,7 @@ export class MeshLink {
     this.radio.on('up', () => {
       o.log.info('Mesh: connected to the radio helper.');
       this.limits?.onRadioUp();
+      for (const f of this.upListeners) f();
       void this.poll();
     });
     this.radio.on('down', (reason) => {
@@ -126,10 +131,16 @@ export class MeshLink {
     return this.radio.isUp;
   }
 
+  /** Calls `f` whenever the radio comes up (for the Details tab's reads). */
+  onRadioUp(f: () => void): void {
+    this.upListeners.push(f);
+  }
+
   start(): void {
     if (this.radio instanceof HelperRadio) this.radio.start();
     else if (this.radio.isUp) {
       this.limits?.onRadioUp();
+      for (const f of this.upListeners) f();
       void this.poll();
     }
     this.sensorLog?.start();

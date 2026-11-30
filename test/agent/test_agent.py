@@ -49,6 +49,42 @@ class Snapshot(unittest.TestCase):
         self.assertEqual((s['loads'][2]['kind'], s['loads'][2]['on'], s['loads'][2]['level']), ('always_on', None, None))
 
 
+# Shaped like the owner's panel (probe of firmware v26.11.18.1): the faceplate's own motion sensor and temperatures.
+PROBED = NS(id='own', peripherals={
+    'faceplate_peripheral': periph(5, movement_detected='0', pir_motion_detection_low_threshold='14', pir_motion_detection_high_threshold='25',
+                                   pir_motion_score='42', enable_pir_motion_score='0', enable_screen_motion_detection='1', enable_light_motion_detection='0',
+                                   coldest_internal_temperature='34.40', hottest_internal_temperature='41.90'),
+    'hardware_peripheral': periph(22, cpu_temperature='39', wifi_diagnostics_result='secret'),
+    'gangbox_peripheral_0': periph(27, display_name='Dining Wall Light', temperature='44.30'),
+    'gangbox_peripheral_1': periph(27, temperature=''),
+    'wifi_peripheral': periph(29, preferred_network='secret'),
+})
+
+
+class Details(unittest.TestCase):
+    def test_the_panels_own_sensor_and_temperatures(self):
+        d = a.details_of(PROBED)
+        self.assertEqual(d['sensor'], {'low': 14.0, 'high': 25.0, 'level': 42.0, 'levelOn': False, 'screen': True, 'lights': False})
+        self.assertEqual(d['temps']['cpu'], 39.0)
+        self.assertEqual((d['temps']['faceplateMin'], d['temps']['faceplateMax']), (34.4, 41.9))
+        # A module with no reading is still listed, by its id when it has no name, with no number.
+        self.assertEqual(d['temps']['modules'], [{'name': 'Dining Wall Light', 'c': 44.3}, {'name': 'gangbox_peripheral_1', 'c': None}])
+
+    def test_nothing_else_leaves_the_panel(self):
+        text = json.dumps(a.details_of(PROBED))
+        self.assertNotIn('secret', text)
+
+    def test_a_panel_without_them(self):
+        d = a.details_of(NS(id='own', peripherals={}))
+        self.assertEqual(d['sensor'], {'low': None, 'high': None, 'level': None, 'levelOn': None, 'screen': None, 'lights': None})
+        self.assertEqual(d['temps'], {'cpu': None, 'faceplateMin': None, 'faceplateMax': None, 'modules': []})
+
+    def test_silly_values_are_dropped(self):
+        weird = NS(id='own', peripherals={'faceplate_peripheral': periph(5, pir_motion_detection_low_threshold='nan', pir_motion_detection_high_threshold='1e99', pir_motion_score='abc')})
+        d = a.details_of(weird)
+        self.assertEqual((d['sensor']['low'], d['sensor']['high'], d['sensor']['level']), (None, None, None))
+
+
 class Rules(unittest.TestCase):
     snap = a.snapshot_from_device(DEVICE)
 

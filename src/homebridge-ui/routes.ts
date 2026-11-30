@@ -9,6 +9,7 @@ import { join, resolve, sep } from 'node:path';
 
 import { DEFAULT_ADAPTER, DEFAULT_PANEL_PORT, isAdapter } from '../config.js';
 import type { BluetoothAdapter } from '../config.js';
+import { DETAILS_FILE, DETAILS_REQUEST_FILE, type DetailsState } from '../details.js';
 import { LIMITS_FOLDER, REQUEST_FILE, REQUEST_MAX_AGE_MS, STATE_FILE, limitsProblem, writePrivate, type LimitsState } from '../limits.js';
 import { PLATFORM_NAME } from '../settings.js';
 import { parseDevices, type DiscoveredSwitch } from '../mesh/devices.js';
@@ -378,6 +379,35 @@ export class SetupRoutes {
       }
       writePrivate(file, JSON.stringify(request));
       return { ok: true, message: '', id: request.id };
+    } catch (err) {
+      return fail(err);
+    }
+  }
+
+  /** What the plugin last read of the panels and switches (read-only; null: it hasn't yet). */
+  details(): Answer {
+    let state: DetailsState | null = null;
+    try {
+      const parsed = JSON.parse(readFileSync(join(this.d.storagePath, LIMITS_FOLDER, DETAILS_FILE), 'utf8')) as DetailsState;
+      if (parsed && Array.isArray(parsed.panels) && Array.isArray(parsed.switches)) state = parsed;
+    } catch {
+      // not written yet
+    }
+    return { ok: true, message: '', state };
+  }
+
+  /** Asks the plugin to read the panels and switches again (a file it takes within a couple of seconds). */
+  detailsRequest(): Answer {
+    try {
+      const file = join(this.d.storagePath, LIMITS_FOLDER, DETAILS_REQUEST_FILE);
+      try {
+        if (Date.now() - statSync(file).mtimeMs < REQUEST_MAX_AGE_MS) throw new Error('Another request is still waiting for the plugin: try again in a moment.');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      }
+      const id = randomUUID();
+      writePrivate(file, JSON.stringify({ id, at: Date.now(), action: 'read' }));
+      return { ok: true, message: '', id };
     } catch (err) {
       return fail(err);
     }
