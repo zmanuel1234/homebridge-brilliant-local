@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.16 - 2026-11-29
+
+- npm's description of the plugin is worded like the author's other plugins.
+
 ## 0.2.0-beta.15 - 2026-11-29
 
 - On npm: install and update it from the Homebridge UI like any plugin (betas: the plugin's menu → Install Alternate Version). Published by GitHub Actions with npm trusted publishing and provenance.
