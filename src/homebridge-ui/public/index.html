@@ -19,6 +19,13 @@
   #bl-setup .table th, #bl-sensors .table th, #bl-details .table th, #bl-tuning .table th { font-weight: 600; opacity: 0.85; }
   #bl-setup .bl-code, #bl-sensors .bl-code, #bl-details .bl-code { font-family: var(--bs-font-monospace, monospace); font-size: 0.75rem; }
   body.dark-mode #bl-setup .form-control, body.dark-mode #bl-sensors .form-control, body.dark-mode #bl-tuning .form-control { background-color: #242424; border-color: #242424; color: #fff; }
+  /* Dropdowns in the dark theme, as in the user's other plugins. */
+  body.dark-mode .form-select,
+  body.dark-mode .form-select option { background-color: #333; color: #eee; }
+  body.dark-mode .form-select {
+    border-color: #333;
+    --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23eeeeee' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+  }
   body.dark-mode #bl-setup .form-control::placeholder, body.dark-mode #bl-tuning .form-control::placeholder { color: #999; }
   body.dark-mode #bl-setup .table, body.dark-mode #bl-sensors .table, body.dark-mode #bl-details .table, body.dark-mode #bl-tuning .table { --bs-table-color: #eee; --bs-table-border-color: rgba(255, 255, 255, 0.12); }
   /* Tabs as in Homebridge's own plugin window (and the user's other plugins): no borders, the active tab filled. */
