@@ -39,11 +39,30 @@ FIELDS = ['hour', 'switch', 'reads_ok', 'reads_failed', 'cmd_ok', 'cmd_failed',
 
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 STAMP = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)')
-# Homebridge's own stamp: [11/29/2026, 8:22:11 PM] (or 24-hour, without AM/PM)
+# Homebridge's own stamp, in the computer's date format: [11/29/2026, 8:22:11 PM] or
+# [29/11/2026, 20:22:11]; which number is the day is worked out from the log (date_order)
 HB_STAMP = re.compile(r'^\[(\d{1,2})/(\d{1,2})/(\d{4}),? (\d{1,2}):(\d\d):(\d\d)(?: ?([AP]M))?\]')
 
 
-def stamp(line):
+def date_order(lines):
+    """'dmy' or 'mdy' for Homebridge stamps: a first number above 12 is a day, a second one is;
+    if no line tells, a 24-hour clock means day first and AM/PM means month first."""
+    clock = None
+    for line in lines:
+        m = HB_STAMP.match(ANSI.sub('', line))
+        if not m:
+            continue
+        a, b = int(m.group(1)), int(m.group(2))
+        if a > 12:
+            return 'dmy'
+        if b > 12:
+            return 'mdy'
+        if clock is None:
+            clock = 'mdy' if m.group(7) else 'dmy'
+    return clock or 'mdy'
+
+
+def stamp(line, order='mdy'):
     """The line's local time, from a journal or a Homebridge log-file stamp; None if it has none."""
     m = STAMP.match(line)
     try:
@@ -53,6 +72,8 @@ def stamp(line):
         if not m:
             return None
         mo, d, y, h, mi, se, ap = m.groups()
+        if order == 'dmy':
+            mo, d = d, mo
         h = int(h) % 12 + (12 if ap == 'PM' else 0) if ap else int(h)
         return datetime(int(y), int(mo), int(d), h, int(mi), int(se))
     except ValueError:
@@ -64,6 +85,9 @@ CMD_OK = re.compile(r'\[([^\]]+)\] (?:On|Off), \d+ ms after Home asked|\[([^\]]+
 CMD_FAILED = re.compile(r"\[([^\]]+)\] Couldn't (?:turn|set)")
 RADIO_DOWN = re.compile(r'Mesh: radio helper unavailable')
 PANEL_DOWN = re.compile(r'\[([^\]]+)\] Not connected to the panel agent')
+# The Brilliant bridge (re)starting: its connections close on the way down, which isn't an outage
+RESTART = re.compile(r'\(Brilliant Local\) is running on port|\[HB Supervisor\].*Started Homebridge')
+RESTART_WINDOW = 90  # seconds around a restart in which "down" lines are the restart itself
 
 
 def blank(hour, name):
@@ -74,14 +98,16 @@ def blank(hour, name):
 def parse(lines, start, end):
     """Counts per (hour, switch) and outage events, for lines stamped in [start, end)."""
     rows, events, debug_hours = {}, [], set()
+    order = date_order(lines)
     onoff_ok = {}  # switch -> time its last "read on/off" was answered
+    restarts = []
 
     def row(hour, name):
         return rows.setdefault((hour, name), blank(hour, name))
 
     for raw in lines:
         line = ANSI.sub('', raw.rstrip('\n'))
-        t = stamp(line)
+        t = stamp(line, order)
         if t is None:
             continue
         if not (start <= t < end):
@@ -118,10 +144,21 @@ def parse(lines, start, end):
         elif (m := CMD_OK.search(line)):
             row(hour, m.group(1) or m.group(2))['cmd_ok'] += 1
         elif RADIO_DOWN.search(line):
-            events.append((t.isoformat(sep=' '), 'radio helper down', ''))
+            events.append((t, 'radio helper down', ''))
         elif (m := PANEL_DOWN.search(line)):
-            events.append((t.isoformat(sep=' '), 'panel agent down', m.group(1)))
-    return rows, events, debug_hours
+            events.append((t, 'panel agent down', m.group(1)))
+        elif RESTART.search(line):
+            restarts.append(t)
+    def near_restart(t):
+        return any(abs((t - r).total_seconds()) <= RESTART_WINDOW for r in restarts)
+    events = [(t, e, d) for t, e, d in events if not near_restart(t)]
+    # one restart event per restart (Homebridge and the bridge each log one)
+    seen = []
+    for r in sorted(restarts):
+        if not seen or (r - seen[-1]).total_seconds() > RESTART_WINDOW:
+            seen.append(r)
+    events += [(r, 'restart', '') for r in seen]
+    return rows, sorted((t.isoformat(sep=' '), e, d) for t, e, d in events), debug_hours
 
 
 def log_lines(start, end):
@@ -225,7 +262,7 @@ def report(argv):
     print('failed = Home commands that ended in No Response; bad hrs = hours with any unanswered read or failed command.')
     print('Switches without a light (companions) only show heard and signal.')
     if ev:
-        print('\nOutages: ' + '; '.join(f'{k}: {v}' for k, v in sorted(ev.items())))
+        print('\nOutages and restarts: ' + '; '.join(f'{k}: {v}' for k, v in sorted(ev.items())))
 
 
 if __name__ == '__main__':
