@@ -725,6 +725,7 @@
           const answer = await ask('/details');
           if (!answer.ok || !answer.state) continue;
           details = answer.state;
+          renderDetails();
           const r = details.result;
           if (r && r.id === sent.id) return detailsSay(r.ok, r.message);
         }

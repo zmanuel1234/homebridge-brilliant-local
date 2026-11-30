@@ -267,7 +267,7 @@ export class DeviceDetails {
 
   private async readOne(address: number, property: number): Promise<number | null> {
     try {
-      return await this.o.client!.getProperty(address, property, 2);
+      return await this.o.client!.getProperty(address, property, 1);
     } catch {
       return null;
     }
@@ -278,11 +278,17 @@ export class DeviceDetails {
     if (!this.o.client) return { failed };
     for (const entry of this.state.switches) {
       let answered = 0;
+      let misses = 0;
       for (const d of SWITCH_PROPERTIES) {
         if (this.stopped || !this.o.isUp()) break;
+        if (misses >= 3 && answered === 0) break; // a switch that answers nothing: don't wait on every property
         const v = await this.readOne(entry.address, d.id);
         await pause(100);
-        if (v === null) continue;
+        if (v === null) {
+          misses++;
+          continue;
+        }
+        misses = 0;
         answered++;
         entry.values[d.key] = d.kind === 'bool' ? v !== 0 : d.kind === 'signed' ? signed16(v) : v;
       }
@@ -293,6 +299,7 @@ export class DeviceDetails {
         entry.read = this.iso();
         delete entry.error;
       }
+      this.save(); // as it goes, so the page can show what's in
     }
     this.save();
     return { failed };
