@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.20 - 2026-11-30
+
+The sensor level log includes companion switches.
+
+- With **Log the motion sensors' levels** on, the companions that send motion are logged too (before, only switches with a light were). A companion is still never sent a command: only read-only property reads (the level and thresholds) may go to it.
+
 ## 0.2.0-beta.19 - 2026-11-30
 
 A log of the motion sensors' levels, for tuning their sensitivity.

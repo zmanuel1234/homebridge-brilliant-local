@@ -298,7 +298,7 @@ Each switch's motion sensor has a lower and an upper threshold (set in the Brill
 motion level is compared with. To set them from real readings instead of guessing, turn on
 **Log the motion sensors' levels** (Advanced) and restart the child bridge. The plugin then writes
 `sensor-levels.csv` in its folder in Homebridge's storage (`brilliant-local`; on the Homebridge
-image, `/var/lib/homebridge/brilliant-local/`), for every switch that sends motion:
+image, `/var/lib/homebridge/brilliant-local/`), for every switch that sends motion (companions too; they're only ever asked these reads, never a command):
 
 - every motion and motion-cleared message and every on/off change a switch announces;
 - the switch's motion level, read about once a second from a motion message until a few seconds

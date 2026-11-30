@@ -84,10 +84,10 @@ export class MeshLink {
     });
     this.pollGapMs = o.pollGapMs ?? 300;
     if (s.logSensorLevels) {
-      // Every switch that sends motion (the keys file says; older files don't, so those count), not
-      // companions (never sent anything). Named as in the debug log.
+      // Every switch that sends motion (the keys file says; older files don't, so those count),
+      // companions too: they're only ever asked property reads. Named as in the debug log.
       const sensors = devices
-        .filter((d) => d.motion !== false && !this.resolved.companions.includes(d.address))
+        .filter((d) => d.motion !== false)
         .map((d) => ({ address: d.address, name: names.get(d.address) ?? `Switch ${d.address}` }));
       const file = join(o.storagePath, 'brilliant-local', 'sensor-levels.csv');
       this.sensorLog = new SensorLog({ file, sensors, plugin: s.address, client: this.client, isUp: () => this.radio.isUp, log: o.log });

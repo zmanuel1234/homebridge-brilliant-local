@@ -30,7 +30,7 @@ export interface MeshClientOptions {
   replyTimeoutMs?: number;
   /** How many times a command is sent before giving up. */
   attempts?: number;
-  /** Addresses never sent anything (companions): a second guard besides the accessories list. */
+  /** Addresses never sent a command (companions): a second guard besides the accessories list. Read-only property reads (the sensor log's) may still go to them. */
   neverSend?: Iterable<number>;
   /** Timing of every command and every message heard, for the debug log. */
   trace?: (event: MeshTrace) => void;
@@ -198,12 +198,12 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
 
   /**
    * Reads one of a switch's Brilliant properties (a motion threshold, say). Read-only: a get
-   * changes nothing on the switch. The reply must be for that property, so a motion report
+   * changes nothing on the switch, so it's the one thing a companion may be sent. The reply must be for that property, so a motion report
    * arriving meanwhile isn't taken for it.
    */
   async getProperty(target: number, property: number, attempts?: number): Promise<number> {
     const hex = `0x${(property & 0xff).toString(16).padStart(2, '0')}`;
-    const reply = await this.request(target, msg.propertyGet(property), msg.OP_BRILLIANT, `read property ${hex}`, undefined, (s) => s?.kind === 'property' && s.property === property, attempts);
+    const reply = await this.request(target, msg.propertyGet(property), msg.OP_BRILLIANT, `read property ${hex}`, undefined, (s) => s?.kind === 'property' && s.property === property, attempts, true);
     return this.expect(reply, 'property').value;
   }
 
@@ -233,8 +233,10 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
     accept?: (status: msg.Status | null) => boolean,
     /** Fewer tries than usual, for optional reads that shouldn't hold the radio. */
     attempts?: number,
+    /** A property get changes nothing on the switch, so a companion may be asked it (and nothing else). */
+    propertyGet = false,
   ): Promise<AccessMessage> {
-    if (this.neverSend.has(target)) throw new RefusedTargetError(target);
+    if (this.neverSend.has(target) && !propertyGet) throw new RefusedTargetError(target);
     const answers: Waiter['answers'] = set
       ? (m, opcode, params, status, stale) =>
           opcode === replyOpcode &&
