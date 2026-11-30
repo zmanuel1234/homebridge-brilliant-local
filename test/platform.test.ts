@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import { createRequire } from 'node:module';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { API, Logging, PlatformAccessory, PlatformConfig } from 'homebridge';
@@ -223,7 +223,8 @@ function definePlatformTests(hap: Hap): void {
     const calls = { registered: [] as PlatformAccessory[], updated: [] as PlatformAccessory[], unregistered: [] as PlatformAccessory[] };
     const lines: string[] = [];
     api.hap = hap;
-    api.user = { storagePath: () => mkdtempSync(join(tmpdir(), 'hb-')) };
+    const storage = mkdtempSync(join(tmpdir(), 'hb-'));
+    api.user = { storagePath: () => storage };
     api.platformAccessory = function (name: string, uuid: string): PlatformAccessory {
       return Object.assign(new hap.Accessory(name, uuid), { context: {}, updateDisplayName: () => {} }) as unknown as PlatformAccessory;
     };
@@ -238,7 +239,7 @@ function definePlatformTests(hap: Hap): void {
       ['info', 'warn', 'error', 'debug'].map((level) => [level, (...args: unknown[]) => lines.push(`${level}: ${args.join(' ')}`)]),
     ) as unknown as Logging;
     const sim = options.sim ?? new SimulatedMesh();
-    const overrides = options.real ? {} : { radio: sim, credentials: sim.creds, devices: options.devices, sequence: { n: 1, take(c = 1) { const f = this.n; this.n += c; return f; } }, pollGapMs: 1, replyTimeoutMs: 40, attempts: 2 };
+    const overrides = options.real ? {} : { radio: sim, credentials: sim.creds, devices: options.devices, sequence: { n: 1, take(c = 1) { const f = this.n; this.n += c; return f; } }, pollGapMs: 1, limitsDelayMs: 5, replyTimeoutMs: 40, attempts: 2 };
     started.push(api);
     const platform = new BrilliantLocalPlatform(log, { platform: PLATFORM_NAME, ...config } as PlatformConfig, api as unknown as API, overrides);
     for (const a of options.cached ?? []) platform.configureAccessory(a);
@@ -248,7 +249,7 @@ function definePlatformTests(hap: Hap): void {
       assert.ok(a, `accessory ${name}`);
       return a as unknown as HapAccessory;
     };
-    return { api, platform, calls, lines, sim, accessory };
+    return { api, platform, calls, lines, sim, accessory, storage };
   }
 
   /** HAP rejects a failed read or write with the bare status code: "No Response" in Home. */
@@ -298,6 +299,30 @@ function definePlatformTests(hap: Hap): void {
     assert.match(text, /,Remote,55,level,9,8,20,/);
     assert.ok(remote.received.every((a) => a[0] === 0xc1 && a[3] === 0x11), 'the companion was only sent property reads');
     assert.doesNotMatch(text, /,Spare,54,/);
+  });
+
+  test('platform: every sensor\'s thresholds are read for the Sensors tab (companions too), and a change asked for by the page reaches the switch', async () => {
+    const devices: DiscoveredSwitch[] = [
+      { address: 52, name: 'Hallway Bedroom', role: 'light', motion: true },
+      { address: 54, name: 'Spare', role: 'light', motion: false },
+      { address: 55, name: 'Remote', role: 'companion', motion: true },
+    ];
+    const sim = new SimulatedMesh();
+    const bedroom = sim.addSwitch(52, { properties: { 0x05: 36, 0x06: 76 } });
+    const remote = sim.addSwitch(55, { properties: { 0x05: 25, 0x06: 63 } });
+    sim.addSwitch(31);
+    const { platform, storage } = homebridge({ mesh: { ...MESH } }, { sim, devices });
+    const file = join(storage, 'brilliant-local', 'sensor-limits.json');
+    const end = Date.now() + 5000;
+    while (Date.now() < end && !(existsSync(file) && (JSON.parse(readFileSync(file, 'utf8')) as { sensors: { low: number | null }[] }).sensors.every((e) => e.low !== null))) await new Promise((r) => setTimeout(r, 25));
+    const state = JSON.parse(readFileSync(file, 'utf8')) as { sensors: { address: number; low: number; high: number; companion: boolean }[] };
+    assert.deepEqual(state.sensors.map((e) => [e.address, e.low, e.high, e.companion]), [[52, 36, 76, false], [55, 25, 63, true]], 'not the switch without motion');
+    writeFileSync(join(storage, 'brilliant-local', 'limits-request.json'), JSON.stringify({ id: 'abc', at: Date.now(), action: 'set', address: 55, low: 30, high: 70 }));
+    const end2 = Date.now() + 5000;
+    while (Date.now() < end2 && remote.properties![0x05] !== 30) await new Promise((r) => setTimeout(r, 25));
+    platform.mesh?.stop();
+    assert.deepEqual([remote.properties![0x05], remote.properties![0x06], bedroom.properties![0x05]], [30, 70, 36]);
+    assert.equal(remote.received.filter((a) => a[0] === 0xc1 && a[3] === 0x12).every((a) => a[4] === 0x05 || a[4] === 0x06), true);
   });
 
   test('platform: a missing keys file is an error in the log, and the mesh stays off', () => {
@@ -376,7 +401,7 @@ function definePlatformTests(hap: Hap): void {
     // Wait for the first reads (slow CI machines need longer than a fixed pause), then check. Lights
     // are read one at a time in address order, so a wrongly-read 31 or 35 would come before 50.
     for (let i = 0; i < 100 && !(sw[34].received.length > 0 && sw[50].received.length > 0); i++) await sleep(20);
-    assert.equal(sw[35].received.length, 0, 'the companion is never sent anything');
+    assert.ok(sw[35].received.every((a) => a[0] === 0xc1 && a[3] === 0x11), 'the companion is never sent a command: at most property reads (its thresholds, for the Sensors tab)');
     assert.equal(sw[31].received.length, 0, 'a hidden switch is never read');
     assert.ok(sw[34].received.length > 0 && sw[50].received.length > 0, 'the lights are read');
     assert.ok(accessory('Ceiling Light'));

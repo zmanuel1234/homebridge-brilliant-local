@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0-beta.22 - 2026-11-30
+
+A Sensors tab for the motion thresholds.
+
+- New **Sensors** tab on the settings page: every switch that sends motion (companions too; not the ones hidden in the settings) with its lower and upper threshold. Change them and press **Apply**: the plugin writes them to the switch, reads them back, and puts the old ones back if they didn't take. **Undo** returns to the ones before the last change; **Read from the switches** reads them again. Only these two settings are ever written, from 0 to 100, lower below upper.
+- A companion may now be sent a change to those two thresholds (still never a command for its relay).
+- Switches hidden in the settings are no longer read for the sensor level log either.
+- An Undo goes back only to the values the page showed; a switch that reports thresholds the page wouldn't write is left alone; a read the radio cuts short says so; a request older than a minute when its turn comes is dropped; the request file must be a small plain file.
+- Plugin and page talk through `sensor-limits.json` and `limits-request.json` in the plugin's folder in Homebridge's storage; a request older than a minute is dropped.
+
 ## 0.2.0-beta.21 - 2026-11-30
 
 - The Setup tab's "Check again" says what's wrong when the radio service is running but not ready (an older helper, set up for a different adapter, or not ready yet), instead of "Not running yet".

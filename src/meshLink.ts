@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import type { MeshSettings } from './config.js';
 import { MeshClient, type MeshTrace } from './mesh/client.js';
+import { LIMITS_FOLDER, SensorLimits } from './limits.js';
 import { SensorLog } from './sensorLog.js';
 import { PROP_MOTION_DETECTED } from './mesh/messages.js';
 import { resolveMesh, type DiscoveredSwitch, type ResolvedMesh } from './mesh/devices.js';
@@ -26,6 +27,8 @@ export interface MeshLinkOptions {
   sequence?: SequenceSource;
   /** Pause between the reads of a poll, so the radio isn't flooded. */
   pollGapMs?: number;
+  /** How long after the radio comes up the sensors' thresholds are read (tests make it short). */
+  limitsDelayMs?: number;
   /** For tests: shorter reply timeouts. */
   replyTimeoutMs?: number;
   attempts?: number;
@@ -38,6 +41,7 @@ export class MeshLink {
   readonly resolved: ResolvedMesh;
   /** The motion sensor level log, when the settings ask for it. */
   private sensorLog: SensorLog | null = null;
+  private limits: SensorLimits | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
   private polling = false;
   private stopped = false;
@@ -83,19 +87,25 @@ export class MeshLink {
       },
     });
     this.pollGapMs = o.pollGapMs ?? 300;
+    // Every switch that sends motion (the keys file says; older files don't, so those count), not
+    // the ones hidden in the settings; companions too: they're only ever asked property reads (and
+    // a threshold change the settings page asks for). Named as in the debug log.
+    const sensors = devices
+      .filter((d) => d.motion !== false && !s.hide.includes(d.address))
+      .map((d) => ({ address: d.address, name: names.get(d.address) ?? `Switch ${d.address}`, companion: this.resolved.companions.includes(d.address) || d.role === 'companion' }));
     if (s.logSensorLevels) {
-      // Every switch that sends motion (the keys file says; older files don't, so those count),
-      // companions too: they're only ever asked property reads. Named as in the debug log.
-      const sensors = devices
-        .filter((d) => d.motion !== false)
-        .map((d) => ({ address: d.address, name: names.get(d.address) ?? `Switch ${d.address}` }));
       const file = join(o.storagePath, 'brilliant-local', 'sensor-levels.csv');
       this.sensorLog = new SensorLog({ file, sensors, plugin: s.address, client: this.client, isUp: () => this.radio.isUp, log: o.log });
       o.log.info(`Mesh: logging ${sensors.length} motion sensor(s)' levels to ${file}.`);
     }
+    // The settings page's Sensors tab: their thresholds, read and changed here.
+    if (sensors.length) {
+      this.limits = new SensorLimits({ dir: join(o.storagePath, LIMITS_FOLDER), sensors, client: this.client, isUp: () => this.radio.isUp, log: o.log, startDelayMs: o.limitsDelayMs });
+    }
 
     this.radio.on('up', () => {
       o.log.info('Mesh: connected to the radio helper.');
+      this.limits?.onRadioUp();
       void this.poll();
     });
     this.radio.on('down', (reason) => {
@@ -118,8 +128,12 @@ export class MeshLink {
 
   start(): void {
     if (this.radio instanceof HelperRadio) this.radio.start();
-    else if (this.radio.isUp) void this.poll();
+    else if (this.radio.isUp) {
+      this.limits?.onRadioUp();
+      void this.poll();
+    }
     this.sensorLog?.start();
+    this.limits?.start();
     if (this.o.settings.pollSeconds > 0) {
       this.pollTimer = setInterval(() => void this.poll(), this.o.settings.pollSeconds * 1000);
     }
@@ -129,6 +143,7 @@ export class MeshLink {
     this.stopped = true;
     if (this.pollTimer) clearInterval(this.pollTimer);
     this.sensorLog?.stop();
+    this.limits?.stop();
     this.radio.close();
   }
 

@@ -9,7 +9,7 @@ import type { PanelSettings } from './config.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
 
 /** For tests: replaces what MeshLink would otherwise open (radio helper, keys file, sequence file). */
-export type MeshLinkOverrides = Pick<MeshLinkOptions, 'radio' | 'credentials' | 'devices' | 'sequence' | 'pollGapMs' | 'replyTimeoutMs' | 'attempts'>;
+export type MeshLinkOverrides = Pick<MeshLinkOptions, 'radio' | 'credentials' | 'devices' | 'sequence' | 'pollGapMs' | 'limitsDelayMs' | 'replyTimeoutMs' | 'attempts'>;
 
 /**
  * One platform with two independent parts, each turned on in its own settings section:
