@@ -85,6 +85,9 @@ CMD_OK = re.compile(r'\[([^\]]+)\] (?:On|Off), \d+ ms after Home asked|\[([^\]]+
 CMD_FAILED = re.compile(r"\[([^\]]+)\] Couldn't (?:turn|set)")
 RADIO_DOWN = re.compile(r'Mesh: radio helper unavailable')
 PANEL_DOWN = re.compile(r'\[([^\]]+)\] Not connected to the panel agent')
+# The Brilliant bridge (re)starting: its connections close on the way down, which isn't an outage
+RESTART = re.compile(r'\(Brilliant Local\) is running on port|\[HB Supervisor\].*Started Homebridge')
+RESTART_WINDOW = 90  # seconds around a restart in which "down" lines are the restart itself
 
 
 def blank(hour, name):
@@ -97,6 +100,7 @@ def parse(lines, start, end):
     rows, events, debug_hours = {}, [], set()
     order = date_order(lines)
     onoff_ok = {}  # switch -> time its last "read on/off" was answered
+    restarts = []
 
     def row(hour, name):
         return rows.setdefault((hour, name), blank(hour, name))
@@ -140,10 +144,21 @@ def parse(lines, start, end):
         elif (m := CMD_OK.search(line)):
             row(hour, m.group(1) or m.group(2))['cmd_ok'] += 1
         elif RADIO_DOWN.search(line):
-            events.append((t.isoformat(sep=' '), 'radio helper down', ''))
+            events.append((t, 'radio helper down', ''))
         elif (m := PANEL_DOWN.search(line)):
-            events.append((t.isoformat(sep=' '), 'panel agent down', m.group(1)))
-    return rows, events, debug_hours
+            events.append((t, 'panel agent down', m.group(1)))
+        elif RESTART.search(line):
+            restarts.append(t)
+    def near_restart(t):
+        return any(abs((t - r).total_seconds()) <= RESTART_WINDOW for r in restarts)
+    events = [(t, e, d) for t, e, d in events if not near_restart(t)]
+    # one restart event per restart (Homebridge and the bridge each log one)
+    seen = []
+    for r in sorted(restarts):
+        if not seen or (r - seen[-1]).total_seconds() > RESTART_WINDOW:
+            seen.append(r)
+    events += [(r, 'restart', '') for r in seen]
+    return rows, sorted((t.isoformat(sep=' '), e, d) for t, e, d in events), debug_hours
 
 
 def log_lines(start, end):
@@ -247,7 +262,7 @@ def report(argv):
     print('failed = Home commands that ended in No Response; bad hrs = hours with any unanswered read or failed command.')
     print('Switches without a light (companions) only show heard and signal.')
     if ev:
-        print('\nOutages: ' + '; '.join(f'{k}: {v}' for k, v in sorted(ev.items())))
+        print('\nOutages and restarts: ' + '; '.join(f'{k}: {v}' for k, v in sorted(ev.items())))
 
 
 if __name__ == '__main__':
