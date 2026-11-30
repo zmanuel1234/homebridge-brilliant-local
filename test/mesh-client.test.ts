@@ -81,6 +81,9 @@ test('client: a property read asks for that property only, changes nothing, and 
   assert.deepEqual(companion.received.filter((a) => a[0] === 0xc1).map((a) => a.subarray(3).toString('hex')), ['110b']);
   await assert.rejects(guarded.setOnOff(60, true), RefusedTargetError);
   await assert.rejects(guarded.getLevel(60), RefusedTargetError);
+  await assert.rejects(guarded.setLevel(60, 500), RefusedTargetError);
+  await assert.rejects(guarded.getOnOff(60), RefusedTargetError);
+  assert.equal(companion.received.filter((a) => a[0] === 0xc1).length, 1, 'only the one property read was sent');
   assert.equal(companion.on, false, 'nothing was set');
 });
 
