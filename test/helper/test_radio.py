@@ -203,32 +203,39 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(r.adapters(os.path.join(cls, 'missing')), [])
 
     def test_builtin_is_the_one_not_on_usb_whatever_its_number(self):
-        self.assertEqual(r.choose_adapter('builtin', [(0, True), (1, False)]), (1, None, False))
-        self.assertEqual(r.choose_adapter('builtin', [(0, False), (1, True)]), (0, None, False))
-        # A PC whose own Bluetooth is on USB: the first adapter.
-        self.assertEqual(r.choose_adapter('builtin', [(0, True)]), (0, None, False))
-        self.assertEqual(r.choose_adapter('builtin', [])[0:1], (0,))
+        self.assertEqual(r.choose_adapter('builtin', [(0, True), (1, False)]), (1, None, None))
+        self.assertEqual(r.choose_adapter('builtin', [(0, False), (1, True)]), (0, None, None))
+        # Its own radio isn't attached: the USB one meanwhile, with a note, and a wait for the built-in one
+        # (a PC whose own Bluetooth is on USB is this case too: the wait just never ends).
+        index, note, waiting = r.choose_adapter('builtin', [(0, True)])
+        self.assertEqual((index, waiting), (0, 'builtin'))
+        self.assertIn('no built-in', note)
+        self.assertEqual(r.choose_adapter('builtin', [])[0::2], (0, 'builtin'))
 
     def test_usb_is_the_usb_one_or_the_builtin_until_one_is_plugged_in(self):
-        self.assertEqual(r.choose_adapter('usb', [(0, True), (1, False)]), (0, None, False))
-        self.assertEqual(r.choose_adapter('USB', [(0, False), (1, True)]), (1, None, False))
+        self.assertEqual(r.choose_adapter('usb', [(0, True), (1, False)]), (0, None, None))
+        self.assertEqual(r.choose_adapter('USB', [(0, False), (1, True)]), (1, None, None))
         index, note, waiting = r.choose_adapter('usb', [(0, False)])
-        self.assertEqual((index, waiting), (0, True))
+        self.assertEqual((index, waiting), (0, 'usb'))
         self.assertIn('no USB', note)
 
     def test_a_number_is_used_as_given(self):
-        self.assertEqual(r.choose_adapter('hci1', []), (1, None, False))
-        self.assertEqual(r.choose_adapter('2', [(0, False)]), (2, None, False))
-        self.assertEqual(r.choose_adapter(0, [(0, False)]), (0, None, False))
+        self.assertEqual(r.choose_adapter('hci1', []), (1, None, None))
+        self.assertEqual(r.choose_adapter('2', [(0, False)]), (2, None, None))
+        self.assertEqual(r.choose_adapter(0, [(0, False)]), (0, None, None))
         with self.assertRaises(ValueError):
             r.choose_adapter('bluetooth', [])
 
-    def test_waiting_for_usb_restarts_once_one_appears(self):
+    def test_waiting_restarts_once_an_adapter_of_that_kind_appears(self):
         seen = iter([[(0, False)], [(0, False), (1, True)]])
         logs = []
-        done = r.wait_for_usb(logs.append, every=0, found=lambda: next(seen), stop=lambda: 'restarted')
+        done = r.wait_for('usb', logs.append, every=0, found=lambda: next(seen), stop=lambda: 'restarted')
         self.assertEqual(done, 'restarted')
         self.assertEqual(len(logs), 1)
+        seen = iter([[(0, True)], [(0, True)], [(0, True), (1, False)]])
+        logs = []
+        self.assertEqual(r.wait_for('builtin', logs.append, every=0, found=lambda: next(seen), stop=lambda: 'restarted'), 'restarted')
+        self.assertIn('built-in', logs[0])
 
 
 if __name__ == '__main__':

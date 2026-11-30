@@ -164,6 +164,7 @@
     homebridge.addEventListener('configChanged', (event) => {
       const adapterBefore = (config.mesh && config.mesh.adapter) || 'builtin';
       config = (event.data && event.data[0]) || {};
+      $('bl-adapter').value = (config.mesh && config.mesh.adapter) || 'builtin';
       renderPanels();
       renderSwitches();
       // Changed on the Settings tab: the command and the check follow it.
@@ -181,14 +182,21 @@
 
     // ---------------------------------------------------------------- status
 
+    $('bl-adapter').value = mesh().adapter || 'builtin';
+
     let status = { helper: null, panels: [], switches: null, keysProblem: '' };
     const live = new Map(); // host -> { agent, rootSsh }
+    let refreshes = 0;
     async function refresh() {
+      const mine = ++refreshes;
       const answer = await ask('/status', {
         panels: devices().map((d) => ({ host: d.host, port: d.port })),
         keysFile: mesh().keysFile,
         adapter: mesh().adapter || 'builtin',
       });
+      // Only the latest question counts: an older answer (for the adapter chosen before) arriving
+      // late must not put its command on the page.
+      if (mine !== refreshes) return;
       if (!answer.ok) {
         $('bl-helper-status').textContent = answer.message;
         return;
@@ -238,7 +246,7 @@
     $('bl-adapter').addEventListener('change', () => {
       const value = $('bl-adapter').value;
       // The command and the check follow the choice straight away; it's kept when you press Save.
-      save((c) => edits.setAdapter(c, value)).then(refresh);
+      save((c) => edits.setAdapter(c, value)).then(refresh, (e) => message($('bl-helper-result'), false, "Couldn't change the adapter: " + (e && e.message ? e.message : e)));
     });
     $('bl-helper-copy').addEventListener('click', async () => {
       const box = $('bl-helper-command');

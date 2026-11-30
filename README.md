@@ -158,7 +158,7 @@ cabinet, a USB Bluetooth adapter on an extension cable can reach them better. Pl
 command again: it ends with `'usb'`. The service finds the adapter by kind each time it starts,
 because the numbers (`hci0`, `hci1`) can swap between boots; until a USB adapter is plugged in it
 uses the built-in one, and it switches by itself within a minute of one being plugged in. The
-Setup tab lists the adapters it finds. An adapter with a Realtek RTL8761B chip works with
+Setup tab lists the adapters it finds. (On a PC whose own Bluetooth is on USB inside the machine, built-in and USB aren't different kinds: choose `hci0`, `hci1`… instead.) An adapter with a Realtek RTL8761B chip works with
 Raspberry Pi OS as is; use the Pi's black USB 2.0 ports, which are farther from the USB 3.0
 ports' radio noise.
 

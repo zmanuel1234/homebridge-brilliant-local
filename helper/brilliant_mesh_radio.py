@@ -162,27 +162,29 @@ def adapters(root=SYS_BLUETOOTH):
 
 def choose_adapter(choice, found):
     """The adapter number for --hci, and a note when it isn't the one asked for.
-    choice: 'builtin', 'usb', 'hciN' or 'N'. Returns (index, note, waiting_for_usb)."""
+    choice: 'builtin', 'usb', 'hciN' or 'N'. Returns (index, note, waiting): waiting is the kind
+    ('usb' or 'builtin') to restart for once one appears, or None."""
     choice = str(choice).strip().lower()
     if choice.startswith('hci'):
         choice = choice[3:]
     if choice.isdigit():
-        return int(choice), None, False
+        return int(choice), None, None
     if choice == 'usb':
         usb = [i for i, u in found if u]
         if usb:
-            return usb[0], None, False
+            return usb[0], None, None
         if found:
-            return found[0][0], 'no USB Bluetooth adapter is plugged in: using hci%d until one is' % found[0][0], True
-        return 0, 'no Bluetooth adapter found', True
+            return found[0][0], 'no USB Bluetooth adapter is plugged in: using hci%d until one is' % found[0][0], 'usb'
+        return 0, 'no Bluetooth adapter found', 'usb'
     if choice == 'builtin':
         own = [i for i, u in found if not u]
         if own:
-            return own[0], None, False
+            return own[0], None, None
         if found:
-            # A computer whose own Bluetooth is itself on USB (most PCs): the first one.
-            return found[0][0], None, False
-        return 0, 'no Bluetooth adapter found', False
+            # Its own radio isn't attached (yet): a Raspberry Pi's is attached a moment after boot.
+            # On a computer whose own Bluetooth is itself on USB (most PCs) this is simply the one it has.
+            return found[0][0], 'no built-in Bluetooth adapter yet: using hci%d (USB) until one appears' % found[0][0], 'builtin'
+        return 0, 'no Bluetooth adapter found', 'builtin'
     raise ValueError('--hci must be builtin, usb, or an adapter number such as hci1')
 
 
@@ -417,13 +419,13 @@ class Server:
             threading.Thread(target=self.handle_client, args=(client,), daemon=True).start()
 
 
-def wait_for_usb(log, every=30, found=adapters, stop=None):
-    """Asked for a USB adapter but none was plugged in: once one is, exit so systemd restarts the
-    helper on it. Returns instead of exiting when stop is given (tests)."""
+def wait_for(kind, log, every=30, found=adapters, stop=None):
+    """The adapter of this kind ('usb' or 'builtin') wasn't there: once one is, exit so systemd
+    restarts the helper on it. Returns instead of exiting when stop is given (tests)."""
     while True:
         time.sleep(every)
-        if any(u for _, u in found()):
-            log('a USB Bluetooth adapter was plugged in: restarting to use it')
+        if any(u == (kind == 'usb') for _, u in found()):
+            log('a %s Bluetooth adapter appeared: restarting to use it' % ('USB' if kind == 'usb' else 'built-in'))
             if stop is not None:
                 return stop()
             os._exit(0)
@@ -455,7 +457,7 @@ def main(argv=None):
         log('using hci%d' % index)
         args.hci = index
         if waiting:
-            threading.Thread(target=wait_for_usb, args=(log,), daemon=True).start()
+            threading.Thread(target=wait_for, args=(waiting, log), daemon=True).start()
         try:
             hci = open_hci(args.hci)
         except OSError as e:

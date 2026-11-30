@@ -37,7 +37,7 @@ export interface MeshSettings {
   adapter: BluetoothAdapter;
 }
 
-export type BluetoothAdapter = 'builtin' | 'usb' | `hci${number}`;
+export type BluetoothAdapter = 'builtin' | 'usb' | 'hci0' | 'hci1' | 'hci2' | 'hci3';
 export const DEFAULT_ADAPTER: BluetoothAdapter = 'builtin';
 export const isAdapter = (v: unknown): v is BluetoothAdapter => typeof v === 'string' && /^(builtin|usb|hci[0-3])$/.test(v);
 
