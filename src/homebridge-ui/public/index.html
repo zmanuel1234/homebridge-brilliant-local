@@ -19,7 +19,7 @@
   #bl-setup .table th, #bl-sensors .table th, #bl-details .table th, #bl-tuning .table th { font-weight: 600; opacity: 0.85; }
   #bl-setup .bl-code, #bl-sensors .bl-code, #bl-details .bl-code { font-family: var(--bs-font-monospace, monospace); font-size: 0.75rem; }
   body.dark-mode #bl-setup .form-control, body.dark-mode #bl-sensors .form-control, body.dark-mode #bl-tuning .form-control { background-color: #242424; border-color: #242424; color: #fff; }
-  body.dark-mode #bl-setup .form-control::placeholder { color: #999; }
+  body.dark-mode #bl-setup .form-control::placeholder, body.dark-mode #bl-tuning .form-control::placeholder { color: #999; }
   body.dark-mode #bl-setup .table, body.dark-mode #bl-sensors .table, body.dark-mode #bl-details .table, body.dark-mode #bl-tuning .table { --bs-table-color: #eee; --bs-table-border-color: rgba(255, 255, 255, 0.12); }
   /* Tabs as in Homebridge's own plugin window (and the user's other plugins): no borders, the active tab filled. */
   .nav-tabs { --bs-nav-tabs-border-width: 0; gap: 0.25rem; }
@@ -882,7 +882,8 @@
           input.addEventListener('input', sync);
           apply.addEventListener('click', () => tuningRequest({ action: 'set', address: s.address, key, value: Number(input.value) }));
           sync();
-          const row = el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, input, apply);
+          // The switch's present value, in plain visible text (not a pre-filled number in the box).
+          const row = el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, el('span', { class: 'fw-bold', style: 'min-width: 4.5rem', text: current === null || current === undefined ? 'not read' : 'now ' + current }), input, apply);
           const p = s.previous ? s.previous[key] : null;
           if (p) {
             const undo = el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Undo (' + p.value + ')', disabled: tuningBusy });
