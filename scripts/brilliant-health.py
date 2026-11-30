@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Brilliant Local health monitor: how often each switch is unreachable, from Homebridge's log.
 
-Reads the plugin's debug lines (so the plugin's child bridge needs debug logging on) and keeps
+Reads the plugin's debug lines from Homebridge's log file (or the journal if there's no file;
+so the plugin's child bridge needs debug logging on) and keeps
 hourly per-switch counts in a CSV. Nothing is sent anywhere, and the plugin isn't touched.
 
     brilliant-health.py collect            add the finished hours since the last run (the timer does this)
@@ -30,11 +31,32 @@ HOURLY = os.path.join(DIR, 'hourly.csv')
 EVENTS = os.path.join(DIR, 'events.csv')
 STATE = os.path.join(DIR, 'last-hour')
 UNIT = os.environ.get('BRILLIANT_HEALTH_UNIT', 'homebridge')
+# Homebridge's own log file (the Homebridge image writes there, not to the journal); the journal
+# is read only when this file doesn't exist.
+LOGFILE = os.environ.get('BRILLIANT_HEALTH_LOG', '/var/lib/homebridge/homebridge.log')
 FIELDS = ['hour', 'switch', 'reads_ok', 'reads_failed', 'cmd_ok', 'cmd_failed',
           'tries', 'tries_no_reply', 'heard', 'rssi_sum', 'rssi_n', 'rssi_min']
 
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 STAMP = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)')
+# Homebridge's own stamp: [11/29/2026, 8:22:11 PM] (or 24-hour, without AM/PM)
+HB_STAMP = re.compile(r'^\[(\d{1,2})/(\d{1,2})/(\d{4}),? (\d{1,2}):(\d\d):(\d\d)(?: ?([AP]M))?\]')
+
+
+def stamp(line):
+    """The line's local time, from a journal or a Homebridge log-file stamp; None if it has none."""
+    m = STAMP.match(line)
+    try:
+        if m:
+            return datetime.strptime(m.group(1), '%Y-%m-%dT%H:%M:%S')
+        m = HB_STAMP.match(line)
+        if not m:
+            return None
+        mo, d, y, h, mi, se, ap = m.groups()
+        h = int(h) % 12 + (12 if ap == 'PM' else 0) if ap else int(h)
+        return datetime(int(y), int(mo), int(d), h, int(mi), int(se))
+    except ValueError:
+        return None
 TIMING = re.compile(r'Mesh timing: "([^"]+)" \(\d+\) (.+?): try (\d+) of (\d+), .*?(no reply within|reply|confirmed)')
 HEARD = re.compile(r'Mesh heard: "([^"]+)" \(\d+\) → [^:]+: .*?(?:, signal (-?\d+) dBm)?\.$')
 READ_FAILED = re.compile(r'\[([^\]]+)\] Reading the switch \(\d+\) failed')
@@ -59,12 +81,8 @@ def parse(lines, start, end):
 
     for raw in lines:
         line = ANSI.sub('', raw.rstrip('\n'))
-        m = STAMP.match(line)
-        if not m:
-            continue
-        try:
-            t = datetime.strptime(m.group(1), '%Y-%m-%dT%H:%M:%S')
-        except ValueError:
+        t = stamp(line)
+        if t is None:
             continue
         if not (start <= t < end):
             continue
@@ -106,6 +124,13 @@ def parse(lines, start, end):
     return rows, events, debug_hours
 
 
+def log_lines(start, end):
+    if not os.path.exists(LOGFILE):
+        return journal(start, end)
+    with open(LOGFILE, errors='replace') as f:
+        return f.read().splitlines()
+
+
 def journal(start, end):
     # -a: Homebridge colours its lines, and without it journalctl replaces them with "[blob data]"
     cmd = ['journalctl', '-a', '-u', UNIT, '-o', 'short-iso', '--no-pager', '-q',
@@ -141,7 +166,7 @@ def collect(argv):
         start = max(start, end - timedelta(hours=48))
         if start >= end:
             return
-        lines = journal(start, end)
+        lines = log_lines(start, end)
     rows, events, debug_hours = parse(lines, start, end)
     if '--file' not in argv:
         # Saved first: a crash below loses this run's hours rather than counting them twice later
