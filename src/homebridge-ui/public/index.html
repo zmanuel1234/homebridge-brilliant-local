@@ -697,7 +697,7 @@
     const detailsSay = (ok, text) => message($('bl-details-result'), ok, text);
     const SWITCH_ROWS = [
       ['Motion', [['motionLow', 'No motion below'], ['motionHigh', 'Motion above'], ['motionScore', 'Level now'], ['motionDetected', 'Motion now']]],
-      ['Switch\'s own motion rule', [['motionTurnsOn', 'Motion turns light on'], ['motionTurnsOff', 'Motion turns light off'], ['motionMinSamples', 'Samples between updates'], ['motionFilter', 'Median filter size']]],
+      ['Switch\'s own motion rule', [['motionMinSamples', 'Samples between updates'], ['motionFilter', 'Median filter size']]],
       ['Heat', [['temperature', 'Internal temperature (raw)'], ['tempLimit', 'Over-temperature limit (raw)']]],
       ['Touch', [['led', 'Status light brightness'], ['doubleTap', 'Double tap'], ['forwarding', 'Gestures sent on'], ['slideOvershoot', 'Slide past the end']]],
     ];
@@ -773,7 +773,11 @@
           box.append(head);
           if (s.error) box.append(el('p', { class: 'small text-danger mb-1', text: "Didn't answer" + (s.read ? ' (last read ' + new Date(s.read).toLocaleString() + ')' : '') + '.' }));
           const rows = [];
-          for (const [group, items] of SWITCH_ROWS) for (const [key, label] of items) rows.push([group + ': ' + label, show(v[key])]);
+          for (const [group, items] of SWITCH_ROWS) for (const [key, label] of items) {
+            // A property no switch answers isn't shown at all.
+            if (switches.every((o) => !o.values || o.values[key] === null || o.values[key] === undefined)) continue;
+            rows.push([group + ': ' + label, show(v[key])]);
+          }
           box.append(table(['', ''], rows));
         }
       }

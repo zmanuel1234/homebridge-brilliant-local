@@ -33,8 +33,6 @@ export const SWITCH_PROPERTIES: { id: number; key: string; label: string; kind: 
   { id: 0x06, key: 'motionHigh', label: 'Motion: high threshold', kind: 'number' },
   { id: 0x0b, key: 'motionScore', label: 'Motion: current level', kind: 'number' },
   { id: 0x0c, key: 'motionDetected', label: 'Motion: detected now', kind: 'bool' },
-  { id: 0x09, key: 'motionTurnsOn', label: 'Motion turns the light on (switch rule)', kind: 'bool' },
-  { id: 0x0a, key: 'motionTurnsOff', label: 'Motion turns the light off (switch rule)', kind: 'bool' },
   { id: 0x20, key: 'motionMinSamples', label: 'Motion: samples between updates', kind: 'number' },
   { id: 0x50, key: 'motionFilter', label: 'Motion: median filter size', kind: 'number' },
   { id: 0x0d, key: 'temperature', label: 'Internal temperature (raw)', kind: 'signed' },
