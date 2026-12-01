@@ -863,6 +863,14 @@
         }
         section.append(more);
       }
+      if (Array.isArray(d.panelAll) && d.panelAll.length) {
+        const own = el('details', { class: 'mt-2' }, el('summary', { class: 'small', text: "Everything the panel itself stores: its motion sensor, screen and lights (" + d.panelAll.length + (d.panelAll.length === 1 ? ' entry' : ' entries') + ', read only)' }));
+        for (const m of d.panelAll) {
+          own.append(el('div', { class: 'small mt-2' }, el('strong', { text: (m.name || m.id) + ' ' }), el('span', { class: 'bl-muted', text: '(' + m.id + ')' })));
+          own.append(table(['Setting', 'Value', 'Can be changed'], m.vars.map((r) => [r.k, r.v, r.s ? 'yes' : 'no'])));
+        }
+        section.append(own);
+      }
     }
     if (switches.length) {
       box.append(el('h6', { class: 'mt-3', text: 'Switches' }));

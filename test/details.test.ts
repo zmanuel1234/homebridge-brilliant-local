@@ -34,6 +34,7 @@ const PANEL = {
   temps: { cpu: 39, faceplateMin: 34.4, faceplateMax: 41.9, modules: [{ name: 'Test Light', c: 44.3 }] },
   meshLights: [{ name: 'Test Mesh', low: 20, high: 70, lowSet: true, highSet: true }],
   meshAll: null,
+  panelAll: null,
 };
 
 function setup(panelBehaviour: 'ok' | 'fail' = 'ok') {
