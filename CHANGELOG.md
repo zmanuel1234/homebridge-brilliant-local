@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.26 - 2026-12-01
+
+The Setup tab's badge no longer stays on "Not answering" after installing the agent.
+
+- After an install or reinstall (or a panel reboot) the panel's agent takes about 25 seconds before it answers, so the first check showed "Not answering" until you reloaded the page. The Setup tab now checks the panels every 10 seconds while it is showing, and updates the badges when something changed (not while you are typing in the panel list or a panel is being set up).
+
 ## 0.2.0-beta.25 - 2026-12-01
 
 No change to how the plugin works.
