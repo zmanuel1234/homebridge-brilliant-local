@@ -238,6 +238,13 @@
     { key: 'mediaVolume', label: 'Media volume (0 = mute)', min: 0, max: 100, entry: 'hardware_peripheral', variable: 'output_volume' },
     { key: 'alertVolume', label: 'Alert volume (0 = mute)', min: 0, max: 100, entry: 'hardware_peripheral', variable: 'alert_volume' },
   ];
+  // Does a change that took still decide what the page shows? Until the panel has been read again well after the change
+  // (a reading already under way during the change can finish later and show a half-done state). `kept`: { read, until }.
+  function selfShownCurrent(kept, read) {
+    if (!kept) return false;
+    if (kept.until) return !(read && Date.parse(read) > kept.until);
+    return (read || null) === kept.read;
+  }
   function panelSelfValues(d) {
     var out = {};
     var sensor = d && d.sensor ? d.sensor : {};
@@ -258,6 +265,7 @@
   root.BrilliantEdits = {
     PANEL_SELF: PANEL_SELF,
     panelSelfValues: panelSelfValues,
+    selfShownCurrent: selfShownCurrent,
     panelLedOfLight: panelLedOfLight,
     panelReads: panelReads,
     panelsReadSince: panelsReadSince,

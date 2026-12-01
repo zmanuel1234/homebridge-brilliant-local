@@ -271,6 +271,7 @@ interface Edits {
   panelLedOfLight(meshAll: unknown, lightName: string): number | null;
   PANEL_SELF: { key: string; min: number; max: number }[];
   panelSelfValues(d: unknown): Record<string, number | null>;
+  selfShownCurrent(kept: { value?: number; read?: string | null; until?: number } | undefined, read: string | null): boolean;
   panelsReadSince(before: Record<string, string | null>, d: unknown): boolean;
 }
 type Config = Record<string, unknown>;
@@ -712,4 +713,17 @@ test('saved passwords file: no inherited names, newest kept when full, always pr
   const { routes } = setup({ storagePath: storage });
   const status = await routes.status({ panels: [], keysFile: join(storage, 'brilliant-local', PASSWORDS_FILE) });
   assert.doesNotMatch(JSON.stringify(status), /pw-leak-check/);
+});
+
+test('settings page: a change that took stays shown until the panel was read well after it', () => {
+  const at = Date.parse('2026-12-01T12:00:00.000Z');
+  const kept = { value: 0, read: '2026-12-01T11:59:00.000Z', until: at + 5000 };
+  assert.equal(edits.selfShownCurrent(undefined, '2026-12-01T12:10:00.000Z'), false);
+  assert.equal(edits.selfShownCurrent(kept, null), true, 'not read yet');
+  assert.equal(edits.selfShownCurrent(kept, '2026-12-01T11:59:00.000Z'), true, 'the same old reading');
+  assert.equal(edits.selfShownCurrent(kept, '2026-12-01T12:00:03.000Z'), true, 'a reading that finished just after the change may show a half-done state');
+  assert.equal(edits.selfShownCurrent(kept, '2026-12-01T12:00:06.000Z'), false, 'read well after: what the panel says counts');
+  // Without a time for the change (older plugin): any newer reading counts.
+  assert.equal(edits.selfShownCurrent({ value: 3, read: 'a', until: 0 }, 'a'), true);
+  assert.equal(edits.selfShownCurrent({ value: 3, read: 'a', until: 0 }, 'b'), false);
 });
