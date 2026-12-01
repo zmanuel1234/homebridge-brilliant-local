@@ -82,7 +82,7 @@ export function propertyGet(property: number): Buffer {
 /**
  * How many bytes the Brilliant app puts after the property number when it sets one, as sniffed from it:
  * the motion thresholds take 2 (`…05 2000`), the status light takes 3 (`…07 580200` for 600). A switch ignores
- * a write of the wrong length without an error, so the other properties (listed but never sniffed) keep 2.
+ * a write of the wrong length without an error, so the other properties keep 2: that is verified for 0x05 and 0x06, and NOT for 0x20 and 0x50 (never sniffed; if a write to them is ignored, the width is the first thing to check).
  */
 const SET_VALUE_BYTES: ReadonlyMap<number, number> = new Map([[PROP_STATUS_LIGHT_MAX_BRIGHTNESS, 3]]);
 
