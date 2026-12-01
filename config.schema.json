@@ -169,6 +169,12 @@
             "type": "boolean",
             "default": false
           },
+          "updateMeshLights": {
+            "title": "Update the panels when Home changes a switch's light (experimental)",
+            "description": "After the plugin dims or switches a light from Home, also tell each panel, so the panel screens and the Brilliant app show the change. Off by default. The panel agent must be installed again (Setup tab) to support it; problems are written to the Homebridge log.",
+            "type": "boolean",
+            "default": false
+          },
           "devices": {
             "title": "Panels",
             "type": "array",
@@ -333,6 +339,12 @@
       "title": "Panels (experimental)",
       "items": [
         "panels.enabled",
+        {
+          "key": "panels.updateMeshLights",
+          "condition": {
+            "functionBody": "return !!(model.panels && model.panels.enabled);"
+          }
+        },
         {
           "key": "panels.devices",
           "type": "array",

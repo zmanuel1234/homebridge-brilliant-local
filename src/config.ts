@@ -57,6 +57,8 @@ export interface PanelSettings {
 export interface PanelsSettings {
   enabled: boolean;
   devices: PanelSettings[];
+  /** After Home changes a switch's light, also tell the panels (experimental). */
+  updateMeshLights: boolean;
 }
 
 export interface BrilliantLocalSettings {
@@ -142,10 +144,10 @@ function addresses(raw: unknown, where: string, errors: string[]): MeshAddress[]
 }
 
 function panels(raw: unknown, errors: string[]): PanelsSettings {
-  if (raw === undefined) return { enabled: false, devices: [] };
+  if (raw === undefined) return { enabled: false, devices: [], updateMeshLights: false };
   if (!isObject(raw)) {
     errors.push('panels must be an object');
-    return { enabled: false, devices: [] };
+    return { enabled: false, devices: [], updateMeshLights: false };
   }
   const devices: PanelSettings[] = [];
   const list = raw.devices ?? [];
@@ -198,7 +200,7 @@ function panels(raw: unknown, errors: string[]): PanelsSettings {
       devices.push({ name, host, port: port as number, token, motion: item.motion === true, hide });
     });
   }
-  return { enabled: raw.enabled === true, devices };
+  return { enabled: raw.enabled === true, devices, updateMeshLights: raw.updateMeshLights === true };
 }
 
 export function parseSettings(raw: Record<string, unknown>): ParsedSettings {

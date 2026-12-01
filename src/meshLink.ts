@@ -45,6 +45,8 @@ export class MeshLink {
   /** The switches that report motion (the Sensors and Details tabs list them). */
   readonly sensors: { address: number; name: string; companion: boolean }[];
   private readonly upListeners: Array<() => void> = [];
+  /** Called after the plugin changed a light for Home and the switch confirmed it (the panels may want to know). */
+  onHomeChange: ((name: string, state: { on: boolean; level?: number }) => void) | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
   private polling = false;
   private stopped = false;

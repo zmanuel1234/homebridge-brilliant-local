@@ -153,6 +153,24 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
     });
   }
 
+  /**
+   * Tells the panel a switch light's new state (experimental, off unless the settings turn it on):
+   * only on and/or level (0-1000), for the mesh light called `name`. The agent checks everything
+   * again and refuses what the panel doesn't mark settable.
+   */
+  meshSet(name: string, change: { on?: boolean; level?: number }): Promise<void> {
+    if (!this.up) return Promise.reject(new Error('the panel agent is not connected'));
+    const id = this.nextId++;
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiting.delete(id);
+        reject(new Error('the panel did not answer'));
+      }, this.commandTimeoutMs);
+      this.waiting.set(id, { resolve: () => resolve(), reject, timer });
+      this.send({ op: 'mesh_set', id, name, ...change });
+    });
+  }
+
   /** Asks for the panel's own motion sensor and temperatures: a read, the agent changes nothing. */
   details(): Promise<PanelDetails> {
     if (!this.up) return Promise.reject(new Error('the panel agent is not connected'));

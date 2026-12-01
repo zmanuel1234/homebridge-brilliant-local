@@ -108,6 +108,113 @@ class Rules(unittest.TestCase):
             self.assertIsNone(values, (load, kw))
             self.assertTrue(error)
 
+def mesh_light(name, settable=True, **extra):
+    variables = {'display_name': var(name, True), 'on': var('0', settable), 'intensity': var('500', settable)}
+    variables.update({k: var(v, settable) for k, v in extra.items()})
+    return NS(peripheral_type=27, status=1, variables=variables)
+
+
+MESH = NS(id='ble_mesh', peripherals={
+    'e2af': mesh_light('Hallway Living'),
+    'sw1': NS(peripheral_type=0, status=1, variables={'display_name': var('Hallway Living', True), 'motion_low_threshold': var('20', True)}),
+    'cd68': mesh_light('Stairs Light', settable=False),
+    'x1': mesh_light('Twin'), 'x2': mesh_light('Twin'),
+})
+
+
+class MeshUpdate(unittest.TestCase):
+    def test_only_on_and_intensity_with_sane_values(self):
+        self.assertEqual(a.check_mesh_set('Hallway Living', True, None), ({'on': '1'}, None))
+        self.assertEqual(a.check_mesh_set('Hallway Living', None, 600), ({'intensity': '600'}, None))
+        self.assertEqual(a.check_mesh_set('Hallway Living', False, 0), ({'on': '0', 'intensity': '0'}, None))
+        for name, on, level in [('', True, None), ('x' * 61, True, None), (5, True, None), ('A', None, None), ('A', 1, None),
+                                ('A', None, 1001), ('A', None, -1), ('A', None, True), ('A', None, '5'), ('A', None, 5.5)]:
+            values, error = a.check_mesh_set(name, on, level)
+            self.assertIsNone(values, (name, on, level))
+            self.assertTrue(error)
+
+    def test_finds_the_one_light_with_settable_variables(self):
+        # The switch listed under the same name has no light variables: the light is the one.
+        self.assertEqual(a.find_mesh_light(MESH, 'hallway living '), ('e2af', None))
+
+    def test_says_why_when_there_is_none(self):
+        pid, why = a.find_mesh_light(MESH, 'Nothing Here')
+        self.assertIsNone(pid)
+        self.assertIn('no mesh light called', why)
+        pid, why = a.find_mesh_light(MESH, 'Stairs Light')
+        self.assertIsNone(pid)
+        self.assertIn('no settable', why)
+        self.assertIn('intensity', why, 'names only, to find the right ones')
+        pid, why = a.find_mesh_light(MESH, 'Twin')
+        self.assertIsNone(pid)
+        self.assertIn('2 mesh entries', why)
+
+    def test_variable_values_never_appear_in_a_reason(self):
+        dev = NS(id='ble_mesh', peripherals={'z': NS(peripheral_type=27, status=1, variables={
+            'display_name': var('Odd', True), 'net_key_on': var('SECRETVALUE', False), 'intensity_level': var('SECRETVALUE', False)})})
+        pid, why = a.find_mesh_light(dev, 'Odd')
+        self.assertNotIn('SECRETVALUE', why)
+        self.assertNotIn('net_key', why)
+
+
+class MeshNames(unittest.TestCase):
+    def test_a_switch_entry_with_only_on_settable_is_never_the_light(self):
+        dev = NS(id='ble_mesh', peripherals={
+            'sw': NS(peripheral_type=0, status=1, variables={'display_name': var('Den', True), 'on': var('0', True)}),
+            'li': mesh_light('Den', settable=False)})
+        pid, why = a.find_mesh_light(dev, 'Den')
+        self.assertIsNone(pid)
+        self.assertIn('no settable', why)
+
+    def test_an_exact_name_wins_and_a_loose_one_only_when_unambiguous(self):
+        dev = NS(id='ble_mesh', peripherals={'a': mesh_light('Den', settable=False), 'b': mesh_light('den')})
+        self.assertEqual(a.find_mesh_light(dev, 'Den')[0], None, 'the exact one is not settable: the other is not taken instead')
+        self.assertEqual(a.find_mesh_light(dev, 'den')[0], 'b')
+        only = NS(id='ble_mesh', peripherals={'b': mesh_light('den')})
+        self.assertEqual(a.find_mesh_light(only, ' DEN ')[0], 'b', 'a lone loose match is fine')
+        both = NS(id='ble_mesh', peripherals={'a': mesh_light('Den'), 'b': mesh_light('DEN')})
+        pid, why = a.find_mesh_light(both, 'dEn')
+        self.assertIsNone(pid)
+        self.assertIn('several differently written', why)
+
+
+class MeshUpdateOnStandIns(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        bus_stub.STATE.__init__()
+        self.bus = a.RealBus()
+        await self.bus.start()
+        real = self.bus._obs.get_device
+
+        async def get_device(device_id):
+            return MESH if device_id == 'ble_mesh' else await real(device_id)
+        self.bus._obs.get_device = get_device
+
+    async def test_writes_on_and_intensity_to_the_mesh_light_only(self):
+        await self.bus.mesh_set('Hallway Living', {'on': '1', 'intensity': '300'})
+        self.assertEqual(bus_stub.STATE.writes, [('e2af', {'on': '1', 'intensity': '300'}, 'ble_mesh')])
+
+    async def test_mesh_writes_that_never_confirm_never_restart_the_agent(self):
+        exits = []
+        self.bus.exit = lambda code: exits.append(code)
+        bus_stub.STATE.write_delay = 0.3
+        old = a.WRITE_TIMEOUT_S
+        a.WRITE_TIMEOUT_S = 0.05
+        try:
+            for _ in range(4):
+                with self.assertRaises(RuntimeError):
+                    await self.bus.mesh_set('Hallway Living', {'on': '1'})
+            self.assertEqual(exits, [], 'only the panel\'s own lights count towards a restart')
+            self.assertEqual(self.bus.write_timeouts, 0)
+        finally:
+            a.WRITE_TIMEOUT_S = old
+            await asyncio.sleep(0.5)
+
+    async def test_nothing_is_written_when_the_light_is_not_settable_or_unknown(self):
+        for name in ('Stairs Light', 'Nope', 'Twin'):
+            with self.assertRaises(RuntimeError):
+                await self.bus.mesh_set(name, {'on': '1'})
+        self.assertEqual(bus_stub.STATE.writes, [])
+
 
 def m(key, text):
     return hmac.new(key, text.encode(), hashlib.sha256).hexdigest()

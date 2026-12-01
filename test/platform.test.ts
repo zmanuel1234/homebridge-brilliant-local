@@ -359,6 +359,68 @@ function definePlatformTests(hap: Hap): void {
     assert.equal(remote.properties![0x07], 300);
   });
 
+  test('platform: telling the panels about a light Home changed: one message after a pause, to the panels that are up, a failure logged once', async () => {
+    const { platform, lines } = homebridge({});
+    const sent: Array<[string, string, unknown]> = [];
+    let fail = false;
+    const fake = (name: string, up: boolean) => ({ isUp: up, close: () => undefined, meshSet: (light: string, change: unknown) => { sent.push([name, light, change]); return fail ? Promise.reject(new Error('no settable on')) : Promise.resolve(); } });
+    const p = platform as unknown as { panelClients: unknown[]; panelNames: string[]; tellPanels: (n: string, s: { on: boolean; level?: number }) => void };
+    p.panelClients.push(fake('Hall', true), fake('Away', false));
+    p.panelNames.push('Hall', 'Away');
+    // A slider sends many values: only the last goes out, once.
+    p.tellPanels('Hallway Living', { on: true, level: 100 });
+    p.tellPanels('Hallway Living', { on: true, level: 300 });
+    p.tellPanels('Hallway Living', { on: true, level: 700 });
+    await new Promise((r) => setTimeout(r, 700));
+    assert.deepEqual(sent, [['Hall', 'Hallway Living', { on: true, level: 700 }]], 'one message, the last value, only to the panel that is up');
+    assert.equal(lines.filter((l) => /accepted the new state of "Hallway Living"/.test(l)).length, 1);
+    p.tellPanels('Hallway Living', { on: false });
+    await new Promise((r) => setTimeout(r, 700));
+    assert.deepEqual(sent[1], ['Hall', 'Hallway Living', { on: false }], 'an off carries no level');
+    assert.equal(lines.filter((l) => /accepted the new state/.test(l)).length, 1, 'said once');
+    fail = true;
+    for (let i = 0; i < 3; i++) {
+      p.tellPanels('Hallway Living', { on: true });
+      await new Promise((r) => setTimeout(r, 600));
+    }
+    assert.equal(lines.filter((l) => /Couldn't tell the panel about "Hallway Living": no settable on/.test(l)).length, 1, 'the same problem is logged once');
+  });
+
+  test('platform: panel updates go one at a time per panel, and a panel that keeps failing is paused', async () => {
+    const { platform } = homebridge({});
+    let running = 0;
+    let overlap = 0;
+    let fail = false;
+    const order: string[] = [];
+    const client = {
+      isUp: true,
+      close: () => undefined,
+      meshSet: async (light: string) => {
+        running++;
+        overlap = Math.max(overlap, running);
+        order.push(light);
+        await new Promise((r) => setTimeout(r, 30));
+        running--;
+        if (fail) throw new Error('did not answer');
+      },
+    };
+    const p = platform as unknown as { panelClients: unknown[]; panelNames: string[]; tellPanels: (n: string, s: { on: boolean; level?: number }) => void };
+    p.panelClients.push(client);
+    p.panelNames.push('Hall');
+    for (const n of ['A', 'B', 'C']) p.tellPanels(n, { on: true, level: 50 });
+    await new Promise((r) => setTimeout(r, 700));
+    assert.deepEqual(order, ['A', 'B', 'C']);
+    assert.equal(overlap, 1, 'never two updates in flight for one panel');
+    fail = true;
+    order.length = 0;
+    for (const n of ['A', 'B', 'C']) p.tellPanels(n, { on: true });
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(order.length, 3, 'three failures');
+    p.tellPanels('D', { on: true });
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(order.length, 3, 'the panel is paused: nothing more is sent');
+  });
+
   test('platform: a missing keys file is an error in the log, and the mesh stays off', () => {
     const { lines, calls, platform } = homebridge({ mesh: MESH }, { real: true });
     assert.match(lines.join('\n'), /^error: Mesh: the keys file \/not\/used\/in\/tests\.json doesn't exist\. The switches show as not responding/m);

@@ -8,7 +8,10 @@ author's read-only probe confirmed on firmware v26.11.18.1), and to the plugin o
 
 Safety: it only ever sets "on" and "intensity" on this panel's own LIGHT loads
 (gangbox_peripheral_N). Every other peripheral and variable is refused. It also answers
-"details" (the panel's own motion thresholds and level, and its temperatures): a read.
+"details" (the panel's own motion thresholds and level, and its temperatures): a read. And, only
+when the plugin's "update the panels" option is on, "mesh_set": it tells the panel a switch light's
+new on/intensity, on the one mesh light ("ble_mesh") with that name whose variables the panel marks
+settable from outside; again nothing else is ever written.
 
 Security: the plugin and the agent share a secret token (64 hex characters, in the token file).
 It never crosses the network: each connection starts with a challenge-response in both
@@ -29,6 +32,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import sys
 import time
@@ -130,6 +134,67 @@ def _number(x, low=-1000.0, high=100000.0):
     except (AttributeError, TypeError, ValueError):
         return None
     return v if low <= v <= high and v == v else None
+
+
+MESH_NAME_MAX = 60
+
+
+def check_mesh_set(name, on, level):
+    """The values for telling the panel about a switch light's new state: (values, error). Only the
+    two variables a light has, nothing else, and only sane values."""
+    if not isinstance(name, str) or not name.strip() or len(name) > MESH_NAME_MAX:
+        return None, 'bad light name'
+    values = {}
+    if on is not None:
+        if not isinstance(on, bool):
+            return None, 'bad on'
+        values['on'] = '1' if on else '0'
+    if level is not None:
+        if isinstance(level, bool) or not isinstance(level, int) or level < 0 or level > 1000:
+            return None, 'bad level'
+        values['intensity'] = str(level)
+    if not values:
+        return None, 'nothing to set'
+    return values, None
+
+
+def _display_name(peripheral):
+    variables = getattr(peripheral, 'variables', None) or {}
+    v = variables.get('display_name')
+    return str(getattr(v, 'value', v)) if v is not None else ''
+
+
+MESH_LIGHT_KEYS = ('intensity', 'on')
+
+
+def find_mesh_light(device, name):
+    """(peripheral id, None) for the one mesh light called `name` whose "on" and "intensity" are both
+    marked settable from outside; otherwise (None, why), with variable names (only) that help find the
+    right ones. An exact name is tried first; a name that differs only in case or spacing counts only
+    when it can't be another light's name."""
+    entries = [(pid, p, _display_name(p)) for pid, p in (getattr(device, 'peripherals', None) or {}).items()]
+    lights = [e for e in entries if e[2].strip() == name.strip()]
+    if not lights:
+        loose = [e for e in entries if e[2].strip().casefold() == name.strip().casefold()]
+        if len({e[2].strip() for e in loose}) > 1:
+            return None, 'the name "%s" matches several differently written mesh names' % name
+        lights = loose
+    if not lights:
+        return None, 'the panel has no mesh light called "%s"' % name
+    # A switch can be listed next to its light under one name: the light is the one with the light variables.
+    ok = []
+    for pid, p, _n in lights:
+        variables = getattr(p, 'variables', None) or {}
+        if all(k in variables and getattr(variables[k], 'externally_settable', False) for k in MESH_LIGHT_KEYS):
+            ok.append(pid)
+    if len(ok) == 1:
+        return ok[0], None
+    if len(ok) > 1:
+        return None, '%d mesh entries called "%s" have those variables' % (len(ok), name)
+    names = sorted({str(k) for _, p, _n in lights for k in (getattr(p, 'variables', None) or {})
+                    if re.search(r'on|intens|level|bright|dim', str(k), re.I) and not re.search(r'key|token|secret|pass|wifi|ssid', str(k), re.I)})[:12]
+    return None, 'no settable on and intensity on "%s" (its variables with on/intensity/level/bright/dim in the name: %s)' % (
+        name, ', '.join(names) or 'none')
 
 
 def details_of(device):
@@ -381,21 +446,42 @@ class RealBus:
                 self.exit(3)
 
     async def set(self, load_id, values):
+        await self._write(load_id, values, self._own)
+
+    async def mesh_set(self, name, values):
+        """Tells the panel a switch light's new state: only on/intensity, only on the one mesh light
+        with that name whose "on" and "intensity" the panel marks settable. The panel's own mesh
+        control then follows, so the panel screens and the Brilliant app agree with the switch."""
+        try:
+            async with self.read_lock:
+                device = await asyncio.wait_for(self._obs.get_device('ble_mesh'), 3)
+        except asyncio.TimeoutError:
+            raise RuntimeError('the panel did not answer in time')
+        pid, why = find_mesh_light(device, name)
+        if pid is None:
+            raise RuntimeError(why)
+        await self._write(pid, values, 'ble_mesh', own=False)
+
+    async def _write(self, load_id, values, device_id, own=True):
         # One write at a time, as brilliant-mqtt does. Never cancel the panel library's call (it may
         # hold internal locks): wait for it with a deadline and let a late one finish on its own.
+        # Only this panel's own lights count towards restarting the agent: a mesh update that is
+        # never confirmed must not restart the agent the panel's own lights depend on.
         async with self.write_lock:
-            call = asyncio.ensure_future(self._obs.request_set_variables_in_peripheral(load_id, values, device_id=self._own))
+            call = asyncio.ensure_future(self._obs.request_set_variables_in_peripheral(load_id, values, device_id=device_id))
             call.set_name('write')
             call.add_done_callback(report)
             try:
                 response = await asyncio.wait_for(asyncio.shield(call), WRITE_TIMEOUT_S)
-                self.write_timeouts = 0
+                if own:
+                    self.write_timeouts = 0
                 log.debug('write %s %s: %r', load_id, values, response)
             except asyncio.TimeoutError:
-                self.write_timeouts += 1
-                if self.write_timeouts >= 3:
-                    log.error('three bus writes in a row timed out: restarting')
-                    self.exit(4)
+                if own:
+                    self.write_timeouts += 1
+                    if self.write_timeouts >= 3:
+                        log.error('three bus writes in a row timed out: restarting')
+                        self.exit(4)
                 raise RuntimeError('the panel did not confirm in time')
         self.refresh_soon(0.3)
 
@@ -416,6 +502,7 @@ class FakeBus:
             'motion': False,
         }
         self.writes = []
+        self.mesh_writes = []
 
     async def start(self):
         pass
@@ -429,6 +516,11 @@ class FakeBus:
             'sensor': {'low': 14.0, 'high': 25.0, 'level': 7.0, 'levelOn': False, 'screen': True, 'lights': False},
             'temps': {'cpu': 39.0, 'faceplateMin': 34.4, 'faceplateMax': 41.9, 'modules': [{'name': 'Test Light', 'c': 44.3}, {'name': 'Test Lamp', 'c': 37.9}]},
         }
+
+    async def mesh_set(self, name, values):
+        if name != 'Test Mesh':
+            raise RuntimeError('the panel has no mesh light called "%s"' % name)
+        self.mesh_writes.append((name, dict(values)))
 
     async def set(self, load_id, values):
         self.writes.append((load_id, dict(values)))
@@ -614,6 +706,15 @@ class Agent:
             if error is None:
                 try:
                     await self.bus.set(body['load'], values)
+                except Exception as e:
+                    error = str(e) or 'failed'
+            s.send({'ev': 'result', 'id': req_id, 'ok': error is None, **({'error': error} if error else {})})
+        elif op == 'mesh_set':
+            req_id = body.get('id')
+            values, error = check_mesh_set(body.get('name'), body.get('on'), body.get('level'))
+            if error is None:
+                try:
+                    await self.bus.mesh_set(body['name'].strip(), values)
                 except Exception as e:
                     error = str(e) or 'failed'
             s.send({'ev': 'result', 'id': req_id, 'ok': error is None, **({'error': error} if error else {})})

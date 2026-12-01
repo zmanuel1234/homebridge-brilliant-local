@@ -109,6 +109,25 @@ test('agent: details are a read: the panel\'s own sensor and temperatures, nothi
   }
 });
 
+test('agent: a panel is told a mesh light\'s state only for a light it knows, with sane values', { skip, timeout: 30_000 }, async () => {
+  const port = await freePort();
+  const agent = await startAgent(port);
+  const client = new PanelClient({ host: '127.0.0.1', port, token: TOKEN });
+  try {
+    const first = once(client, 'state') as Promise<[PanelState]>;
+    client.start();
+    await first;
+    await client.meshSet('Test Mesh', { on: true, level: 300 });
+    await assert.rejects(client.meshSet('Not A Light', { on: true }), /no mesh light called/);
+    await assert.rejects(client.meshSet('Test Mesh', { level: 5000 }), /bad level/);
+    await assert.rejects(client.meshSet('Test Mesh', {}), /nothing to set/);
+    await assert.rejects(client.meshSet('x'.repeat(100), { on: true }), /bad light name/);
+  } finally {
+    client.close();
+    agent.kill();
+  }
+});
+
 test('client: an agent that closes before greeting (not the allowed address) is explained', { timeout: 10_000 }, async () => {
   const server = createServer((socket) => socket.destroy());
   server.listen(0, '127.0.0.1');
