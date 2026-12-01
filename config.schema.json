@@ -180,20 +180,6 @@
             "type": "boolean",
             "default": false
           },
-          "meshLightNames": {
-            "title": "Names on the panels",
-            "description": "Only when a switch's light is called something else on the panels (see the Homebridge log: it lists the names the panel knows). The first name is the light here, the second is its name on the panels.",
-            "type": "array",
-            "default": [],
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "name": { "title": "Light name here", "type": "string" },
-                "panelName": { "title": "Name on the panels", "type": "string" }
-              }
-            }
-          },
           "devices": {
             "title": "Panels",
             "description": "The Setup tab adds a panel here when it sets one up; edit one here only to change it by hand.",
@@ -231,10 +217,10 @@
                 },
                 "hide": {
                   "title": "Hide these lights",
-                  "description": "Names of this panel's lights to leave out of Home, as the panel names them (e.g. a load with nothing connected).",
+                  "description": "This panel's lights to leave out of Home (e.g. a load with nothing connected): the panel's id for the light, which the Setup tab fills in and which survives a rename on the panel, or its name as the panel gives it.",
                   "type": "array",
                   "items": {
-                    "title": "Light name",
+                    "title": "Light id or name",
                     "type": "string"
                   }
                 }
@@ -365,25 +351,6 @@
           "condition": {
             "functionBody": "return !!(model.panels && model.panels.enabled);"
           }
-        },
-        {
-          "key": "panels.meshLightNames",
-          "type": "array",
-          "buttonText": "Add a name mapping",
-          "condition": {
-            "functionBody": "return !!(model.panels && model.panels.enabled && model.panels.updateMeshLights);"
-          },
-          "items": [
-            {
-              "type": "flex",
-              "flex-flow": "row wrap",
-              "items": [
-                { "key": "panels.meshLightNames[].name", "flex": "1 1 12rem" },
-                { "key": "panels.meshLightNames[].panelName", "flex": "1 1 12rem" }
-              ]
-            }
-          ],
-          "listItems": 0
         },
         {
           "key": "panels.devices",

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0-beta.32 - 2026-12-01
+
+Fewer places to keep a name in step.
+
+- The "Names on the panels" setting is gone from the settings form: a switch's copy on the panels is found by its name in the Brilliant app. A value left in your config is ignored.
+- Hiding a panel's light now stores the panel's own id for it, so a light renamed on the panel stays hidden. Hide entries that are names keep working.
+- A switch renamed in the Brilliant app is picked up when the radio reconnects (the keys file is read again), so the panels' copy is still found; the log says so. Its name in Home is not changed.
+- Setup: the name boxes show the Brilliant app's name as a placeholder, and say what it is when you've renamed a light.
+
 ## 0.2.0-beta.30 - 2026-12-01
 
 A panel's lights and motion sensor are laid out clearly.

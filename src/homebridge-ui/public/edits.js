@@ -102,13 +102,13 @@
     m.motionSensors = sensors;
   }
 
-  /** One of a panel's own lights left out of Home, or not (by name, case ignored). */
-  function setPanelLightHidden(config, host, lightName, hidden) {
+  /** One of a panel's own lights left out of Home, or not. Listed by the panel's id for it when known (a rename on the panel doesn't bring it back), else by name; either form is found again, case ignored. */
+  function setPanelLightHidden(config, host, lightName, hidden, id) {
     var p = panels(config);
     var entry = p.devices.find(function (d) { return d && d.host === host; });
     if (!entry) return;
-    var keep = list(entry.hide).filter(function (n) { return !sameName(n, lightName); });
-    if (hidden) keep.push(lightName);
+    var keep = list(entry.hide).filter(function (n) { return !sameName(n, lightName) && !(id && sameName(n, id)); });
+    if (hidden) keep.push(id || lightName);
     if (keep.length) entry.hide = keep;
     else delete entry.hide;
   }

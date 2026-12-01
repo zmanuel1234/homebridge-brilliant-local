@@ -53,7 +53,6 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private stopped = false;
   private copies: PanelCopies | null = null;
   /** The names the panels know a switch light by, when they differ (from the settings). */
-  private meshLightNames: Record<string, string> = {};
   private readonly panelLights = new Map<string, PanelLight>();
   private readonly panelMotion = new Map<string, PanelMotion>();
 
@@ -149,7 +148,6 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     // light brightness (from the settings page) also goes to the panels' copy.
     if (this.mesh && panels.enabled && panels.updateMeshLights && this.panelClients.length) {
       const link = this.mesh;
-      this.meshLightNames = panels.meshLightNames;
       this.copies = new PanelCopies({
         panels: () => this.panelClients.map((client, i) => ({ name: this.panelNames[i], client })),
         brilliantName: (address) => link.brilliantNames.get(address) ?? null,
@@ -227,9 +225,11 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     return accessory;
   }
 
-  private isHidden(panel: PanelSettings, name: string): boolean {
+  /** Hidden in the settings: listed by the panel's id for the light (it survives a rename on the panel) or by its name. */
+  private isHidden(panel: PanelSettings, name: string, id?: string): boolean {
     const n = name.trim().toLowerCase();
-    return panel.hide.some((h) => h.toLowerCase() === n);
+    const i = id?.trim().toLowerCase();
+    return panel.hide.some((h) => h.toLowerCase() === n || (!!i && h.toLowerCase() === i));
   }
 
   private panelUuid(kind: PanelAccessoryContext['kind'], panel: string, load: string): string {
@@ -243,9 +243,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   /** After a short pause (a slider sends many values), tells every connected panel a light's new state; problems are logged once. */
   private tellPanels(name: string, state: { on: boolean; level?: number }, address?: number): void {
     const changedAt = Date.now();
-    // A name given in the settings is used as it is; otherwise the panel's entries are found by the switch's name in the Brilliant app.
-    const mapped = this.meshLightNames[name];
-    const target = { panelName: mapped ?? name, switchName: mapped || address === undefined ? undefined : this.mesh?.brilliantNames.get(address) };
+    // The panel's entries are found by the switch's name in the Brilliant app (its light name here is the fallback).
+    const target = { panelName: name, switchName: address === undefined ? undefined : this.mesh?.brilliantNames.get(address) };
     const earlier = this.meshTell.get(name);
     if (earlier) clearTimeout(earlier.timer);
     const timer = setTimeout(() => {
@@ -316,7 +315,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       const ctx = accessory.context as Partial<PanelAccessoryContext>;
       if (ctx.panel !== panel.name) continue;
       if (ctx.kind === 'panel-light' && ctx.load) {
-        if (this.isHidden(panel, ctx.name ?? accessory.displayName)) continue; // removed below, as asked
+        if (this.isHidden(panel, ctx.name ?? accessory.displayName, ctx.load)) continue; // removed below, as asked
         wanted.add(accessory.UUID);
         const dimmable = !!accessory.getService(this.api.hap.Service.Lightbulb)?.testCharacteristic(this.api.hap.Characteristic.Brightness);
         const placeholder: PanelLoad = { id: ctx.load, name: ctx.name ?? accessory.displayName, kind: 'light', on: null, level: null, max: 1000, dimmable, online: false };
@@ -342,7 +341,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     for (const load of state.loads) {
       if (load.kind !== 'light') continue; // always-on circuits can't be switched
       const uuid = this.panelUuid('panel-light', panel.name, load.id);
-      if (this.isHidden(panel, load.name)) {
+      if (this.isHidden(panel, load.name, load.id)) {
         // Hidden in the settings: never an accessory (and removed if it was one, under another name).
         const existing = this.accessories.get(uuid);
         if (existing) hidden.push(existing);

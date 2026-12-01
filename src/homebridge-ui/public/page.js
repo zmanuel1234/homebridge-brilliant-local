@@ -363,7 +363,7 @@
     if (!r.lightsAsked && Date.now() >= (r.lightsRetryAt || 0)) {
       r.lightsAsked = true;
       ask('/panel-lights', { host, port: device.port, token: device.token }).then((answer) => {
-        r.lights = answer.ok ? answer.lights : [];
+        r.lights = answer.ok ? (answer.loads || answer.lights.map((name) => ({ id: '', name }))) : [];
         r.lightsProblem = answer.ok ? '' : answer.message;
         if (!answer.ok) {
           r.lightsAsked = false;
@@ -383,7 +383,11 @@
     else if (!r.lights.length) lights.append(el('div', { class: 'bl-muted', text: r.lightsProblem || 'This panel has no lights of its own.' }));
     else {
       const hidden = Array.isArray(device.hide) ? device.hide.map((n) => String(n).trim().toLowerCase()) : [];
-      for (const light of r.lights) lights.append(tick(!hidden.includes(light.trim().toLowerCase()), light, (on) => save((c) => edits.setPanelLightHidden(c, host, light, !on))));
+      // Hidden by the panel's id for the light (or by name, from older settings): a rename on the panel keeps it hidden
+      for (const light of r.lights) {
+        const isHidden = hidden.includes(light.name.trim().toLowerCase()) || (!!light.id && hidden.includes(light.id.trim().toLowerCase()));
+        lights.append(tick(!isHidden, light.name, (on) => save((c) => edits.setPanelLightHidden(c, host, light.name, !on, light.id))));
+      }
     }
     // The panel's own motion sensor ("<panel> Motion"), shown whatever happens with its lights
     const sensor = el('div', {}, el('div', { class: 'fw-semibold mb-1', text: 'Motion sensor' }),
@@ -447,7 +451,7 @@
       const appName = s.name || 'Brilliant switch ' + s.address;
       const lightName = renamed.get(s.address) || appName;
       const nameBox = isLight
-        ? el('input', { type: 'text', class: 'form-control form-control-sm', value: lightName, 'aria-label': 'Name for ' + appName })
+        ? el('input', { type: 'text', class: 'form-control form-control-sm', value: lightName, placeholder: appName, title: 'Empty = the name in the Brilliant app (' + appName + ')', 'aria-label': 'Name for ' + appName })
         : el('span', { class: 'bl-muted', text: appName });
       if (isLight) nameBox.addEventListener('change', () => save((c) => edits.renameLight(c, s.address, appName, nameBox.value)));
       // In Brilliant a switch's motion only reports when it controls a light (read from the panel)
@@ -457,7 +461,7 @@
       motionBox.addEventListener('change', () => save((c) => edits.setMotion(c, s.address, motionBox.checked, lightName)));
       // Its name, companions included, once it's shown
       const motionName = motionOn
-        ? el('input', { type: 'text', class: 'form-control form-control-sm mt-1', value: motion.get(s.address) || lightName + ' Motion', 'aria-label': 'Motion sensor name for ' + appName })
+        ? el('input', { type: 'text', class: 'form-control form-control-sm mt-1', value: motion.get(s.address) || lightName + ' Motion', placeholder: lightName + ' Motion', 'aria-label': 'Motion sensor name for ' + appName })
         : null;
       if (motionName) motionName.addEventListener('change', () => save((c) => edits.renameMotion(c, s.address, motionName.value, lightName + ' Motion')));
       const hideBox = el('input', { type: 'checkbox', class: 'form-check-input', checked: hidden.has(s.address), 'aria-label': 'Hide ' + appName });
@@ -465,7 +469,7 @@
       body.append(el('tr', { class: hidden.has(s.address) ? 'bl-muted' : '' },
         el('td', { text: String(s.address) }),
         el('td', { text: isLight ? 'light' : 'companion' }),
-        el('td', {}, nameBox),
+        el('td', {}, nameBox, isLight && lightName !== appName ? el('div', { class: 'small bl-muted mt-1', text: 'In the Brilliant app: ' + appName + ' (empty the box to use it)' }) : null),
         el('td', {}, motionBox, motionName, silent ? el('div', { class: 'small bl-muted mt-1', text: 'Not set up in Brilliant: its motion only reports once it controls a light (set that in the Brilliant app, then read the switches again).' }) : null),
         el('td', {}, hideBox)));
     }

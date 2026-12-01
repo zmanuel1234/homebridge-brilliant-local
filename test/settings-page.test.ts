@@ -65,7 +65,7 @@ function setup(overrides: Partial<Deps> = {}) {
       writeFileSync(path, text);
       return path;
     },
-    panelLights: async () => ['Study Wall Light', 'Main Hallway Spare'],
+    panelLights: async () => [{ id: 'load-1', name: 'Study Wall Light' }, { id: 'load-2', name: 'Main Hallway Spare' }],
     versions: () => ({ plugin: '9.9.9', ui: '5.0.0' }),
     ...overrides,
   };
@@ -358,6 +358,14 @@ test('page edits: a motion sensor (a companion\'s too) is renamed or added by ad
   assert.deepEqual(clean(c).errors.filter((e) => !e.includes('keysFile')), []);
 });
 
+test('page edits: a panel\'s light is hidden by its id when known, and shown again whether listed by id or name', () => {
+  const c: Config = { panels: { devices: [{ name: 'A', host: '192.0.2.10', token: TOKEN_A, hide: ['Old name'] }] } };
+  edits.setPanelLightHidden(c, '192.0.2.10', 'Main Hallway Spare', true, 'load-2');
+  assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'panels.devices.0.hide'))), ['Old name', 'load-2']);
+  edits.setPanelLightHidden(c, '192.0.2.10', 'Main Hallway Spare', false, 'LOAD-2');
+  assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'panels.devices.0.hide'))), ['Old name']);
+});
+
 test('page edits: a panel\'s own light is hidden and shown again by name, case ignored; other panels untouched', () => {
   const c: Config = { panels: { devices: [{ name: 'A', host: '192.0.2.10', token: TOKEN_A, hide: ['Spare'] }, { name: 'B', host: '192.0.2.11', token: TOKEN_B }] } };
   edits.setPanelLightHidden(c, '192.0.2.10', 'Main Hallway Spare', true);
@@ -383,6 +391,7 @@ test('panel lights: listed from the panel\'s agent with the token in the setting
   const { routes } = setup();
   const answer = await routes.panelLights({ host: '192.0.2.10', token: 'ab'.repeat(32) });
   assert.deepEqual(answer.lights, ['Study Wall Light', 'Main Hallway Spare']);
+  assert.deepEqual(answer.loads, [{ id: 'load-1', name: 'Study Wall Light' }, { id: 'load-2', name: 'Main Hallway Spare' }]);
   assert.match((await routes.panelLights({ host: '192.0.2.10' })).message, /no agent token yet/);
   assert.equal((await routes.panelLights({ host: 'x;y', token: 'ab'.repeat(32) })).ok, false);
 });

@@ -47,7 +47,7 @@ experimental.
   hide any switch by its address.
 - **Panel lights** (experimental): the lights wired to each panel appear with the names the panel
   gives them, dimmable where the panel dims them, plus optionally the panel's own motion sensor.
-  Always-on circuits are left out, and you can hide any light by name.
+  Always-on circuits are left out, and you can hide any light on the Setup tab (kept hidden if it is renamed on the panel).
 
 ## What the plugin can change
 
@@ -283,7 +283,7 @@ card), not a new pairing.
 | `mesh.address` | `32513` (0x7F01) | Advanced: the plugin's own address on the mesh. Must not be used by any switch, panel or other tool. |
 | `mesh.radioSocket` | `/run/brilliant-mesh/radio.sock` | Advanced: where the radio helper listens. |
 | `panels.enabled` | `false` | Turns the panels on (experimental). |
-| `panels.devices` | none | Each panel: `name`, `host` (its address), `port` (default 38765), `token` (from the install script), `motion` (show the panel's motion sensor; default off) and `hide` (names of the panel's lights to leave out of Home, such as a load with nothing connected; compared without case, as the panel names them, and two lights with the same name are hidden together). |
+| `panels.devices` | none | Each panel: `name`, `host` (its address), `port` (default 38765), `token` (from the install script), `motion` (show the panel's motion sensor; default off) and `hide` (the panel's lights to leave out of Home, such as a load with nothing connected: each entry is the panel's id for the light, which the Setup tab fills in and which survives a rename on the panel, or its name as the panel gives it; compared without case). |
 
 A panel entry looks like this:
 

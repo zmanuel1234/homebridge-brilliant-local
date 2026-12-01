@@ -292,10 +292,10 @@ test('agent: a light hidden in the settings never appears in Home, and is remove
   api.updatePlatformAccessories = () => {};
   api.unregisterPlatformAccessories = (_p: string, _n: string, list: PlatformAccessory[]) => unregistered.push(...list);
   const log = Object.fromEntries(['info', 'warn', 'error', 'debug'].map((l) => [l, () => {}])) as unknown as Logging;
-  // Test Light was in Home under the panel's earlier settings; now it's hidden (name compared without case).
+  // Test Light was in Home under the panel's earlier settings; now it's hidden, listed by the panel's id for it (compared without case; a name works too).
   const lampUuid = h.uuid.generate(`homebridge-brilliant-local:panel-light:Family Room:gangbox_peripheral_0`);
   const cached = Object.assign(new h.Accessory('Test Light', lampUuid), { context: { kind: 'panel-light', panel: 'Family Room', load: 'gangbox_peripheral_0', name: 'Test Light' } }) as unknown as PlatformAccessory;
-  const config = { platform: PLATFORM_NAME, panels: { enabled: true, devices: [{ name: 'Family Room', host: '127.0.0.1', port, token: TOKEN, motion: true, hide: ['test light'] }] } };
+  const config = { platform: PLATFORM_NAME, panels: { enabled: true, devices: [{ name: 'Family Room', host: '127.0.0.1', port, token: TOKEN, motion: true, hide: ['Gangbox_Peripheral_0'] }] } };
   const platform = new BrilliantLocalPlatform(log, config as unknown as PlatformConfig, api as unknown as API);
   platform.configureAccessory(cached);
   try {
@@ -324,13 +324,13 @@ test('agent: a light hidden in the settings never appears in Home, and is remove
   }
 });
 
-test('settings page: a panel\'s own lights are listed from its agent, names only', { skip }, async () => {
+test('settings page: a panel\'s own lights are listed from its agent, with their ids', { skip }, async () => {
   const port = await freePort();
   const agent = await startAgent(port);
   try {
     const lights = await readPanelLights('127.0.0.1', port, TOKEN);
     assert.ok(lights.length > 0);
-    assert.ok(lights.every((n) => typeof n === 'string'));
+    assert.ok(lights.every((l) => typeof l.name === 'string' && typeof l.id === 'string' && l.id !== ''));
     await assert.rejects(readPanelLights('127.0.0.1', port, 'cd'.repeat(32), 3000), /didn't answer/);
   } finally {
     agent.kill();
