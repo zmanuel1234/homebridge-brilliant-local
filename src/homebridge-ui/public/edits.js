@@ -75,17 +75,17 @@
     }
     if (lights.length) m.lights = lights;
     else delete m.lights;
-    // A motion sensor still named after the light follows the new name.
+    // A motion sensor named after the light follows it: its stored name (the old default) is dropped, so the default applies.
     var sensor = list(m.motionSensors).find(function (s) { return s && s.address === address; });
-    if (sensor && sensor.name === oldName + ' Motion') sensor.name = (name || appName) + ' Motion';
+    if (sensor && sensor.name === oldName + ' Motion') delete sensor.name;
   }
 
   /** A switch's motion sensor in Home, on or off. */
-  function setMotion(config, address, on, lightName) {
+  function setMotion(config, address, on) {
     var m = mesh(config);
     var sensors = list(m.motionSensors);
     var at = sensors.findIndex(function (s) { return s && s.address === address; });
-    if (on && at < 0) sensors.push({ address: address, name: lightName + ' Motion' });
+    if (on && at < 0) sensors.push({ address: address }); // named after the light, by default
     if (!on && at >= 0) sensors.splice(at, 1);
     if (sensors.length) m.motionSensors = sensors;
     else delete m.motionSensors;
@@ -95,10 +95,17 @@
   function renameMotion(config, address, value, fallback) {
     var m = mesh(config);
     var sensors = list(m.motionSensors);
-    var name = String(value || '').trim() || fallback;
+    var name = String(value || '').trim();
     var sensor = sensors.find(function (s) { return s && s.address === address; });
-    if (sensor) sensor.name = name;
-    else sensors.push({ address: address, name: name });
+    var custom = !!name && name !== fallback;
+    if (!sensor) {
+      if (!custom) return; // the default name for a sensor that isn't listed: nothing to store
+      sensor = { address: address };
+      sensors.push(sensor);
+    }
+    // Only a name that isn't the default is stored.
+    if (custom) sensor.name = name;
+    else delete sensor.name;
     m.motionSensors = sensors;
   }
 

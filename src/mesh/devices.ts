@@ -117,8 +117,12 @@ export function resolveMesh(s: MeshSettings, found: DiscoveredSwitch[]): Resolve
   const silent: string[] = [];
   for (const m of s.motionSensors) {
     if (hidden.has(m.address)) continue;
-    motion.set(m.address, m.name);
-    if (switches.some((d) => d.address === m.address && d.motion === false)) silent.push(m.name);
+    // Named after the light unless given a name of its own (a companion: after its name in the Brilliant app)
+    // (the keys file's name is used even when its switches aren't added, as the Setup tab shows it)
+    const known = found.find((d) => d.address === m.address);
+    const name = m.name ?? `${lights.get(m.address) ?? (known ? defaultName(known) : `Brilliant switch ${m.address}`)} Motion`;
+    motion.set(m.address, name);
+    if (switches.some((d) => d.address === m.address && d.motion === false)) silent.push(name);
   }
   if (silent.length) {
     notes.push(`${silent.join(', ')}: motion isn't set up for ${silent.length === 1 ? 'this switch' : 'these switches'} in Brilliant, so ${silent.length === 1 ? 'it stays' : 'they stay'} clear until ${silent.length === 1 ? 'its' : 'their'} motion controls a light there`);

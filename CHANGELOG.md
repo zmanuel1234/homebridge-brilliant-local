@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0-beta.33 - 2026-12-01
+
+One place to rename, one name per switch.
+
+- A motion sensor is named after its light ("<light> Motion") unless you give it a name of its own: the settings keep only a custom name, so renaming a light can't leave a stale sensor name. A name already stored keeps working; only a sensor without a name gets the derived one.
+- Settings tab: the "Light names" and "Motion sensors" lists (the same lists the Setup tab edits) are under a collapsed "Names by address" section.
+- Setup: a note says the names are starting names and a name changed in the Home app is kept.
+
 ## 0.2.0-beta.32 - 2026-12-01
 
 Fewer places to keep a name in step.

@@ -259,7 +259,7 @@ interface Edits {
   savePanel(c: Config, host: string, name: string, token: string, port: number): void;
   useKeysFile(c: Config, path: string): void;
   renameLight(c: Config, address: number, appName: string, value: string): void;
-  setMotion(c: Config, address: number, on: boolean, lightName: string): void;
+  setMotion(c: Config, address: number, on: boolean): void;
   setHidden(c: Config, address: number, hidden: boolean): void;
   renameMotion(c: Config, address: number, value: string, fallback: string): void;
   hideByIds(c: Config, host: string, loads: { id: string; name: string }[]): boolean;
@@ -285,15 +285,15 @@ test('page edits: a fresh install set up from the card gives settings the plugin
   edits.savePanel(c, '192.0.2.10', edits.freePanelName(c), TOKEN_A, edits.DEFAULT_PORT);
   edits.savePanel(c, '192.0.2.11', edits.freePanelName(c), TOKEN_B, 40000);
   edits.renameLight(c, 31, 'Main Hallway Front', 'Hall');
-  edits.setMotion(c, 31, true, 'Hall');
-  edits.setMotion(c, 35, true, 'Stairs Top');
+  edits.setMotion(c, 31, true);
+  edits.setMotion(c, 35, true);
   edits.setHidden(c, 50, true);
   const { settings, errors } = clean(c);
   assert.deepEqual(errors, []);
   assert.deepEqual(settings.panels.devices.map((d) => [d.name, d.port]), [['Panel 1', 38765], ['Panel 2', 40000]]);
   assert.equal(at(c, 'panels.devices.0.port'), undefined, 'the default port isn\'t written');
   assert.deepEqual(settings.mesh.lights, [{ address: 31, name: 'Hall' }]);
-  assert.deepEqual(settings.mesh.motionSensors, [{ address: 31, name: 'Hall Motion' }, { address: 35, name: 'Stairs Top Motion' }]);
+  assert.deepEqual(settings.mesh.motionSensors, [{ address: 31 }, { address: 35 }], 'sensors named after their light store no name');
   assert.deepEqual(settings.mesh.hide, [50]);
   assert.equal(settings.mesh.enabled, true);
 });
@@ -307,7 +307,7 @@ test('page edits: everything else is kept: other panels, other entries, empty fo
   const before = JSON.parse(JSON.stringify(c)) as Config;
   edits.savePanel(c, '192.0.2.11', 'Kitchen', TOKEN_B, 38765);
   edits.renameLight(c, 31, 'Hall', 'Hallway');
-  edits.setMotion(c, 31, true, 'Hallway');
+  edits.setMotion(c, 31, true);
   edits.setHidden(c, 50, true);
   assert.deepEqual(at(c, '_bridge'), at(before, '_bridge'));
   assert.equal(at(c, 'future'), 1);
@@ -323,12 +323,16 @@ test('page edits: renaming back to the app\'s name removes the entry; a motion s
   const c: Config = { mesh: { lights: [{ address: 31, name: 'Hall', extra: 1 }], motionSensors: [{ address: 31, name: 'Hall Motion' }, { address: 36, name: 'Custom' }] } };
   edits.renameLight(c, 31, 'Main Hallway Front', 'Hallway');
   assert.deepEqual(at(c, 'mesh.lights'), [{ address: 31, name: 'Hallway', extra: 1 }]);
-  assert.equal(at(c, 'mesh.motionSensors.0.name'), 'Hallway Motion');
+  assert.equal(at(c, 'mesh.motionSensors.0.name'), undefined, 'named after the light: no name stored, the default follows');
+  assert.equal(at(c, 'mesh.motionSensors.1.name'), 'Custom', 'a custom name stays');
+  edits.renameMotion(c, 31, 'Door', 'Hallway Motion');
+  assert.equal(at(c, 'mesh.motionSensors.0.name'), 'Door');
+  edits.renameMotion(c, 31, ' Hallway Motion ', 'Hallway Motion');
+  assert.equal(at(c, 'mesh.motionSensors.0.name'), undefined, 'back to the default: nothing stored');
   edits.renameLight(c, 31, 'Main Hallway Front', ' Main Hallway Front ');
   assert.equal(at(c, 'mesh.lights'), undefined);
-  assert.equal(at(c, 'mesh.motionSensors.0.name'), 'Main Hallway Front Motion');
-  edits.setMotion(c, 31, false, 'x');
-  edits.setMotion(c, 36, false, 'x');
+  edits.setMotion(c, 31, false);
+  edits.setMotion(c, 36, false);
   assert.equal(at(c, 'mesh.motionSensors'), undefined);
   edits.setHidden(c, 5, true);
   edits.setHidden(c, 5, false);
@@ -350,12 +354,12 @@ test('page edits: a motion sensor (a companion\'s too) is renamed or added by ad
   edits.renameMotion(c, 31, ' Hallway Motion ', 'Hall Motion');
   edits.renameMotion(c, 35, 'Upstairs Motion', 'Stairs Pendant Upstairs Motion');
   edits.renameMotion(c, 37, '  ', 'Stairs Light Top Motion');
+  edits.renameMotion(c, 39, 'Stairs Light Top Motion', 'Stairs Light Top Motion');
   // (objects made inside edits.js come from another realm: compare their JSON)
   assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'mesh.motionSensors'))), [
     { address: 31, name: 'Hallway Motion' },
     { address: 35, name: 'Upstairs Motion' },
-    { address: 37, name: 'Stairs Light Top Motion' },
-  ]);
+  ], 'an empty name or the default for a sensor that isn\'t listed adds no entry');
   assert.deepEqual(clean(c).errors.filter((e) => !e.includes('keysFile')), []);
 });
 
