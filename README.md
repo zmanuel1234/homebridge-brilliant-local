@@ -329,6 +329,8 @@ agent (install it again on the Setup tab). The page and the plugin pass the requ
 `panel-self-request.json` and `panel-self.json` in the plugin's folder; a request the plugin doesn't
 pick up within a minute is dropped.
 
+While the Details tab is open the page reads the panels again every few seconds, so what you change in the Brilliant app shows up there; the switches are read over Bluetooth only when you press **Read again** and about once an hour.
+
 Changes made here are the panel's own, so they don't touch the switches. The list of everything the
 panel itself stores (read only, with which settings it lets be changed) is on the same tab. `tools/panel-all-settings.py`
 prints everything the panel's message bus shows, read only, for diagnosing: run it on the panel's own Python

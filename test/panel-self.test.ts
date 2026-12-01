@@ -59,6 +59,7 @@ test('panel settings: a change is made, answered, logged and the panels are read
   try {
     const r = await t.send({ panel: 'Hall panel', key: 'brightness', value: 9 });
     assert.equal(r.ok, true);
+    assert.equal(r.value, 9, 'what the panel shows now, for the page to show at once');
     assert.match(r.message, /Hall panel: screen brightness is now 9 \(was 7\)/);
     assert.deepEqual(calls, [['brightness', 9]]);
     assert.equal(t.changed(), 1);

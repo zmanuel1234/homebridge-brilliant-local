@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0-beta.41 - 2026-12-01
+
+- **Details tab: a change to the panel itself shows at once.** After Apply the new value stays in the "Now" column and the box, instead of going back to the old value for a few seconds until the panel was read again.
+- **Details tab: changes made in the Brilliant app show without "Read again".** While the tab is open, the page asks the plugin every few seconds for a quick read of the panels only (the switches are read over Bluetooth, which is slow: those still need "Read again", or the hourly read).
+
 ## 0.2.0-beta.40 - 2026-12-01
 
 - **Details tab: change the panel itself.** Under each panel's readings: its motion thresholds, screen brightness (1 to 15), media and alert volume, and mute. Each change is written by the panel's agent, read back, and put back if it did not take; the answer shows under the setting and failures are in the log ("Panel settings: …"). Needs the panel agent installed again (Setup tab). Only these six settings can be written; everything else on the panel is refused in the agent.

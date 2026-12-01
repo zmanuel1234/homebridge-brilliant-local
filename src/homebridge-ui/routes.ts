@@ -48,6 +48,15 @@ export async function readPanelLights(host: string, port: number, token: string,
   }
 }
 
+/** Is the request waiting in this file only the page's own quick panels refresh? (A person's "Read again" may replace that one.) */
+function waitingIsPanelsOnly(file: string): boolean {
+  try {
+    return (JSON.parse(readFileSync(file, 'utf8')) as { action?: unknown }).action === 'panels';
+  } catch {
+    return false;
+  }
+}
+
 export interface Deps {
   storagePath: string;
   discover: () => Promise<FoundPanel[]>;
@@ -471,17 +480,18 @@ export class SetupRoutes {
     return { ok: true, message: '', state };
   }
 
-  /** Asks the plugin to read the panels and switches again (a file it takes within a couple of seconds). */
-  detailsRequest(): Answer {
+  /** Asks the plugin to read the panels and switches again, or (`action: "panels"`) only the panels (a file it takes within a couple of seconds). */
+  detailsRequest(body?: Body): Answer {
     try {
       const file = join(this.d.storagePath, LIMITS_FOLDER, DETAILS_REQUEST_FILE);
+      const action = body?.action === 'panels' ? 'panels' : 'read';
       try {
-        if (Date.now() - statSync(file).mtimeMs < REQUEST_MAX_AGE_MS) throw new Error('Another request is still waiting for the plugin: try again in a moment.');
+        if (Date.now() - statSync(file).mtimeMs < REQUEST_MAX_AGE_MS && !(action === 'read' && waitingIsPanelsOnly(file))) throw new Error('Another request is still waiting for the plugin: try again in a moment.');
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       }
       const id = randomUUID();
-      writePrivate(file, JSON.stringify({ id, at: Date.now(), action: 'read' }));
+      writePrivate(file, JSON.stringify({ id, at: Date.now(), action }));
       return { ok: true, message: '', id };
     } catch (err) {
       return fail(err);

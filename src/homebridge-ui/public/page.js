@@ -769,6 +769,7 @@
   // The panel's own settings (motion thresholds, screen brightness, volumes, mute): typed values kept across redraws, one change at a time.
   const selfEdits = new Map(); // panel:key -> typed
   const selfSays = new Map(); // panel:key -> { ok, text }
+  const selfShown = new Map(); // panel:key -> { value, read }: what a change that took made it, shown until the panel is read again
   let selfBusy = false;
   async function selfChange(panel, key, value) {
     if (selfBusy) return;
@@ -790,7 +791,11 @@
         const r = answer.ok && answer.state ? answer.state.result : null;
         if (r && r.id === sent.id) {
           selfSays.set(id, { ok: r.ok, text: r.message });
-          if (r.ok) selfEdits.delete(id);
+          if (r.ok) {
+            selfEdits.delete(id);
+            const entry = ((details && details.panels) || []).find((x) => x && x.name === panel);
+            if (typeof r.value === 'number') selfShown.set(id, { value: r.value, read: entry ? entry.read || null : null });
+          }
           done = true;
         }
       }
@@ -847,8 +852,15 @@
 
   // The panel's own settings that can be changed: its motion thresholds, screen brightness, volumes and mute. One row each,
   // with what the panel shows now; the plugin checks the range, reads back, and puts the old value back if it did not take.
-  function drawPanelSelf(name, d) {
+  function drawPanelSelf(name, d, read) {
     const now = edits.panelSelfValues(d);
+    // A change that took shows at once; once the panel has been read again, what it says is shown.
+    for (const r of edits.PANEL_SELF) {
+      const kept = selfShown.get(name + ':' + r.key);
+      if (!kept) continue;
+      if ((read || null) === kept.read) now[r.key] = kept.value;
+      else selfShown.delete(name + ':' + r.key);
+    }
     const shown = edits.PANEL_SELF.filter((r) => now[r.key] !== null);
     if (!shown.length) return el('p', { class: 'small bl-muted', text: "This panel's own settings weren't shown (install its agent again on the Setup tab to see and change them)." });
     const box = el('div', { class: 'mb-2' }, el('p', { class: 'small bl-muted mb-1', text: 'Change the panel itself. It is read back after the change, and the old value is put back if it did not take. Changes can take a few seconds to show in the Brilliant app.' }));
@@ -921,7 +933,7 @@
         ...(t.modules || []).map((m) => ['Module: ' + m.name, degrees(m.c)]),
       ];
       section.append(table(['', ''], rows));
-      section.append(drawPanelSelf(p.name, d, section));
+      section.append(drawPanelSelf(p.name, d, p.read));
       if (Array.isArray(d.meshLights) && d.meshLights.length) {
         section.append(el('p', { class: 'small bl-muted mb-1', text: "The panel's own stored copy of each light's motion thresholds and of its switch's status light (read only). Compare with the switches below." }));
         section.append(table(['Light on the panel', 'No motion below', 'Motion above', 'Status light', 'Can be changed'],
@@ -1143,6 +1155,29 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
   let tab = 'setup';
   const TABS = ['setup', 'sensors', 'details', 'settings'];
   const tabButton = (name) => $('tab' + name[0].toUpperCase() + name.slice(1));
+  // While the Details tab is open, the panels are read again every few seconds (a quick read of the panels only, by the plugin)
+  // so what was changed in the Brilliant app shows without pressing "Read again". The switches are read over Bluetooth, which is slow: those stay as they are.
+  let panelsTimer = null;
+  function refreshPanelsSoon() {
+    if (panelsTimer) return;
+    panelsTimer = setTimeout(async () => {
+      panelsTimer = null;
+      if (tab !== 'details') return;
+      if (document.hidden) return refreshPanelsSoon(); // a hidden page waits; the timer goes on
+      if (!detailsBusy && !selfBusy && !tuningBusy) {
+        try {
+          const sent = await ask('/details-request', { action: 'panels' });
+          if (sent.ok) {
+            await sleep(3000);
+            if (tab === 'details') await loadDetails();
+          }
+        } catch {
+          // the next round tries again
+        }
+      }
+      if (tab === 'details') refreshPanelsSoon();
+    }, 8000);
+  }
   function showTab(which) {
     tab = which;
     for (const name of TABS) {
@@ -1156,7 +1191,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     $('bl-details').classList.toggle('d-none', which !== 'details');
     if (which === 'sensors') { loadLimits(); loadDetails().then(() => loadTuning()); }
     $('bl-tuning').classList.toggle('d-none', which !== 'sensors');
-    if (which === 'details') loadDetails();
+    if (which === 'details') { loadDetails(); refreshPanelsSoon(); }
     if (which === 'settings') homebridge.showSchemaForm();
     else homebridge.hideSchemaForm();
   }
