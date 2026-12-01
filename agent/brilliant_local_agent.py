@@ -259,9 +259,14 @@ def mesh_thresholds_of(device):
 # Never reported, whatever the panel stores under them.
 _SECRET_NAME = re.compile(r'key|token|secret|pass|wifi|ssid|credential|cert|auth|psk|iv_index|network|net_', re.I)
 _LONG_HEX = re.compile(r'^[0-9a-fA-F]{24,}$')
+# The panel's own device also holds network, account and hardware entries: only the entries about its
+# screen, lights and motion sensor are listed, and names/values that look like addresses or ids are left out.
+_OWN_ENTRY = re.compile(r'faceplate|display|screen|backlight|motion|pir|light|gangbox|lock', re.I)
+_OWN_SECRET_NAME = re.compile(r'(^|_)(ip|mac|serial|email|phone|uuid|salt|nonce|pin|user|home|house|lat|lon|zip|address|jwt|bearer|private)(_|$)', re.I)
+_OWN_ODD_VALUE = re.compile(r'^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$|^\d{1,3}(\.\d{1,3}){3}$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-|^[A-Za-z0-9+/=_-]{20,}$')
 
 
-def mesh_all_of(device, label):
+def mesh_all_of(device, label, budget=200000, own=False):
     """Everything the panel stores for the mesh switches and lights, read only: every variable's
     name and value (cut short) and whether it can be changed from outside. Anything that looks like
     a key, a password or Wi-Fi data is left out, and so is a value that is just a long hex string."""
@@ -269,17 +274,19 @@ def mesh_all_of(device, label):
     used = 0
     peripherals = getattr(device, 'peripherals', None) or {}
     for pid in sorted(peripherals)[:80]:
-        if used > 200000:  # keeps the reply well under the plugin's limit
+        if own and not _OWN_ENTRY.search(str(pid)):
+            continue
+        if used > budget:  # keeps the reply well under the plugin's limit
             break
         variables = getattr(peripherals[pid], 'variables', None) or {}
         rows = []
         for k in sorted(variables)[:60]:
             k = str(k)
-            if _SECRET_NAME.search(k):
+            if _SECRET_NAME.search(k) or (own and _OWN_SECRET_NAME.search(k)):
                 continue
             v = variables[k]
             value = str(getattr(v, 'value', v))
-            if _LONG_HEX.match(value):
+            if _LONG_HEX.match(value) or (own and _OWN_ODD_VALUE.match(value)):
                 continue
             rows.append({'k': k[:60], 'v': value[:80], 's': bool(getattr(v, 'externally_settable', False))})
             used += len(k) + len(value) + 30
@@ -479,7 +486,11 @@ class RealBus:
         data['meshLights'] = None
         data['meshAll'] = None
         # The panel's own entries (its motion sensor, screen, lights...), read only, same filter as the mesh ones.
-        data['panelAll'] = mesh_all_of(device, self._own)
+        try:
+            data['panelAll'] = mesh_all_of(device, 'own', 60000, own=True)
+        except Exception as e:  # the rest of the details are still good
+            log.debug('panel entries not read: %r', e)
+            data['panelAll'] = None
         for label in ('ble_mesh', 'mesh'):
             try:
                 async with self.read_lock:

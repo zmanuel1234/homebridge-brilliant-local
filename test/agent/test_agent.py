@@ -160,6 +160,16 @@ class MeshAll(unittest.TestCase):
         got = a.mesh_all_of(dev, 'own')
         self.assertEqual([r['k'] for r in got[0]['vars']], ['enable_screen_motion_detection', 'pir_motion_detection_low_threshold'])
         self.assertEqual([r['s'] for r in got[0]['vars']], [True, False])
+        self.assertEqual(got[0]['device'], 'own')
+
+    def test_panel_own_entries_only_screen_light_motion_and_nothing_address_like(self):
+        dev = NS(id='own', peripherals={
+            'wifi_peripheral': NS(variables={'mode': var('x')}),
+            'faceplate_peripheral': NS(variables={'ip_address': var('x'), 'owner_user': var('x'), 'mac': var('x'), 'a': var('10.0.0.5'), 'b': var('aa:bb:cc:dd:ee:ff'),
+                                                  'c': var('QUJDREVGR0hJSktMTU5PUFFSU1RV'), 'brightness': var('7', True)})})
+        got = a.mesh_all_of(dev, 'own', 60000, own=True)
+        self.assertEqual([e['id'] for e in got], ['faceplate_peripheral'])
+        self.assertEqual([r['k'] for r in got[0]['vars']], ['brightness'])
 
     def test_odd_devices(self):
         self.assertEqual(a.mesh_all_of(NS(id='mesh'), 'mesh'), [])
