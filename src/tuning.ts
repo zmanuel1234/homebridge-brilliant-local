@@ -215,6 +215,7 @@ export class DeviceTuning {
         // The radio helper drops for a few seconds now and then (it resets the Bluetooth adapter after a start): wait for it rather than refuse.
         if (req.action === 'panel-set' || req.action === 'panel-undo') {
           out = await this.changePanel(req);
+          if (!out.ok) this.o.log.warn(`Settings page: ${out.message}`);
           this.state.result = { id: req.id, ok: out.ok, message: out.message, at: this.iso() };
           this.save();
           this.busy = false;
@@ -225,6 +226,7 @@ export class DeviceTuning {
       } catch (err) {
         out = { ok: false, message: (err as Error).message };
       }
+      if (!out.ok && req.action !== 'read') this.o.log.warn(`Settings page: ${out.message}`);
       this.state.result = { id: req.id, ok: out.ok, message: out.message, at: this.iso() };
       this.save();
       this.busy = false;
@@ -307,7 +309,7 @@ export class DeviceTuning {
     entry.previous[req.key] = { value: current, at: this.iso() };
     entry.values[req.key] = target;
     entry.read = this.iso();
-    this.o.log.info(`Mesh: "${entry.name}" ${t.label.toLowerCase()} changed from ${current} to ${target} (from the settings page, experimental).`);
+    this.o.log.info(`Mesh: "${entry.name}" ${t.label.toLowerCase()} changed from ${current} to ${target} (from the settings page).`);
     const base = `"${entry.name}", ${t.label}: ${current} → ${target}.`;
     if (req.key !== 'led' || !this.o.copies) return { ok: true, message: base };
     const copy = await this.o.copies.write(entry.address, 'led', target);

@@ -178,7 +178,62 @@
     else delete m.adapter;
   }
 
+  // A one-line summary of the Details tab's last read: how many panels and switches were read, and which weren't
+  // (a panel or switch with an error, or never read). `d` is the plugin's details state.
+  function detailsSummary(d) {
+    var panels = d && Array.isArray(d.panels) ? d.panels : [];
+    var switches = d && Array.isArray(d.switches) ? d.switches : [];
+    var panelOk = function (p) { return !!(p && !p.error && p.details); };
+    var switchOk = function (x) { return !!(x && !x.error && x.read); };
+    var count = function (list, ok, one, many) {
+      return list.filter(ok).length + ' of ' + list.length + ' ' + (list.length === 1 ? one : many);
+    };
+    var parts = [];
+    if (panels.length) parts.push(count(panels, panelOk, 'panel', 'panels'));
+    if (switches.length) parts.push(count(switches, switchOk, 'switch', 'switches'));
+    var missing = panels.filter(function (p) { return !panelOk(p); }).map(function (p) { return p.name + ' (panel)'; })
+      .concat(switches.filter(function (x) { return !switchOk(x); }).map(function (x) { return x.name; }));
+    return { text: parts.length ? 'Read ' + parts.join(' and ') + '.' : '', missing: missing };
+  }
+
+  // Each panel's last read time, by name (server timestamps, so no clock of the browser is involved), and whether every
+  // panel has been read again since then (or has an error): how the page knows the plugin has re-read the panels.
+  function panelReads(d) {
+    var out = {};
+    (d && Array.isArray(d.panels) ? d.panels : []).forEach(function (p) { if (p) out[p.name] = p.read || null; });
+    return out;
+  }
+  function panelsReadSince(before, d) {
+    var panels = d && Array.isArray(d.panels) ? d.panels : [];
+    return panels.every(function (p) { return !p || !!p.error || (p.read || null) !== (before[p.name] || null); });
+  }
+
+  // The status light the panel stores for the switch of one of its lights (raw, 0-1000), from the agent's list of everything it
+  // stores (`meshAll`): the light is found by name, its switch by the id prefix they share. Null when it can't be told apart.
+  function panelLedOfLight(meshAll, lightName) {
+    if (!Array.isArray(meshAll)) return null;
+    var PREFIX = 'switch_config:';
+    var isSwitch = function (m) { return m && m.device === 'ble_mesh' && String(m.id).indexOf(PREFIX) === 0; };
+    var vars = function (m) { return Array.isArray(m.vars) ? m.vars : []; };
+    var lights = meshAll.filter(function (m) {
+      return m && m.device === 'ble_mesh' && !isSwitch(m) && m.name === lightName && vars(m).some(function (v) { return v.k === 'motion_low_threshold'; });
+    });
+    if (lights.length !== 1) return null;
+    var owners = meshAll.filter(function (m) {
+      var prefix = isSwitch(m) ? String(m.id).slice(PREFIX.length) : '';
+      return prefix.length >= 16 && String(lights[0].id).indexOf(prefix) === 0;
+    });
+    if (owners.length !== 1) return null;
+    var led = vars(owners[0]).find(function (v) { return v.k === 'status_light_max_brightness'; });
+    var n = led ? Number(led.v) : NaN;
+    return isFinite(n) ? n : null;
+  }
+
   root.BrilliantEdits = {
+    panelLedOfLight: panelLedOfLight,
+    panelReads: panelReads,
+    panelsReadSince: panelsReadSince,
+    detailsSummary: detailsSummary,
     DEFAULT_PORT: DEFAULT_PORT,
     freePanelName: freePanelName,
     nameTaken: nameTaken,
