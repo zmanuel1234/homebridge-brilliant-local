@@ -476,6 +476,8 @@ test('settings page: tabs are real tabs, the long waits show no blocking spinner
   assert.match(script, /remember: false, rememberTouched: false/, 'a panel\'s password is not kept unless asked (or one is already kept)');
   assert.match(script, /el\('details', \{ class: 'mt-2' \}\);\n\s+const gist/, 'each panel on the Details tab is a fold');
   assert.match(html, /id="bl-problem"/);
+  assert.match(html, /<ol class="small bl-muted mb-2">/, 'the panel steps are a short list, not a paragraph');
+  assert.match(html, /<summary>How it works<\/summary>/, 'the Sensors tab keeps its detail behind a fold');
   const schema = JSON.parse(schemaText) as { schema: { properties: { mesh: { properties: { pollSeconds: Record<string, unknown> } } } } };
   assert.deepEqual(schema.schema.properties.mesh.properties.pollSeconds.not, { minimum: 1, maximum: 29 }, 'the form rejects the poll times the plugin ignores');
   assert.match(html, /id="bl-unsaved"/);
