@@ -1,0 +1,39 @@
+# After a merge to main whose package.json has a new beta version (1.2.3-beta.4), creates its
+# pre-release and starts publish.yml, so a beta reaches npm without a manual step. Stable versions
+# (and anything that isn't "-beta.N") are still released by hand on GitHub. "Run workflow" does the
+# same for the version on main now, e.g. when this workflow failed (a missing CHANGELOG section).
+name: Release betas automatically
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-prerelease
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # to create the pre-release
+      actions: write    # to start publish.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            package.json
+            CHANGELOG.md
+          sparse-checkout-cone-mode: false
+      - name: Create the pre-release and start the publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/auto-prerelease.sh

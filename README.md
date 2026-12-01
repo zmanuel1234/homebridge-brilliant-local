@@ -486,7 +486,12 @@ simulated hardware (`--fake-controller`, `--fake-bus`), so the tests run them fo
 
 ### Releases
 
-The same steps as the author's other plugins: merge the version pull request, then create a GitHub
+A **beta** (`1.2.3-beta.4`) is released automatically: when a pull request that sets such a version
+is merged to `main`, `.github/workflows/auto-prerelease.yml` creates its pre-release (tag `v` + the
+version, on the merged commit; it needs the version's section in `CHANGELOG.md`, or the run fails and
+nothing is released) and starts `publish.yml` for it. **Run workflow** on it does the same for the
+version on `main` now. Any other version (a stable one, a `-rc`) is released by hand, as the author's
+other plugins are: merge the version pull request, then create a GitHub
 release with tag `v` + the version in `package.json`, on `main`, with **Set as a pre-release**
 ticked exactly for a version with a `-`. Notes can be left empty; the workflow fills them from
 `CHANGELOG.md` (`## 1.2.3 - date`, an optional one-line summary, then bullets).
