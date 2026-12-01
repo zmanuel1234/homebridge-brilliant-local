@@ -43,6 +43,15 @@ export function panelSelfProblem(key: unknown, value: unknown): string | null {
 export type MuteWhich = 'all' | 'media' | 'alert';
 export const MUTE_WHICH: readonly string[] = ['all', 'media', 'alert'];
 
+/** The volumes the page showed when the button was pressed: used only to remember a volume whose change could not be confirmed. */
+export type WasVolumes = { mediaVolume: number | null; alertVolume: number | null };
+
+export function parseWas(v: unknown): WasVolumes {
+  const ok = (x: unknown): number | null => (typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= 100 ? x : null);
+  const o = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
+  return { mediaVolume: ok(o.mediaVolume), alertVolume: ok(o.alertVolume) };
+}
+
 /** What "Mute off" puts back; null for a volume that is not remembered. */
 export interface SavedVolumes {
   mediaVolume: number | null;
@@ -64,7 +73,7 @@ export interface PanelSelfState {
 
 export type PanelSelfRequest =
   | { id: string; panel: string; action: 'set'; key: PanelSelfKey; value: number }
-  | { id: string; panel: string; action: 'mute'; on: boolean; which: MuteWhich };
+  | { id: string; panel: string; action: 'mute'; on: boolean; which: MuteWhich; was: WasVolumes };
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -83,7 +92,7 @@ export function parsePanelSelfRequest(text: string, now: number): PanelSelfReque
   if (typeof o.panel !== 'string' || !o.panel.trim() || o.panel.length > 64) return null;
   if (o.action === 'mute') {
     const which = o.which === undefined ? 'all' : o.which;
-    return typeof o.on === 'boolean' && typeof which === 'string' && MUTE_WHICH.includes(which) ? { id: o.id, panel: o.panel, action: 'mute', on: o.on, which: which as MuteWhich } : null;
+    return typeof o.on === 'boolean' && typeof which === 'string' && MUTE_WHICH.includes(which) ? { id: o.id, panel: o.panel, action: 'mute', on: o.on, which: which as MuteWhich, was: parseWas(o.was) } : null;
   }
   if (!isPanelSelfKey(o.key) || panelSelfProblem(o.key, o.value)) return null;
   return { id: o.id, panel: o.panel, action: 'set', key: o.key, value: o.value as number };
@@ -208,10 +217,14 @@ export class PanelSelf {
     const panel = this.o.panels().find((p) => p.name === req.panel);
     if (!panel) return say(false, `There is no panel called "${req.panel}".`);
     if (!panel.client.isUp) return say(false, `${req.panel} is not connected, so nothing was changed.`);
-    if (req.action === 'mute') return this.mute(req.panel, req.on, req.which, panel, say);
+    if (req.action === 'mute') return this.mute(req.panel, req.on, req.which, req.was, panel, say);
     const label = PANEL_SELF_RANGES[req.key].label;
     try {
       const r = await panel.client.ownConfig(req.key, req.value);
+      if ((req.key === 'mediaVolume' || req.key === 'alertVolume') && Object.hasOwn(this.saved, req.panel) && this.saved[req.panel][req.key] !== null) {
+        // A volume set by hand replaces what an earlier mute remembered for it.
+        this.keepSaved(req.panel, { ...this.saved[req.panel], [req.key]: null });
+      }
       this.o.log.info(`Panel settings: ${req.panel} ${label} changed from ${r.before ?? 'unknown'} to ${r.now} (from the settings page).`);
       say(true, `${req.panel}: ${label} is now ${r.now}${r.before === null ? '' : ` (was ${r.before})`}.`, r.now);
       this.o.onChanged();
@@ -227,6 +240,7 @@ export class PanelSelf {
     name: string,
     on: boolean,
     which: MuteWhich,
+    was: WasVolumes,
     panel: PanelSelfSource,
     say: (ok: boolean, message: string, value?: number, volumes?: { mediaVolume?: number; alertVolume?: number }) => void,
   ): Promise<void> {
@@ -237,37 +251,49 @@ export class PanelSelf {
       const prev = Object.hasOwn(this.saved, name) ? this.saved[name] : undefined;
       const merged: SavedVolumes = prev ? { ...prev } : { mediaVolume: null, alertVolume: null };
       let mediaBefore: number | null = null;
+      let current: 'mediaVolume' | 'alertVolume' = keys[0];
+      const wasZero: Partial<Record<'mediaVolume' | 'alertVolume', boolean>> = {};
       try {
         for (const key of keys) {
+          current = key;
           const r = await panel.client.ownConfig(key, 0);
           shown[key] = r.now;
           if (key === 'mediaVolume') mediaBefore = r.before;
-          if (r.before !== null && !(r.before === 0 && merged[key] !== null)) merged[key] = r.before;
+          wasZero[key] = r.before === 0;
+          // A volume that was already 0 is not remembered as 0 (unless an earlier mute remembered the real one).
+          if (r.before !== null && r.before !== 0) merged[key] = r.before;
           // Written at once, so a restart in the middle of this still leaves something to put back.
           if (merged.mediaVolume !== null || merged.alertVolume !== null) this.keepSaved(name, merged);
         }
       } catch (err) {
         const message = (err as Error).message;
         let rest = '';
-        if (mediaBefore !== null && mediaBefore !== 0 && shown.mediaVolume === 0 && keys.length > 1) {
+        // The panel may have written the 0 before the answer was lost: remember what the page showed for that volume.
+        const hint = was[current];
+        if (merged[current] === null && hint !== null && hint !== 0) {
+          merged[current] = hint;
+          rest = ` The ${current === 'mediaVolume' ? 'media' : 'alert'} volume may have changed: check it, and use Unmute to put it back.`;
+        }
+        if (keys.length > 1 && current !== 'mediaVolume' && mediaBefore !== null && mediaBefore !== 0 && shown.mediaVolume === 0) {
           try {
             shown.mediaVolume = (await panel.client.ownConfig('mediaVolume', mediaBefore)).now;
-            this.keepSaved(name, prev ?? null);
+            merged.mediaVolume = prev?.mediaVolume ?? null;
           } catch {
-            rest = ' The media volume is still 0: press Mute off to put it back.';
+            rest += ' The media volume is still 0: press Mute off to put it back.';
           }
         }
+        this.keepSaved(name, merged);
         this.o.log.warn(`Panel settings: ${name} mute not done: ${message}.${rest}`);
         return say(false, `${name}: mute was not done (${message}).${rest}`, undefined, shown);
       }
-      if (keys.every((k) => merged[k] === 0)) {
+      if (keys.every((k) => wasZero[k])) {
         this.keepSaved(name, prev ?? null);
-        return say(true, `${name} was already muted (both volumes 0).`, undefined, shown);
+        return say(true, `${name}: ${which === 'all' ? 'both volumes were' : which + ' volume was'} already 0.`, undefined, shown);
       }
-      const was = keys.map((k) => `${k === 'mediaVolume' ? 'media' : 'alert'} ${merged[k] ?? 'unknown'}`).join(', ');
-      this.o.log.info(`Panel settings: ${name} muted (${which === 'all' ? 'both volumes' : which + ' volume'}; they were ${was}).`);
+      const remembered = keys.filter((k) => merged[k] !== null).map((k) => `${k === 'mediaVolume' ? 'media' : 'alert'} ${merged[k]}`).join(', ') || 'nothing (they were already 0)';
+      this.o.log.info(`Panel settings: ${name} muted (${which === 'all' ? 'both volumes' : which + ' volume'}; they were ${remembered}).`);
       this.o.onChanged();
-      return say(true, `${name}: ${which === 'all' ? 'muted' : which + ' volume muted'}. Unmuting puts back ${was}.`, undefined, shown);
+      return say(true, `${name}: ${which === 'all' ? 'muted' : which + ' volume muted'}. Unmuting puts back ${remembered}.`, undefined, shown);
     }
     const saved = Object.hasOwn(this.saved, name) ? this.saved[name] : undefined;
     if (!saved || keys.every((k) => saved[k] === null)) return say(false, `${name}: no earlier volumes are saved, so set the volumes by hand.`);

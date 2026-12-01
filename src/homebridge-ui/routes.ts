@@ -12,7 +12,7 @@ import { DEFAULT_ADAPTER, DEFAULT_PANEL_PORT, isAdapter } from '../config.js';
 import type { BluetoothAdapter } from '../config.js';
 import { DETAILS_FILE, DETAILS_REQUEST_FILE, type DetailsState } from '../details.js';
 import { isPanelKey, panelValueProblem } from '../panelCopies.js';
-import { PANEL_SELF_FILE, PANEL_SELF_REQUEST_FILE, panelSelfProblem, type PanelSelfState } from '../panelSelf.js';
+import { PANEL_SELF_FILE, PANEL_SELF_REQUEST_FILE, panelSelfProblem, parseWas, type PanelSelfState } from '../panelSelf.js';
 import { TUNING_FILE, TUNING_REQUEST_FILE, tuningProblem, type TuningState } from '../tuning.js';
 import { LIMITS_FOLDER, REQUEST_FILE, REQUEST_MAX_AGE_MS, STATE_FILE, limitsProblem, writePrivate, type LimitsState } from '../limits.js';
 import { PLATFORM_NAME } from '../settings.js';
@@ -571,7 +571,7 @@ export class SetupRoutes {
         if (typeof body.on !== 'boolean') throw new Error('mute on or off?');
         const which = body.which === undefined ? 'all' : body.which;
         if (which !== 'all' && which !== 'media' && which !== 'alert') throw new Error('mute which volume?');
-        request = { id: randomUUID(), at: Date.now(), action: 'mute', panel, on: body.on, which };
+        request = { id: randomUUID(), at: Date.now(), action: 'mute', panel, on: body.on, which, was: parseWas(body.was) };
       } else {
         const problem = panelSelfProblem(body?.key, body?.value);
         if (problem) throw new Error(problem);

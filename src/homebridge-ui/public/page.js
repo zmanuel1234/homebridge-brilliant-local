@@ -773,14 +773,14 @@
   let selfBusy = false;
   // What "Mute off" will put back, per panel: kept by the plugin (so it works from any browser), read with each answer.
   let selfSaved = {};
-  async function selfChange(panel, key, value) {
+  async function selfChange(panel, key, value, was) {
     if (selfBusy) return;
     selfBusy = true;
     const id = panel + ':' + key;
     selfSays.set(id, { ok: true, text: 'Changing…' });
     renderDetails();
     try {
-      const sent = await ask('/panel-self-request', key.indexOf('mute') === 0 ? { panel, action: 'mute', on: value, which: key === 'muteMedia' ? 'media' : key === 'muteAlert' ? 'alert' : 'all' } : { panel, key, value });
+      const sent = await ask('/panel-self-request', key.indexOf('mute') === 0 ? { panel, action: 'mute', on: value, which: key === 'muteMedia' ? 'media' : key === 'muteAlert' ? 'alert' : 'all', was: was || {} } : { panel, key, value });
       if (!sent.ok) {
         selfSays.set(id, { ok: false, text: sent.message });
         return;
@@ -886,10 +886,10 @@
       const back = saved ? ' (back to ' + (saved.mediaVolume === null ? '?' : saved.mediaVolume) + ' / ' + (saved.alertVolume === null ? '?' : saved.alertVolume) + ')' : '';
       const all = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary me-2', text: off ? 'Mute off' + back : 'Mute on' });
       all.disabled = selfBusy || (off && !saved);
-      all.addEventListener('click', () => void selfChange(name, 'mute', !off));
+      all.addEventListener('click', () => void selfChange(name, 'mute', !off, { mediaVolume: now.mediaVolume, alertVolume: now.alertVolume }));
       const say = selfSays.get(name + ':mute');
       box.append(el('div', { class: 'mb-2' }, all,
-        el('span', { class: 'small bl-muted', text: (off && !saved ? 'Muted, but no earlier volumes are saved: set them by hand below. ' : '') + 'Volume 0 is mute, for the panel\'s own speaker (not Sonos or other speakers). Mute on remembers the volumes; Mute off puts them back.' }),
+        el('span', { class: 'small bl-muted', text: (off && !saved ? 'Muted, but no earlier volumes are saved: set them by hand below. ' : '') + 'Volume 0 is mute, for the panel\'s own speaker (not Sonos or other speakers). Mute on remembers the volumes; Mute off puts them back. Each volume below also has its own Mute and Unmute.' }),
         say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null));
     }
     for (const r of shown) {
@@ -922,7 +922,8 @@
         const isOff = now[r.key] === 0;
         rowMute = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary ms-1', text: isOff ? 'Unmute' + (kept !== null && kept !== undefined ? ' (' + kept + ')' : '') : 'Mute' });
         rowMute.disabled = selfBusy || (isOff && (kept === null || kept === undefined));
-        rowMute.addEventListener('click', () => void selfChange(name, muteKey, !isOff));
+        if (isOff && (kept === null || kept === undefined)) rowMute.title = 'Nothing is remembered for this volume: type the volume and press Apply.';
+        rowMute.addEventListener('click', () => void selfChange(name, muteKey, !isOff, { mediaVolume: now.mediaVolume, alertVolume: now.alertVolume }));
         rowSay = selfSays.get(name + ':' + muteKey);
       }
       body.append(el('tr', {}, el('td', { text: r.label }), el('td', { text: String(now[r.key]) }), el('td', {}, input),
