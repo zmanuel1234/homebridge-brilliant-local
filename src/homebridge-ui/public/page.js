@@ -499,6 +499,7 @@
   // The long waits for the plugin show a line with the seconds so far and a Cancel button, not Homebridge's blocking spinner.
   let cancelWait = false;
   const waitText = (since) => 'Waiting for the plugin… ' + Math.round((Date.now() - since) / 1000) + ' s';
+  const PLUGIN_SILENT = "The plugin didn't answer. It has to be running with the mesh switches turned on (Setup tab), and the Bluetooth radio service up.";
   const CANCELLED = "Stopped waiting. The plugin may still finish it: press the read button again to see.";
   for (const b of document.querySelectorAll('.bl-cancel')) b.addEventListener('click', () => { cancelWait = true; });
   const showCancel = () => { for (const b of document.querySelectorAll('.bl-cancel')) b.style.display = limitsBusy || tuningBusy || detailsBusy ? '' : 'none'; };
@@ -537,7 +538,7 @@
           return r.ok;
         }
       }
-      limitsSay(false, "The plugin didn't answer. It has to be running with the mesh switches turned on (Setup tab), and the Bluetooth radio service up.");
+      limitsSay(false, PLUGIN_SILENT);
     } finally {
       limitsBusy = false;
       renderLimits();
@@ -744,11 +745,15 @@
       box.append(el('p', { class: 'small', text: 'No readings yet. Press "Read again". The plugin has to be running with the mesh switches or a panel turned on (Setup tab); it reads a short while after it starts. For the panels, the panel agent must be installed again (Setup tab) if it was installed with an older version.' }));
       return;
     }
-    const table = (head, rows) => el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
-      el('thead', {}, el('tr', {}, ...head.map((h) => el('th', { text: h })))), el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', { text: c })))))));
+    // A table with no column titles (name and value) has no title row, and isn't stretched across the page.
+    const table = (head, rows) => el('div', { class: 'table-responsive mb-2', style: head.some(Boolean) ? '' : 'max-width: 32rem' }, el('table', { class: 'table table-sm align-middle' },
+      head.some(Boolean) ? el('thead', {}, el('tr', {}, ...head.map((h) => el('th', { text: h })))) : null, el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', { text: c })))))));
     for (const p of panels) {
       box.append(el('h6', { class: 'mt-3', text: 'Panel: ' + p.name }));
-      if (p.error) box.append(el('p', { class: 'small text-danger', text: "Couldn't read it: " + p.error + (p.read ? ' (last read ' + new Date(p.read).toLocaleString() + ')' : '') }));
+      if (p.error) {
+        box.append(el('p', { class: 'small text-danger mb-1', text: "Couldn't read it: " + p.error + (p.read ? ' (last read ' + new Date(p.read).toLocaleString() + ')' : '') }));
+        box.append(el('p', { class: 'small bl-muted', text: "Check this panel's badge on the Setup tab: its agent may need to be installed again." }));
+      }
       const d = p.details;
       if (!d) continue;
       const s = d.sensor;
@@ -768,7 +773,7 @@
         box.append(el('p', { class: 'small bl-muted', text: "The panel's stored light thresholds weren't read this time (or this agent is older: install it again on the Setup tab)." }));
       }
       if (Array.isArray(d.meshAll) && d.meshAll.length) {
-        const more = el('details', { class: 'mt-2' }, el('summary', { class: 'small', text: 'Everything the panel stores for the switches and lights (' + d.meshAll.length + ' entries, read only)' }));
+        const more = el('details', { class: 'mt-2' }, el('summary', { class: 'small', text: 'Everything the panel stores for the switches and lights (' + d.meshAll.length + (d.meshAll.length === 1 ? ' entry' : ' entries') + ', read only)' }));
         for (const m of d.meshAll) {
           more.append(el('div', { class: 'small mt-2' }, el('strong', { text: (m.name || m.id) + ' ' }), el('span', { class: 'bl-muted', text: '(' + m.device + ' / ' + m.id + ')' })));
           more.append(table(['Setting', 'Value', 'Can be changed'], m.vars.map((r) => [r.k, r.v, r.s ? 'yes' : 'no'])));
@@ -785,7 +790,8 @@
         const name = el('td', {}, el('div', { text: s.name }));
         if (s.companion) name.append(el('div', { class: 'small bl-muted', text: 'companion switch' }));
         if (s.error) name.append(el('div', { class: 'small text-danger', text: "Didn't answer" + (s.read ? ' (last read ' + new Date(s.read).toLocaleString() + ')' : '') + '.' }));
-        return el('tr', {}, name, ...cols.map(([key]) => el('td', { text: show(v[key]) })));
+        // The status light on the app's 0-100 scale, as on the Sensors tab
+        return el('tr', {}, name, ...cols.map(([key]) => el('td', { text: key === 'led' ? show(appLevel(v[key])) : show(v[key]) })));
       });
       box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
         el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), ...cols.map(([, label]) => el('th', { text: label })))), el('tbody', {}, ...rows))));
@@ -834,7 +840,7 @@
           return r.ok;
         }
       }
-      tuningSay(false, "The plugin didn't answer. It has to be running with the mesh switches turned on (Setup tab), and the Bluetooth radio service up.", target);
+      tuningSay(false, PLUGIN_SILENT, target);
     } finally {
       tuningBusy = false;
       renderSensors();

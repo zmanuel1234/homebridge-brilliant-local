@@ -446,6 +446,9 @@ test('settings page: tabs are real tabs, the long waits show no blocking spinner
   assert.match(html, /class="[^"]*bl-cancel/);
   // A save redraws a box; the control with the keyboard keeps it.
   for (const box of ['bl-panels', 'bl-switches', 'bl-limits', 'bl-panelcopy-box']) assert.match(script, new RegExp(`keepFocus\\(\\$\\('${box}'\\)`), `${box} is redrawn keeping the keyboard`);
+  // The page is tabs now: no text sends people to a "Setup card" or a "Tuning tab" that isn't there.
+  const schemaText = readFileSync(join(root, 'config.schema.json'), 'utf8');
+  for (const text of [html, script, schemaText]) assert.doesNotMatch(text, /Setup card|Tuning tab/);
   assert.match(html, /id="bl-unsaved"/);
   assert.match(script, /\$\('bl-unsaved'\)\.style\.display = 'block'/, 'a change from this page shows the unsaved note');
 });

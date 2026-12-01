@@ -5,7 +5,7 @@
   "customUi": true,
   "customUiPath": "./dist/homebridge-ui",
   "strictValidation": false,
-  "headerDisplay": "Local control of Brilliant smart switches (over Bluetooth mesh) and panels, with no Brilliant cloud. Unofficial: not affiliated with Brilliant NextGen. The Setup card above walks through everything; the [README](https://github.com/zmanuel1234/homebridge-brilliant-local#readme) has the details.",
+  "headerDisplay": "Local control of Brilliant smart switches (over Bluetooth mesh) and panels, with no Brilliant cloud. Unofficial: not affiliated with Brilliant NextGen. The Setup tab above walks through everything; the [README](https://github.com/zmanuel1234/homebridge-brilliant-local#readme) has the details.",
   "schema": {
     "type": "object",
     "required": [
@@ -27,12 +27,13 @@
         "properties": {
           "enabled": {
             "title": "Enable the mesh switches",
+            "description": "Controls the Brilliant switches over Bluetooth mesh with this computer's own radio. The Setup tab sets it up.",
             "type": "boolean",
             "default": false
           },
           "keysFile": {
             "title": "Keys file",
-            "description": "Full path of the private keys file. The Setup card fills it in (in Homebridge's storage folder); keep it readable only by the user Homebridge runs as.",
+            "description": "Full path of the private keys file. The Setup tab fills it in (in Homebridge's storage folder); keep it readable only by the user Homebridge runs as.",
             "type": "string",
             "placeholder": "/var/lib/homebridge/brilliant-local/mesh.json"
           },
@@ -62,7 +63,7 @@
           },
           "lights": {
             "title": "Light names",
-            "description": "Rename a light by its address, or add a switch the keys file doesn't list. The Setup card fills this in.",
+            "description": "Rename a light by its address, or add a switch the keys file doesn't list. The Setup tab fills this in.",
             "type": "array",
             "items": {
               "type": "object",
@@ -84,7 +85,7 @@
           },
           "motionSensors": {
             "title": "Motion sensors",
-            "description": "Shown in Home, by switch address, with their names. The Setup card fills this in.",
+            "description": "Shown in Home, by switch address, with their names. The Setup tab fills this in.",
             "type": "array",
             "items": {
               "type": "object",
@@ -114,6 +115,7 @@
           },
           "radioSocket": {
             "title": "Radio helper socket (advanced)",
+            "description": "Where the Bluetooth radio service listens. Leave as is unless told otherwise.",
             "type": "string",
             "default": "/run/brilliant-mesh/radio.sock"
           },
@@ -167,12 +169,13 @@
         "properties": {
           "enabled": {
             "title": "Enable the panels",
+            "description": "Adds each panel's own lights, through the agent the Setup tab installs on it.",
             "type": "boolean",
             "default": false
           },
           "updateMeshLights": {
             "title": "Keep the panels in step with the switches (experimental)",
-            "description": "After the plugin dims or switches a light from Home, also tell each panel, so the panel screens and the Brilliant app show the change; and when you change a switch's motion thresholds or status light on the settings page, the panels' copy of them is changed too (and the Tuning tab can change a light's dim range there). Off by default. The panel agent must be installed again (Setup tab) to support it; problems are written to the Homebridge log.",
+            "description": "After the plugin dims or switches a light from Home, also tell each panel, so the panel screens and the Brilliant app show the change. What you change on the Sensors & tuning tab (motion thresholds, status light, dim levels) is copied to the panels too. Off by default. The panel agent must be installed again (Setup tab) to support it; problems are written to the Homebridge log.",
             "type": "boolean",
             "default": false
           },
@@ -192,6 +195,7 @@
           },
           "devices": {
             "title": "Panels",
+            "description": "The Setup tab adds a panel here when it sets one up; edit one here only to change it by hand.",
             "type": "array",
             "items": {
               "type": "object",
@@ -216,11 +220,12 @@
                 },
                 "token": {
                   "title": "Agent token",
-                  "description": "The 64-character secret the agent was installed with (64 hex characters). The Setup card fills it in.",
+                  "description": "The 64-character secret the agent was installed with (64 hex characters). The Setup tab fills it in.",
                   "type": "string"
                 },
                 "motion": {
                   "title": "Show the panel's motion sensor",
+                  "description": "Adds the panel's own motion sensor to Home, named after the panel with \"Motion\" after it.",
                   "type": "boolean"
                 },
                 "hide": {

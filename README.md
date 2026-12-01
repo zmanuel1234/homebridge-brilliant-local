@@ -232,7 +232,7 @@ services do.
 
 ### 5. Settings
 
-Set it up in the plugin's settings in the Homebridge UI (the Setup card fills in most of it), or
+Set it up in the plugin's settings in the Homebridge UI (the Setup tab fills in most of it), or
 add a platform block to config.json. Then, the first time, put the plugin on its own child bridge
 and add that bridge to the Home app:
 

@@ -62,7 +62,7 @@ export class MeshLink {
     let credentials = o.credentials;
     let devices = o.devices ?? [];
     if (!credentials) {
-      if (!s.keysFile) throw new Error('no keys file is set: set up a panel on the settings page (Setup card), or enter the keys file');
+      if (!s.keysFile) throw new Error('no keys file is set: set up a panel on the settings page (Setup tab), or enter the keys file');
       const loaded = loadKeysFile(s.keysFile);
       if (loaded.warning) o.log.warn(`Mesh: ${loaded.warning}`);
       for (const problem of loaded.deviceProblems) o.log.warn(`Mesh: ${problem}.`);
