@@ -253,6 +253,34 @@ def mesh_thresholds_of(device):
     return out[:40]
 
 
+# Never reported, whatever the panel stores under them.
+_SECRET_NAME = re.compile(r'key|token|secret|pass|wifi|ssid|credential|cert|auth|psk|iv_index|network|net_', re.I)
+_LONG_HEX = re.compile(r'^[0-9a-fA-F]{24,}$')
+
+
+def mesh_all_of(device, label):
+    """Everything the panel stores for the mesh switches and lights, read only: every variable's
+    name and value (cut short) and whether it can be changed from outside. Anything that looks like
+    a key, a password or Wi-Fi data is left out, and so is a value that is just a long hex string."""
+    out = []
+    peripherals = getattr(device, 'peripherals', None) or {}
+    for pid in sorted(peripherals)[:60]:
+        variables = getattr(peripherals[pid], 'variables', None) or {}
+        rows = []
+        for k in sorted(variables)[:60]:
+            k = str(k)
+            if _SECRET_NAME.search(k):
+                continue
+            v = variables[k]
+            value = str(getattr(v, 'value', v))
+            if _LONG_HEX.match(value):
+                continue
+            rows.append({'k': k[:60], 'v': value[:80], 's': bool(getattr(v, 'externally_settable', False))})
+        if rows:
+            out.append({'device': label, 'id': str(pid)[:40], 'name': _display_name(peripherals[pid]).strip()[:60], 'vars': rows})
+    return out
+
+
 def check_set(snapshot, load_id, on=None, level=None):
     """The bus variables to set for a request, or an error message. Only "on" and "intensity",
     only on this panel's own LIGHT loads."""
@@ -391,13 +419,18 @@ class RealBus:
             # Short: a light command arriving meanwhile waits behind this read.
             device = await asyncio.wait_for(self._obs.get_device(self._own), 2)
         data = details_of(device)
-        try:
-            async with self.read_lock:
-                mesh = await asyncio.wait_for(self._obs.get_device('ble_mesh'), 2)
-            data['meshLights'] = mesh_thresholds_of(mesh)
-        except Exception as e:  # the rest of the details are still good
-            log.debug('mesh thresholds not read: %r', e)
-            data['meshLights'] = None
+        data['meshLights'] = None
+        data['meshAll'] = None
+        for label in ('ble_mesh', 'mesh'):
+            try:
+                async with self.read_lock:
+                    mesh = await asyncio.wait_for(self._obs.get_device(label), 2)
+            except Exception as e:  # the rest of the details are still good
+                log.debug('%s not read: %r', label, e)
+                continue
+            data['meshAll'] = (data['meshAll'] or []) + mesh_all_of(mesh, label)
+            if label == 'ble_mesh':
+                data['meshLights'] = mesh_thresholds_of(mesh)
         return data
 
     def refresh_soon(self, delay):
@@ -545,6 +578,7 @@ class FakeBus:
             'sensor': {'low': 14.0, 'high': 25.0, 'level': 7.0, 'levelOn': False, 'screen': True, 'lights': False},
             'temps': {'cpu': 39.0, 'faceplateMin': 34.4, 'faceplateMax': 41.9, 'modules': [{'name': 'Test Light', 'c': 44.3}, {'name': 'Test Lamp', 'c': 37.9}]},
             'meshLights': [{'name': 'Test Mesh', 'low': 20, 'high': 70, 'lowSet': True, 'highSet': True}],
+            'meshAll': [{'device': 'ble_mesh', 'id': 'x1', 'name': 'Test Mesh', 'vars': [{'k': 'motion_low_threshold', 'v': '20', 's': True}]}],
         }
 
     async def mesh_set(self, name, values):

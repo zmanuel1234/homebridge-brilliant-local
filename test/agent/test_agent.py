@@ -140,6 +140,26 @@ class MeshThresholds(unittest.TestCase):
         self.assertEqual(a.mesh_thresholds_of(NS(id='ble_mesh')), [])
 
 
+class MeshAll(unittest.TestCase):
+    def test_everything_but_keys_passwords_and_long_hex(self):
+        dev = NS(id='mesh', peripherals={'switch_config:ab': NS(peripheral_type=0, status=1, variables={
+            'display_name': var('Den', True), 'status_light_max_brightness': var('500', True),
+            'captouch_btn00_tuning_param': var('x' * 200), 'app_key': var('1' * 32), 'wifi_ssid': var('home'),
+            'seed': var('ab' * 20), 'net_key_index': var('0')})})
+        got = a.mesh_all_of(dev, 'mesh')
+        self.assertEqual(got[0]['device'], 'mesh')
+        names = [r['k'] for r in got[0]['vars']]
+        self.assertEqual(names, ['captouch_btn00_tuning_param', 'display_name', 'status_light_max_brightness'])
+        self.assertEqual(len(got[0]['vars'][0]['v']), 80)
+        text = json.dumps(got)
+        for bad in ('home', '1' * 32, 'ab' * 20):
+            self.assertNotIn(bad, text)
+
+    def test_odd_devices(self):
+        self.assertEqual(a.mesh_all_of(NS(id='mesh'), 'mesh'), [])
+        self.assertEqual(a.mesh_all_of(NS(id='mesh', peripherals={'p': NS(variables={})}), 'mesh'), [])
+
+
 class MeshUpdate(unittest.TestCase):
     def test_only_on_and_intensity_with_sane_values(self):
         self.assertEqual(a.check_mesh_set('Hallway Living', True, None), ({'on': '1'}, None))

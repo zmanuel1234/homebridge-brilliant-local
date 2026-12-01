@@ -793,6 +793,14 @@
         } else if (d.meshLights === null) {
           box.append(el('p', { class: 'small bl-muted', text: "The panel's stored light thresholds weren't read this time (or this agent is older: install it again on the Setup tab)." }));
         }
+        if (Array.isArray(d.meshAll) && d.meshAll.length) {
+          const more = el('details', { class: 'mt-2' }, el('summary', { class: 'small', text: 'Everything the panel stores for the switches and lights (' + d.meshAll.length + ' entries, read only)' }));
+          for (const m of d.meshAll) {
+            more.append(el('div', { class: 'small mt-2' }, el('strong', { text: (m.name || m.id) + ' ' }), el('span', { class: 'bl-muted', text: '(' + m.device + ' / ' + m.id + ')' })));
+            more.append(table(['Setting', 'Value', 'Can be changed'], m.vars.map((r) => [r.k, r.v, r.s ? 'yes' : 'no'])));
+          }
+          box.append(more);
+        }
       }
       if (switches.length) {
         box.append(el('h6', { class: 'mt-3', text: 'Switches' }));

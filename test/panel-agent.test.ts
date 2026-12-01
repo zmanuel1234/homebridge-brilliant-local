@@ -104,6 +104,7 @@ test('agent: details are a read: the panel\'s own sensor and temperatures, nothi
     assert.equal(d.temps.cpu, 39);
     assert.deepEqual(d.temps.modules.map((m) => m.name), ['Test Light', 'Test Lamp']);
     assert.deepEqual(d.meshLights, [{ name: 'Test Mesh', low: 20, high: 70, lowSet: true, highSet: true }]);
+    assert.equal(d.meshAll?.[0].vars[0].k, 'motion_low_threshold');
   } finally {
     client.close();
     agent.kill();
