@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0-beta.27 - 2026-12-01
+
+The Details and Settings tabs are tidier, and the texts name the tabs as they are now.
+
+- Details: the name-and-value tables have no empty title row and are not stretched across the page; the status light is on the app's 0 to 100 scale, as on the Sensors & tuning tab; "1 entry"; a panel that couldn't be read says where to look.
+- Settings: every setting now has a short description (they were missing on Enable the mesh switches, Enable the panels, the radio helper socket and the panel's motion sensor), and the texts say "Setup tab" and "Sensors & tuning tab" (they said "Setup card" and "Tuning tab").
+- Development only: one shared text for the plugin not answering.
+
 ## 0.2.0-beta.26 - 2026-12-01
 
 The settings page is easier to use, and its Setup badges no longer get stale.
