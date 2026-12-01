@@ -257,6 +257,12 @@ export class SensorLimits {
     this.timer.unref();
   }
 
+  /** The hourly quiet read (the platform calls it, one module after another): follows changes made in the Brilliant app. */
+  async refresh(): Promise<void> {
+    if (this.stopped || this.queued > 0 || !this.o.isUp()) return;
+    await this.run(async () => void (await this.readAll(true)));
+  }
+
   stop(): void {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
@@ -342,7 +348,8 @@ export class SensorLimits {
     return { low, high };
   }
 
-  private async readAll(): Promise<{ failed: number; skipped: number }> {
+  /** `quiet`: the hourly read, which says (once) when a sensor's thresholds are not what they were. */
+  private async readAll(quiet = false): Promise<{ failed: number; skipped: number }> {
     let failed = 0;
     let skipped = 0;
     for (const entry of this.state.sensors) {
@@ -352,6 +359,9 @@ export class SensorLimits {
       }
       try {
         const { low, high } = await this.readLimits(entry.address, 3);
+        if (quiet && entry.read && (entry.low !== low || entry.high !== high)) {
+          this.o.log.info(`Mesh: "${entry.name}" (${entry.address}) now has motion thresholds ${low}/${high} (they were ${entry.low}/${entry.high}): changed in the Brilliant app?`);
+        }
         entry.low = low;
         entry.high = high;
         entry.read = this.iso();

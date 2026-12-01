@@ -33,6 +33,18 @@ interface MeshQueue {
 }
 
 export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
+  private async refreshAll(): Promise<void> {
+    if (this.stopped || !this.mesh?.isUp) return;
+    for (const step of [() => this.mesh?.refreshLimits(), () => this.details?.refresh(), () => this.tuning?.refresh()]) {
+      if (this.stopped) return;
+      try {
+        await step();
+      } catch (err) {
+        this.log.debug(`Refresh: ${(err as Error).message}`);
+      }
+    }
+  }
+
   /** Accessories Homebridge restored from its cache, by UUID. */
   public readonly accessories = new Map<string, PlatformAccessory>();
   public readonly settings: BrilliantLocalSettings;
@@ -51,6 +63,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private meshTellOk = new Set<string>();
   private readonly meshQueues: MeshQueue[] = [];
   private stopped = false;
+  private refreshTimer: NodeJS.Timeout | undefined;
   private copies: PanelCopies | null = null;
   private readonly panelLights = new Map<string, PanelLight>();
   private readonly panelMotion = new Map<string, PanelMotion>();
@@ -183,6 +196,9 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         this.tuning = new DeviceTuning({ dir: join(this.api.user.storagePath(), LIMITS_FOLDER), switches: link.sensors, client: link.client ?? null, isUp: () => !!link.isUp, log: this.log, copies: this.copies, onPanelsChanged: () => this.details?.onPanelUp() });
         this.tuning.start();
       }
+      // Once an hour, follow what was changed in the Brilliant app: one read after another, so they never collide on a switch.
+      this.refreshTimer = setInterval(() => void this.refreshAll(), 3_600_000);
+      this.refreshTimer.unref?.();
     }
 
     // Accessories from earlier settings (or versions) that aren't wanted any more.
@@ -444,6 +460,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         this.log.debug(`Stopping: ${(err as Error).message}`);
       }
     };
+    if (this.refreshTimer) clearInterval(this.refreshTimer);
     each(() => this.details?.stop());
     each(() => this.tuning?.stop());
     for (const client of this.panelClients) each(() => client.close());

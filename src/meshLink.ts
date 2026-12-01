@@ -54,6 +54,7 @@ export class MeshLink {
   private pollTimer: NodeJS.Timeout | null = null;
   private polling = false;
   private stopped = false;
+  private shapeSaid = '';
   private readonly pollGapMs: number;
 
   /** Throws (with a message fit for the log) when the keys file can't be used. */
@@ -119,6 +120,16 @@ export class MeshLink {
       if (o.credentials || !s.keysFile) return; // devices were handed in: nothing to read again
       try {
         const now = loadKeysFile(s.keysFile).devices;
+        // A different set of switches (the panel was read again since this started): said once, it needs a restart.
+        const shape = (list: { address: number; role: string }[]): string => list.map((d) => `${d.address}:${d.role}`).sort().join(',');
+        if (now.length && shape(now) !== shape(devices) && shape(now) !== this.shapeSaid) {
+          this.shapeSaid = shape(now);
+          const added = now.filter((d) => !devices.some((x) => x.address === d.address)).map((d) => d.name ?? d.address);
+          const removed = devices.filter((d) => !now.some((x) => x.address === d.address)).map((d) => d.name ?? d.address);
+          const roles = now.filter((d) => devices.some((x) => x.address === d.address && x.role !== d.role)).map((d) => d.name ?? d.address);
+          const bits = [added.length ? `added: ${added.join(', ')}` : '', removed.length ? `no longer listed: ${removed.join(', ')}` : '', roles.length ? `light or companion changed: ${roles.join(', ')}` : ''].filter(Boolean);
+          o.log.warn(`Mesh: the keys file now lists different switches (${bits.join('; ')}). Restart the plugin's child bridge (or Homebridge) to use them.`);
+        }
         for (const d of now) {
           if (!d.name) continue;
           const before = this.brilliantNames.get(d.address);
@@ -174,6 +185,11 @@ export class MeshLink {
     if (this.o.settings.pollSeconds > 0) {
       this.pollTimer = setInterval(() => void this.poll(), this.o.settings.pollSeconds * 1000);
     }
+  }
+
+  /** The hourly quiet re-read of the motion thresholds (the platform runs it, one module after another). */
+  async refreshLimits(): Promise<void> {
+    await this.limits?.refresh();
   }
 
   stop(): void {

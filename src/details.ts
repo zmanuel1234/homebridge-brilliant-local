@@ -184,6 +184,12 @@ export class DeviceDetails {
     this.panelTimer.unref();
   }
 
+  /** The hourly quiet read (the platform calls it, one module after another): follows changes made in the Brilliant app. */
+  async refresh(): Promise<void> {
+    if (this.stopped || this.queued > 0 || !this.o.isUp()) return;
+    await this.run(async () => void (await this.readSwitches(true)));
+  }
+
   stop(): void {
     this.stopped = true;
     for (const t of [this.timer, this.panelTimer]) if (t) clearInterval(t);
@@ -267,7 +273,8 @@ export class DeviceDetails {
     }
   }
 
-  private async readSwitches(): Promise<{ failed: number }> {
+  /** `quiet`: the hourly read: a switch that doesn't answer once keeps its last reading, without an error. */
+  private async readSwitches(quiet = false): Promise<{ failed: number }> {
     let failed = 0;
     if (!this.o.client) return { failed };
     for (const entry of this.state.switches) {
@@ -287,7 +294,7 @@ export class DeviceDetails {
         entry.values[d.key] = d.kind === 'bool' ? v !== 0 : d.kind === 'signed' ? signed16(v) : v;
       }
       if (answered === 0) {
-        entry.error = "didn't answer";
+        if (!(quiet && entry.read)) entry.error = "didn't answer";
         failed++;
       } else {
         entry.read = this.iso();

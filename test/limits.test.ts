@@ -100,6 +100,23 @@ test('limits: after the radio comes up it reads every sensor, a companion too, a
   assert.equal(statSync(join(dir, STATE_FILE)).mode & 0o777, 0o600);
 });
 
+test('limits: the sensors are read again by the hourly refresh, so a change made in the Brilliant app shows up (and is said once)', async () => {
+  const { mesh, limits, state, dir, infos } = setup();
+  const sw = mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76 } });
+  mesh.addSwitch(55, { properties: { 0x05: 25, 0x06: 63 } });
+  limits.start();
+  limits.onRadioUp();
+  await until(() => existsSync(join(dir, STATE_FILE)) && state().sensors.every((s) => s.low !== null));
+  assert.deepEqual(infos.filter((m) => /changed in the Brilliant app/.test(m)), [], 'the first reading is not a change');
+  sw.properties![0x05] = 20;
+  sw.properties![0x06] = 70;
+  await limits.refresh();
+  assert.deepEqual([state().sensors[0].low, state().sensors[0].high], [20, 70]);
+  await limits.refresh();
+  limits.stop();
+  assert.equal(infos.filter((m) => /"Hallway Bedroom" \(52\) now has motion thresholds 20\/70 \(they were 36\/76\): changed in the Brilliant app\?/.test(m)).length, 1);
+});
+
 test('limits: a sensor that does not answer is marked, the others still read', async () => {
   const { mesh, limits, state, dir, send } = setup();
   mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76 } });
