@@ -605,7 +605,7 @@
     $('bl-limits-when').textContent = limits && limits.updated ? 'Updated ' + new Date(limits.updated).toLocaleString() : '';
     const sensors = limits && Array.isArray(limits.sensors) ? limits.sensors : [];
     if (!sensors.length) {
-      box.append(el('p', { class: 'small' }, 'No readings yet. Press "Read from the switches and panels". The plugin has to be running with the mesh switches turned on and the Bluetooth radio service up: finish the ', tabLink('setup', 'Setup tab'), ' first (the radio, one panel read), press Save and restart the plugin\'s child bridge. It reads the thresholds a short while after it starts.'));
+      box.append(el('p', { class: 'small' }, 'No readings yet. Press "Read from the switches and panels". The plugin has to be running with the mesh switches turned on and the Bluetooth radio service up: finish the ', tabLink('setup', 'Setup tab'), ' first (the radio, one panel read), press Save and restart the plugin\'s child bridge. It reads the thresholds a short while after it starts, then about once an hour.'));
       return;
     }
     const tuningOf = (address) => (tuning && Array.isArray(tuning.switches) ? tuning.switches.find((t) => t.address === address) : null);
@@ -789,7 +789,7 @@
     const panels = details && Array.isArray(details.panels) ? details.panels : [];
     const switches = details && Array.isArray(details.switches) ? details.switches : [];
     if (!panels.length && !switches.length) {
-      box.append(el('p', { class: 'small' }, 'No readings yet. Press "Read again". The plugin has to be running with the mesh switches or a panel turned on (', tabLink('setup', 'Setup tab'), '): press Save and restart the plugin\'s child bridge; it reads a short while after it starts. For the panels, the panel agent must be installed again on the Setup tab if it was installed with an older version.'));
+      box.append(el('p', { class: 'small' }, 'No readings yet. Press "Read again". The plugin has to be running with the mesh switches or a panel turned on (', tabLink('setup', 'Setup tab'), '): press Save and restart the plugin\'s child bridge; it reads a short while after it starts, then about once an hour. For the panels, the panel agent must be installed again on the Setup tab if it was installed with an older version.'));
       return;
     }
     // A table with no column titles (name and value) has no title row, and isn't stretched across the page.

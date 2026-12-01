@@ -94,8 +94,6 @@ export interface DeviceTuningOptions {
   isUp: () => boolean;
   log: Pick<Logging, 'info' | 'warn' | 'debug'>;
   pollMs?: number;
-  /** How often the switches' values are read again, quietly, to follow changes made in the Brilliant app (default 62 min; 0 = never). */
-  refreshEveryMs?: number;
   /** How long a request waits for the radio to come back before it's refused (default 15 s). */
   radioWaitMs?: number;
   /** The panels' copies of a switch's settings, kept in step (experimental); absent when that option is off. */
@@ -112,7 +110,6 @@ export class DeviceTuning {
   private readonly requestFile: string;
   private readonly state: TuningState;
   private timer: NodeJS.Timeout | undefined;
-  private refreshTimer: NodeJS.Timeout | undefined;
   private busy = false;
   private stopped = false;
 
@@ -180,26 +177,24 @@ export class DeviceTuning {
       }
     }, this.o.pollMs ?? 2000);
     this.timer.unref();
-    const every = this.o.refreshEveryMs ?? 3_720_000;
-    if (every > 0) {
-      this.refreshTimer = setInterval(() => {
-        // Not while a request is being done, and not without the radio.
-        if (this.stopped || this.busy || !this.o.client || !this.o.isUp()) return;
-        this.busy = true;
-        this.readAll()
-          .catch((err) => this.o.log.debug(`Tuning: ${(err as Error).message}`))
-          .finally(() => {
-            this.busy = false;
-          });
-      }, every);
-      this.refreshTimer.unref();
+  }
+
+  /** The hourly quiet read (the platform calls it, one module after another): follows changes made in the Brilliant app. */
+  async refresh(): Promise<void> {
+    if (this.stopped || this.busy || !this.o.client || !this.o.isUp()) return;
+    this.busy = true;
+    try {
+      await this.readAll(true);
+    } catch (err) {
+      this.o.log.debug(`Tuning: ${(err as Error).message}`);
+    } finally {
+      this.busy = false;
     }
   }
 
   stop(): void {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
-    if (this.refreshTimer) clearInterval(this.refreshTimer);
   }
 
   private check(): void {
@@ -236,7 +231,8 @@ export class DeviceTuning {
     })();
   }
 
-  private async readEntry(entry: TuningEntry, attempts: number): Promise<boolean> {
+  /** `quiet`: the hourly read: a switch that doesn't answer keeps its last reading, without an error. */
+  private async readEntry(entry: TuningEntry, attempts: number, quiet = false): Promise<boolean> {
     let answered = 0;
     for (const t of TUNABLES) {
       try {
@@ -248,7 +244,7 @@ export class DeviceTuning {
       await pause(100);
     }
     if (answered === 0) {
-      entry.error = "didn't answer";
+      if (!(quiet && entry.read)) entry.error = "didn't answer";
       return false;
     }
     entry.read = this.iso();
@@ -256,11 +252,11 @@ export class DeviceTuning {
     return true;
   }
 
-  private async readAll(): Promise<{ ok: boolean; message: string }> {
+  private async readAll(quiet = false): Promise<{ ok: boolean; message: string }> {
     let failed = 0;
     for (const e of this.state.switches) {
       if (!this.o.isUp()) break;
-      if (!(await this.readEntry(e, 1))) failed++;
+      if (!(await this.readEntry(e, quiet ? 3 : 1, quiet))) failed++;
       this.save();
     }
     return failed ? { ok: false, message: `${failed} of ${this.state.switches.length} switches didn't answer.` } : { ok: true, message: 'Read all the switches.' };

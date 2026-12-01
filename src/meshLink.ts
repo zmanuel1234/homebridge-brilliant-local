@@ -187,6 +187,11 @@ export class MeshLink {
     }
   }
 
+  /** The hourly quiet re-read of the motion thresholds (the platform runs it, one module after another). */
+  async refreshLimits(): Promise<void> {
+    await this.limits?.refresh();
+  }
+
   stop(): void {
     this.stopped = true;
     if (this.pollTimer) clearInterval(this.pollTimer);

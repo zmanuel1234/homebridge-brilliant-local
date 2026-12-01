@@ -53,7 +53,6 @@ function setup(panelBehaviour: 'ok' | 'fail' = 'ok') {
     pollMs: 10,
     startDelayMs: 10,
     panelDelayMs: 10,
-    switchesEveryMs: 60,
   });
   const state = (): DetailsState => JSON.parse(readFileSync(join(dir, DETAILS_FILE), 'utf8')) as DetailsState;
   const send = async (): Promise<NonNullable<DetailsState['result']>> => {
@@ -101,7 +100,7 @@ test('details: reads the switches (signed temperature, flags) and the panels, an
   for (const sw of mesh.switches.values()) assert.equal(sw.properties?.[0x27], undefined);
 });
 
-test('details: the switches are read again now and then, so a change made in the Brilliant app shows up', async () => {
+test('details: the switches are read again by the hourly refresh, so a change made in the Brilliant app shows up', async () => {
   const { mesh, details, state, dir } = setup();
   const sw = mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76, 0x07: 80 } });
   mesh.addSwitch(55, { properties: { 0x05: 25, 0x06: 63 } });
@@ -110,7 +109,14 @@ test('details: the switches are read again now and then, so a change made in the
   await until(() => existsSync(join(dir, DETAILS_FILE)) && state().switches.every((e) => e.read));
   assert.equal(state().switches[0].values.led, 80);
   sw.properties![0x07] = 300;
-  await until(() => state().switches[0].values.led === 300);
+  await details.refresh();
+  assert.equal(state().switches[0].values.led, 300);
+  // A switch that drops one answer keeps its last reading, without an error
+  mesh.isUp = true;
+  sw.properties = {};
+  await details.refresh();
+  assert.equal(state().switches[0].values.led, 300);
+  assert.equal(state().switches[0].error, undefined);
   details.stop();
 });
 

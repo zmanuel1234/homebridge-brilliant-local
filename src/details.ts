@@ -90,8 +90,6 @@ export interface DeviceDetailsOptions {
   log: Pick<Logging, 'info' | 'warn' | 'debug'>;
   /** How often the request file is looked for (default 2 s). */
   pollMs?: number;
-  /** How often the switches are read again, quietly, to follow changes made in the Brilliant app (default 61 min, so it doesn't start with the thresholds' read; 0 = never). */
-  switchesEveryMs?: number;
   /** How long after the radio comes up the switches are read (default 45 s, after the thresholds). */
   startDelayMs?: number;
   /** How long after a panel connects it is read (default 3 s). */
@@ -111,7 +109,6 @@ export class DeviceDetails {
   private timer: NodeJS.Timeout | undefined;
   private panelTimer: NodeJS.Timeout | undefined;
   private startTimer: NodeJS.Timeout | undefined;
-  private switchTimer: NodeJS.Timeout | undefined;
   private panelSoon: NodeJS.Timeout | undefined;
   private chain: Promise<void> = Promise.resolve();
   private queued = 0;
@@ -185,18 +182,17 @@ export class DeviceDetails {
     this.timer.unref();
     this.panelTimer = setInterval(() => void this.run(async () => void (await this.readPanels())), this.o.panelEveryMs ?? 600_000);
     this.panelTimer.unref();
-    const every = this.o.switchesEveryMs ?? 3_660_000;
-    if (every > 0) {
-      this.switchTimer = setInterval(() => {
-        if (!this.stopped && this.queued === 0 && this.o.isUp()) void this.run(async () => void (await this.readSwitches()));
-      }, every);
-      this.switchTimer.unref();
-    }
+  }
+
+  /** The hourly quiet read (the platform calls it, one module after another): follows changes made in the Brilliant app. */
+  async refresh(): Promise<void> {
+    if (this.stopped || this.queued > 0 || !this.o.isUp()) return;
+    await this.run(async () => void (await this.readSwitches(true)));
   }
 
   stop(): void {
     this.stopped = true;
-    for (const t of [this.timer, this.panelTimer, this.switchTimer]) if (t) clearInterval(t);
+    for (const t of [this.timer, this.panelTimer]) if (t) clearInterval(t);
     for (const t of [this.startTimer, this.panelSoon]) if (t) clearTimeout(t);
   }
 
@@ -277,7 +273,8 @@ export class DeviceDetails {
     }
   }
 
-  private async readSwitches(): Promise<{ failed: number }> {
+  /** `quiet`: the hourly read: a switch that doesn't answer once keeps its last reading, without an error. */
+  private async readSwitches(quiet = false): Promise<{ failed: number }> {
     let failed = 0;
     if (!this.o.client) return { failed };
     for (const entry of this.state.switches) {
@@ -297,7 +294,7 @@ export class DeviceDetails {
         entry.values[d.key] = d.kind === 'bool' ? v !== 0 : d.kind === 'signed' ? signed16(v) : v;
       }
       if (answered === 0) {
-        entry.error = "didn't answer";
+        if (!(quiet && entry.read)) entry.error = "didn't answer";
         failed++;
       } else {
         entry.read = this.iso();

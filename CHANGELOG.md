@@ -4,7 +4,7 @@
 
 Changes made in the Brilliant app are followed.
 
-- The plugin reads the switches again about once an hour (the motion thresholds, the status light and the Details values; each a little apart from the others, and only when the radio is up and nothing else is being read), so the Sensors & tuning and Details tabs follow changes made in the Brilliant app without pressing Read. A change in a sensor's thresholds is written to the log once.
+- The plugin reads the switches again about once an hour (not a setting), the motion thresholds, then the Details values, then the status light, one after another so they never collide on a switch, and only when the radio is up and nothing else is being read. A switch that misses one quiet read keeps its last values without an error, so the Sensors & tuning and Details tabs follow changes made in the Brilliant app without pressing Read. A change in a sensor's thresholds is written to the log once.
 - When the radio reconnects and the keys file now lists different switches (a panel was read again since the plugin started), the log says what was added, removed or changed and that the plugin's child bridge needs a restart.
 
 ## 0.2.0-beta.35 - 2026-12-01

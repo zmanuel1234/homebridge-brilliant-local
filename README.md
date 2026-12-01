@@ -305,7 +305,7 @@ too, not the ones you hide) with its **threshold for no motion** and **threshold
 the same two as in the Brilliant app (the app's "Motion Sensitivity" screen). Type new values and press **Apply**: the plugin writes them to the switch, reads
 them back to be sure they took (and puts the old ones back if they didn't), and keeps the ones
 before the change, so **Undo** goes back. **Read from the switches** reads them again. The plugin
-reads them a short while after it starts, so the plugin and the Bluetooth radio service have to be
+reads them a short while after it starts and then about once an hour (so changes made in the Brilliant app show up), so the plugin and the Bluetooth radio service have to be
 running. Only these two settings are ever written; the one for no motion must be below the one for motion. The page and the
 plugin pass requests through two small files in the plugin's folder in Homebridge's storage
 (`sensor-limits.json` and `limits-request.json`); a request the plugin doesn't pick up within a
