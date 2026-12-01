@@ -333,7 +333,7 @@ pick up within a minute is dropped.
 both show. It covers the panel's own speaker only, not Sonos or other speakers. *Mute on* sets media and alert volume
 to 0 and the plugin remembers what they were in `panel-volumes.json` (private, in its storage folder, so it works from
 any browser and after a restart); *Mute off* puts them back. If setting the second volume fails, the first is put
-back; if that fails too, the button reads *Mute off* so you can finish.
+back; if that fails too, the button reads *Mute off* so you can finish. The media and alert volume rows also have their own *Mute* / *Unmute* button, each remembering its own volume, for when you want only one of them silent.
 
 While the Details tab is open the page reads the panels again every few seconds, so what you change in the Brilliant app shows up there; the switches are read over Bluetooth only when you press **Read again** and about once an hour.
 

@@ -569,7 +569,9 @@ export class SetupRoutes {
       let request: Record<string, unknown>;
       if (body?.action === 'mute') {
         if (typeof body.on !== 'boolean') throw new Error('mute on or off?');
-        request = { id: randomUUID(), at: Date.now(), action: 'mute', panel, on: body.on };
+        const which = body.which === undefined ? 'all' : body.which;
+        if (which !== 'all' && which !== 'media' && which !== 'alert') throw new Error('mute which volume?');
+        request = { id: randomUUID(), at: Date.now(), action: 'mute', panel, on: body.on, which };
       } else {
         const problem = panelSelfProblem(body?.key, body?.value);
         if (problem) throw new Error(problem);

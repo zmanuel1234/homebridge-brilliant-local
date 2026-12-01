@@ -780,12 +780,12 @@
     selfSays.set(id, { ok: true, text: 'Changing…' });
     renderDetails();
     try {
-      const sent = await ask('/panel-self-request', key === 'mute' ? { panel, action: 'mute', on: value } : { panel, key, value });
+      const sent = await ask('/panel-self-request', key.indexOf('mute') === 0 ? { panel, action: 'mute', on: value, which: key === 'muteMedia' ? 'media' : key === 'muteAlert' ? 'alert' : 'all' } : { panel, key, value });
       if (!sent.ok) {
         selfSays.set(id, { ok: false, text: sent.message });
         return;
       }
-      const end = Date.now() + (key === 'mute' ? 110000 : 60000);
+      const end = Date.now() + (key.indexOf('mute') === 0 ? 110000 : 60000);
       let done = false;
       while (Date.now() < end && !done) {
         await sleep(1000);
@@ -796,7 +796,7 @@
           selfSaved = (answer.state && answer.state.saved) || {};
           const entry = ((details && details.panels) || []).find((x) => x && x.name === panel);
           const read = entry ? entry.read || null : null;
-          if (r.ok && key !== 'mute') {
+          if (r.ok && key.indexOf('mute') !== 0) {
             selfEdits.delete(id);
             if (typeof r.value === 'number') selfShown.set(id, { value: r.value, read });
           }
@@ -913,8 +913,21 @@
         void selfChange(name, r.key, v);
       });
       const say = selfSays.get(id);
+      // The two volumes each get their own Mute / Unmute (what Unmute puts back is remembered by the plugin).
+      let rowMute = null;
+      let rowSay = null;
+      if (r.key === 'mediaVolume' || r.key === 'alertVolume') {
+        const muteKey = r.key === 'mediaVolume' ? 'muteMedia' : 'muteAlert';
+        const kept = Object.prototype.hasOwnProperty.call(selfSaved, name) ? selfSaved[name][r.key] : null;
+        const isOff = now[r.key] === 0;
+        rowMute = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary ms-1', text: isOff ? 'Unmute' + (kept !== null && kept !== undefined ? ' (' + kept + ')' : '') : 'Mute' });
+        rowMute.disabled = selfBusy || (isOff && (kept === null || kept === undefined));
+        rowMute.addEventListener('click', () => void selfChange(name, muteKey, !isOff));
+        rowSay = selfSays.get(name + ':' + muteKey);
+      }
       body.append(el('tr', {}, el('td', { text: r.label }), el('td', { text: String(now[r.key]) }), el('td', {}, input),
-        el('td', {}, apply, say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null)));
+        el('td', {}, apply, rowMute, say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null,
+          rowSay ? el('div', { class: 'small ' + (rowSay.ok ? 'bl-muted' : 'text-danger'), text: rowSay.text }) : null)));
     }
     box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
       el('thead', {}, el('tr', {}, el('th', { text: 'Setting' }), el('th', { text: 'Now' }), el('th', { text: 'New value' }), el('th', {}))), body)));

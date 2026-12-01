@@ -39,6 +39,10 @@ export function panelSelfProblem(key: unknown, value: unknown): string | null {
   return null;
 }
 
+/** Which volumes a mute request covers. */
+export type MuteWhich = 'all' | 'media' | 'alert';
+export const MUTE_WHICH: readonly string[] = ['all', 'media', 'alert'];
+
 /** What "Mute off" puts back; null for a volume that is not remembered. */
 export interface SavedVolumes {
   mediaVolume: number | null;
@@ -60,7 +64,7 @@ export interface PanelSelfState {
 
 export type PanelSelfRequest =
   | { id: string; panel: string; action: 'set'; key: PanelSelfKey; value: number }
-  | { id: string; panel: string; action: 'mute'; on: boolean };
+  | { id: string; panel: string; action: 'mute'; on: boolean; which: MuteWhich };
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -77,7 +81,10 @@ export function parsePanelSelfRequest(text: string, now: number): PanelSelfReque
   if ((o.action !== 'set' && o.action !== 'mute') || typeof o.id !== 'string' || !ID.test(o.id)) return null;
   if (typeof o.at !== 'number' || !Number.isFinite(o.at) || now - o.at > REQUEST_MAX_AGE_MS || o.at - now > 5000) return null;
   if (typeof o.panel !== 'string' || !o.panel.trim() || o.panel.length > 64) return null;
-  if (o.action === 'mute') return typeof o.on === 'boolean' ? { id: o.id, panel: o.panel, action: 'mute', on: o.on } : null;
+  if (o.action === 'mute') {
+    const which = o.which === undefined ? 'all' : o.which;
+    return typeof o.on === 'boolean' && typeof which === 'string' && MUTE_WHICH.includes(which) ? { id: o.id, panel: o.panel, action: 'mute', on: o.on, which: which as MuteWhich } : null;
+  }
   if (!isPanelSelfKey(o.key) || panelSelfProblem(o.key, o.value)) return null;
   return { id: o.id, panel: o.panel, action: 'set', key: o.key, value: o.value as number };
 }
@@ -201,7 +208,7 @@ export class PanelSelf {
     const panel = this.o.panels().find((p) => p.name === req.panel);
     if (!panel) return say(false, `There is no panel called "${req.panel}".`);
     if (!panel.client.isUp) return say(false, `${req.panel} is not connected, so nothing was changed.`);
-    if (req.action === 'mute') return this.mute(req.panel, req.on, panel, say);
+    if (req.action === 'mute') return this.mute(req.panel, req.on, req.which, panel, say);
     const label = PANEL_SELF_RANGES[req.key].label;
     try {
       const r = await panel.client.ownConfig(req.key, req.value);
@@ -219,10 +226,11 @@ export class PanelSelf {
   private async mute(
     name: string,
     on: boolean,
+    which: MuteWhich,
     panel: PanelSelfSource,
     say: (ok: boolean, message: string, value?: number, volumes?: { mediaVolume?: number; alertVolume?: number }) => void,
   ): Promise<void> {
-    const keys = ['mediaVolume', 'alertVolume'] as const;
+    const keys: readonly ('mediaVolume' | 'alertVolume')[] = which === 'media' ? ['mediaVolume'] : which === 'alert' ? ['alertVolume'] : ['mediaVolume', 'alertVolume'];
     const shown: { mediaVolume?: number; alertVolume?: number } = {};
     if (on) {
       // What an earlier, unfinished mute remembered is kept for a volume that is already 0 (it was not the real volume).
@@ -241,7 +249,7 @@ export class PanelSelf {
       } catch (err) {
         const message = (err as Error).message;
         let rest = '';
-        if (mediaBefore !== null && mediaBefore !== 0 && shown.mediaVolume === 0) {
+        if (mediaBefore !== null && mediaBefore !== 0 && shown.mediaVolume === 0 && keys.length > 1) {
           try {
             shown.mediaVolume = (await panel.client.ownConfig('mediaVolume', mediaBefore)).now;
             this.keepSaved(name, prev ?? null);
@@ -252,16 +260,17 @@ export class PanelSelf {
         this.o.log.warn(`Panel settings: ${name} mute not done: ${message}.${rest}`);
         return say(false, `${name}: mute was not done (${message}).${rest}`, undefined, shown);
       }
-      if (merged.mediaVolume === 0 && merged.alertVolume === 0) {
+      if (keys.every((k) => merged[k] === 0)) {
         this.keepSaved(name, prev ?? null);
         return say(true, `${name} was already muted (both volumes 0).`, undefined, shown);
       }
-      this.o.log.info(`Panel settings: ${name} muted (media volume was ${merged.mediaVolume ?? 'unknown'}, alert volume was ${merged.alertVolume ?? 'unknown'}).`);
+      const was = keys.map((k) => `${k === 'mediaVolume' ? 'media' : 'alert'} ${merged[k] ?? 'unknown'}`).join(', ');
+      this.o.log.info(`Panel settings: ${name} muted (${which === 'all' ? 'both volumes' : which + ' volume'}; they were ${was}).`);
       this.o.onChanged();
-      return say(true, `${name} is muted. Mute off puts the volumes back (media ${merged.mediaVolume ?? 'unknown'}, alert ${merged.alertVolume ?? 'unknown'}).`, undefined, shown);
+      return say(true, `${name}: ${which === 'all' ? 'muted' : which + ' volume muted'}. Unmuting puts back ${was}.`, undefined, shown);
     }
     const saved = Object.hasOwn(this.saved, name) ? this.saved[name] : undefined;
-    if (!saved) return say(false, `${name}: no earlier volumes are saved, so set the volumes by hand.`);
+    if (!saved || keys.every((k) => saved[k] === null)) return say(false, `${name}: no earlier volumes are saved, so set the volumes by hand.`);
     const left: SavedVolumes = { ...saved };
     try {
       for (const key of keys) {
@@ -276,9 +285,9 @@ export class PanelSelf {
       this.o.log.warn(`Panel settings: ${name} mute off not completed: ${message}.`);
       return say(false, `${name}: the volumes were not all put back (${message}). Press Mute off again.`, undefined, shown);
     }
-    this.keepSaved(name, null);
-    this.o.log.info(`Panel settings: ${name} unmuted (media volume ${saved.mediaVolume ?? 'unchanged'}, alert volume ${saved.alertVolume ?? 'unchanged'}).`);
+    this.keepSaved(name, left);
+    this.o.log.info(`Panel settings: ${name} unmuted (${which === 'all' ? 'both volumes' : which + ' volume'}).`);
     this.o.onChanged();
-    say(true, `${name} is unmuted.`, undefined, shown);
+    say(true, `${name}: ${which === 'all' ? 'unmuted' : which + ' volume unmuted'}.`, undefined, shown);
   }
 }

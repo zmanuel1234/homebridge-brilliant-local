@@ -164,10 +164,10 @@ test('mute: Mute on remembers the volumes in the plugin, Mute off puts them back
     assert.deepEqual(on.volumes, { mediaVolume: 0, alertVolume: 0 });
     assert.deepEqual(p.now, { mediaVolume: 0, alertVolume: 0 });
     assert.deepEqual(t.state().saved, { 'Hall panel': { mediaVolume: 49, alertVolume: 50 } });
-    assert.match(t.infos.join('\n'), /Hall panel muted \(media volume was 49, alert volume was 50\)/);
+    assert.match(t.infos.join('\n'), /Hall panel muted \(both volumes; they were media 49, alert 50\)/);
     // Pressing it again while muted must not overwrite what was remembered with zeros.
     const again = await t.send({ panel: 'Hall panel', action: 'mute', on: true });
-    assert.match(again.message, /is muted. Mute off puts the volumes back \(media 49, alert 50\)/);
+    assert.match(again.message, /Hall panel: muted. Unmuting puts back media 49, alert 50/);
     assert.deepEqual(t.state().saved, { 'Hall panel': { mediaVolume: 49, alertVolume: 50 } });
   } finally {
     t.self.stop();
@@ -242,13 +242,14 @@ test('mute: when the second volume cannot be set, the first is put back; when th
 
 test('mute: requests are checked, and the page\'s route writes them', () => {
   const now = Date.now();
-  assert.deepEqual(parsePanelSelfRequest(JSON.stringify({ id: 'a1', at: now, action: 'mute', panel: 'P', on: true }), now), { id: 'a1', panel: 'P', action: 'mute', on: true });
-  for (const bad of [{ on: 'yes' }, {}, { on: 1 }]) assert.equal(parsePanelSelfRequest(JSON.stringify({ id: 'a1', at: now, action: 'mute', panel: 'P', ...bad }), now), null);
+  assert.deepEqual(parsePanelSelfRequest(JSON.stringify({ id: 'a1', at: now, action: 'mute', panel: 'P', on: true }), now), { id: 'a1', panel: 'P', action: 'mute', on: true, which: 'all' });
+  for (const bad of [{ on: 'yes' }, {}, { on: 1 }, { on: true, which: 'both' }, { on: true, which: 5 }]) assert.equal(parsePanelSelfRequest(JSON.stringify({ id: 'a1', at: now, action: 'mute', panel: 'P', ...bad }), now), null);
   const dir = mkdtempSync(join(tmpdir(), 'panelself-mute-'));
   mkdirSync(join(dir, LIMITS_FOLDER), { recursive: true });
   const r = new SetupRoutes({ storagePath: dir } as unknown as Deps);
   assert.equal(r.panelSelfRequest({ panel: 'P', action: 'mute' } as never).ok, false);
   assert.equal(r.panelSelfRequest({ panel: 'P', action: 'mute', on: 'x' } as never).ok, false);
+  assert.equal(r.panelSelfRequest({ panel: 'P', action: 'mute', on: true, which: 'both' } as never).ok, false);
   assert.equal(r.panelSelfRequest({ panel: 'P', action: 'mute', on: false } as never).ok, true);
   const written = JSON.parse(readFileSync(join(dir, LIMITS_FOLDER, PANEL_SELF_REQUEST_FILE), 'utf8')) as Record<string, unknown>;
   assert.equal(written.action, 'mute');
@@ -313,5 +314,48 @@ test('mute: the first volume is remembered on disk before the second is written,
     assert.deepEqual(state().saved?.ok, { mediaVolume: 1, alertVolume: null });
   } finally {
     self.stop();
+  }
+});
+
+test('mute: media and alert volume can each be muted and unmuted on their own', async () => {
+  const p = volumesPanel({ mediaVolume: 49, alertVolume: 50 });
+  const t = setup(p.client);
+  t.self.start();
+  try {
+    const m = await t.send({ panel: 'Hall panel', action: 'mute', on: true, which: 'media' });
+    assert.equal(m.ok, true);
+    assert.deepEqual(p.now, { mediaVolume: 0, alertVolume: 50 }, 'the alert volume is untouched');
+    assert.deepEqual(t.state().saved, { 'Hall panel': { mediaVolume: 49, alertVolume: null } });
+    const a = await t.send({ panel: 'Hall panel', action: 'mute', on: true, which: 'alert' });
+    assert.equal(a.ok, true);
+    assert.deepEqual(p.now, { mediaVolume: 0, alertVolume: 0 });
+    assert.deepEqual(t.state().saved, { 'Hall panel': { mediaVolume: 49, alertVolume: 50 } });
+    // Unmuting the alert volume alone leaves the media volume muted and still remembered.
+    const ua = await t.send({ panel: 'Hall panel', action: 'mute', on: false, which: 'alert' });
+    assert.equal(ua.ok, true);
+    assert.deepEqual(p.now, { mediaVolume: 0, alertVolume: 50 });
+    assert.deepEqual(t.state().saved, { 'Hall panel': { mediaVolume: 49, alertVolume: null } });
+    // Nothing remembered for the alert volume now: that is said, and nothing is written.
+    const calls = p.calls.length;
+    const again = await t.send({ panel: 'Hall panel', action: 'mute', on: false, which: 'alert' });
+    assert.equal(again.ok, false);
+    assert.equal(p.calls.length, calls);
+    const all = await t.send({ panel: 'Hall panel', action: 'mute', on: false });
+    assert.equal(all.ok, true);
+    assert.deepEqual(p.now, { mediaVolume: 49, alertVolume: 50 });
+    assert.equal(t.state().saved?.['Hall panel'], undefined);
+    // A single volume that is already 0 and has nothing remembered is reported, not "remembered" as 0.
+    const z = volumesPanel({ mediaVolume: 0, alertVolume: 50 });
+    const t2 = setup(z.client);
+    t2.self.start();
+    try {
+      const r = await t2.send({ panel: 'Hall panel', action: 'mute', on: true, which: 'media' });
+      assert.match(r.message, /already muted/);
+      assert.equal(t2.state().saved?.['Hall panel'], undefined);
+    } finally {
+      t2.self.stop();
+    }
+  } finally {
+    t.self.stop();
   }
 });
