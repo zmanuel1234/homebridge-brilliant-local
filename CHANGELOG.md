@@ -7,7 +7,7 @@ Fixes from the live check of the settings page.
 - **Sensors & tuning is no longer marked experimental**: reading, the thresholds and the status light were checked on real switches, with the panels' copies following. The panels' dim levels stay experimental.
 - **The answer to a change stays next to the switch it was for.** It used to appear only at the top of the tab, out of sight in a long table, and was gone on the next redraw. It stays until the next change on that switch.
 - **Failed changes are in the Homebridge log too** ("Settings page: …kept 500 for property 0x07 instead of 600…").
-- **"Panels: updating…"** while the panels' copy is being re-read after a change, instead of showing a difference (with the Copy button) that fixes itself. The page waits up to 30 seconds for the panels to be read after the change.
+- **"Panels: updating…"** while the panels' copy is being re-read after a change, instead of showing a difference (with the Copy button) that fixes itself. The page waits up to 30 seconds for the panels to be read after the change, only when the plugin copies changes to the panels (Keep the panels in step with the switches), and goes by the plugin's own read times.
 - **Details tab:** a summary line after each read ("Read 2 of 2 panels and 9 of 9 switches", and which weren't).
 - **No false "Changed here, not saved yet" on opening the page**: older hide entries (names) were converted to ids on every page load; they are now converted only when you tick or untick a light.
 - README: the Sensors & tuning section matches the page (there is no Undo button; type the old value and Apply).

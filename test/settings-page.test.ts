@@ -266,6 +266,8 @@ interface Edits {
   setPanelLightHidden(c: Config, host: string, light: string, hidden: boolean, id?: string): void;
   setPanelMotion(c: Config, host: string, on: boolean): void;
   detailsSummary(d: unknown): { text: string; missing: string[] };
+  panelReads(d: unknown): Record<string, string | null>;
+  panelsReadSince(before: Record<string, string | null>, d: unknown): boolean;
 }
 type Config = Record<string, unknown>;
 /** A value inside the settings, by a dotted path ("panels.devices.0.port"). */
@@ -384,6 +386,17 @@ test('page edits: a panel\'s light is hidden by its id when known, and shown aga
   assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'panels.devices.0.hide'))), ['Old name']);
 });
 
+test('page edits: the page knows the panels were read again by the plugin\'s own read times, not by its clock', () => {
+  const d1 = { panels: [{ name: 'A', read: '2026-12-01T19:00:00.000Z' }, { name: 'B', read: null }] };
+  const before = JSON.parse(JSON.stringify(edits.panelReads(d1))) as Record<string, string | null>;
+  assert.deepEqual(before, { A: '2026-12-01T19:00:00.000Z', B: null });
+  assert.equal(edits.panelsReadSince(before, d1), false, 'nothing was read again yet');
+  assert.equal(edits.panelsReadSince(before, { panels: [{ name: 'A', read: '2026-12-01T19:00:05.000Z' }, { name: 'B', read: null }] }), false, 'one panel still waits');
+  assert.equal(edits.panelsReadSince(before, { panels: [{ name: 'A', read: '2026-12-01T19:00:05.000Z' }, { name: 'B', read: '2026-12-01T19:00:06.000Z' }] }), true);
+  assert.equal(edits.panelsReadSince(before, { panels: [{ name: 'A', read: '2026-12-01T19:00:00.000Z', error: 'timed out' }, { name: 'B', read: null, error: 'timed out' }] }), true, 'a panel with an error is not waited for');
+  assert.equal(edits.panelsReadSince({}, { panels: [] }), true, 'no panels, nothing to wait for');
+});
+
 test('page edits: the Details summary counts what was read and names what was not', () => {
   const clone = (x: { text: string; missing: string[] }) => ({ text: x.text, missing: [...x.missing] });
   assert.deepEqual(clone(edits.detailsSummary(null)), { text: '', missing: [] });
@@ -485,7 +498,7 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.match(page, /value: st\.v \* 10/, 'the status light is typed on the app\'s 0-100 scale and sent as 0-1000');
   assert.doesNotMatch(page, /text: 'Undo|<strong>Undo<\/strong>/, 'no Undo buttons on the Sensors & tuning tab');
   assert.doesNotMatch(page, /id="tabTuning"/, 'tuning lives on the Sensors tab');
-  assert.match(page, /let panelsSettling = false;/, 'after a change the rows say the panels are updating, not that they differ');
+  assert.match(page, /let panelsSettling = 0;/, 'after a change the rows say the panels are updating, not that they differ');
   assert.match(page, /Panels: updating…/);
   assert.match(page, /const summary = edits\.detailsSummary\(details\)/, 'the Details tab says what was read');
   assert.match(page, /const rowSays = new Map\(\)/, 'the answer to a change stays next to the switch it was for');

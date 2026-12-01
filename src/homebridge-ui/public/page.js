@@ -695,7 +695,7 @@
       const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, brilliant) })).filter((c) => c.copy);
       const line = el('td', { colspan: '5', class: 'small pt-0' });
       const differing = [];
-      if (panelsSettling && panels.length) {
+      if (panelsSettling > 0 && panels.length) {
         line.append(el('span', { class: 'bl-muted', text: 'Panels: updating…' }));
       } else if (!panels.some((p) => p.details && Array.isArray(p.details.meshAll))) {
         line.append(el('span', { class: 'bl-muted', text: 'Panels: not read yet.' }));
@@ -755,18 +755,19 @@
   const show = (v) => (v === null || v === undefined ? '–' : v === true ? 'yes' : v === false ? 'no' : String(v));
   const degrees = (v) => (v === null || v === undefined ? '–' : v.toFixed(1) + ' °C');
 
-  // After a panel write the plugin re-reads the panels itself (a few seconds later): wait, up to ~30 s, until every panel
-  // has been read since the change. With no panel there is nothing to wait for.
+  // After a change that is copied to the panels, the plugin re-reads the panels itself (a few seconds later): wait, up to
+  // ~30 s, until every panel has a newer read than before the change (compared by the plugin's own timestamps).
   async function loadDetailsAfterChange() {
-    const since = Date.now() - 1000;
-    if (!(details && Array.isArray(details.panels) && details.panels.length)) return loadDetails();
+    const before = edits.panelReads(details);
     for (let i = 0; i < 20; i++) {
       await sleep(1500);
       await loadDetails();
-      const list = details && Array.isArray(details.panels) ? details.panels : [];
-      if (list.every((p) => p.error || (p.read && new Date(p.read).getTime() >= since))) return;
+      if (edits.panelsReadSince(before, details)) return;
     }
   }
+
+  // Is the plugin copying changes to the panels? Only then is a re-read coming (Settings tab: Keep the panels in step with the switches).
+  const copiesToPanels = () => !!(config.panels && config.panels.enabled && config.panels.updateMeshLights);
 
   async function loadDetails() {
     const answer = await ask('/details');
@@ -947,14 +948,19 @@
 
   // After a change the plugin re-reads the panels itself: wait for that, then redraw.
   // Until then the rows say "Panels: updating…" (they hold the old values for a moment, which isn't a difference to fix).
-  let panelsSettling = false;
+  // A count, not a flag: a second change can start while the first is still waiting.
+  let panelsSettling = 0;
   async function refreshPanelsAfterChange() {
-    panelsSettling = true;
+    if (!copiesToPanels() || !(details && Array.isArray(details.panels) && details.panels.length)) {
+      await loadDetails();
+      return renderSensors();
+    }
+    panelsSettling++;
     renderSensors();
     try {
       await loadDetailsAfterChange();
     } finally {
-      panelsSettling = false;
+      panelsSettling--;
     }
     renderSensors();
   }

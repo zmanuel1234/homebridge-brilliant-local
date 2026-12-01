@@ -196,7 +196,21 @@
     return { text: parts.length ? 'Read ' + parts.join(' and ') + '.' : '', missing: missing };
   }
 
+  // Each panel's last read time, by name (server timestamps, so no clock of the browser is involved), and whether every
+  // panel has been read again since then (or has an error): how the page knows the plugin has re-read the panels.
+  function panelReads(d) {
+    var out = {};
+    (d && Array.isArray(d.panels) ? d.panels : []).forEach(function (p) { if (p) out[p.name] = p.read || null; });
+    return out;
+  }
+  function panelsReadSince(before, d) {
+    var panels = d && Array.isArray(d.panels) ? d.panels : [];
+    return panels.every(function (p) { return !p || !!p.error || (p.read || null) !== (before[p.name] || null); });
+  }
+
   root.BrilliantEdits = {
+    panelReads: panelReads,
+    panelsReadSince: panelsReadSince,
     detailsSummary: detailsSummary,
     DEFAULT_PORT: DEFAULT_PORT,
     freePanelName: freePanelName,
