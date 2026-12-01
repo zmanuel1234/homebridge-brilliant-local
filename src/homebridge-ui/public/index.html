@@ -343,7 +343,7 @@
     // What each panel's row holds, kept when the rows are drawn again (after a save, say)
     const rows = new Map(); // host -> { name, password, read, message, ok, busy }
     const row = (host) => {
-      if (!rows.has(host)) rows.set(host, { name: '', typed: false, password: '', read: true, readTouched: false, agent: true, message: '', ok: true, busy: false, lights: null, lightsAsked: false });
+      if (!rows.has(host)) rows.set(host, { name: '', typed: false, password: '', remember: true, read: true, readTouched: false, agent: true, message: '', ok: true, busy: false, lights: null, lightsAsked: false });
       return rows.get(host);
     };
 
@@ -389,8 +389,20 @@
       if (!r.readTouched) r.read = !(status.switches && status.switches.length);
       const name = el('input', { type: 'text', class: 'form-control form-control-sm', style: 'width: 16rem; max-width: 100%', value: r.name, 'aria-label': 'Panel name' });
       name.addEventListener('input', () => { r.name = name.value; r.typed = true; });
-      const pw = el('input', { type: 'password', class: 'form-control form-control-sm', style: 'max-width: 24rem', placeholder: 'Panel root password (kept only until this page is reloaded)', autocomplete: 'new-password', value: r.password });
+      // A password kept on this computer is never sent to the page: the box only says that there is one.
+      const saved = !!(status && Array.isArray(status.savedPasswords) && status.savedPasswords.includes(String(host).trim().toLowerCase()));
+      const pw = el('input', { type: 'password', class: 'form-control form-control-sm', style: 'max-width: 24rem', placeholder: saved ? '•••••••• saved on this computer (type to replace it)' : 'Panel root password', autocomplete: 'new-password', value: r.password });
       pw.addEventListener('input', () => { r.password = pw.value; });
+      const rememberBox = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-remember-' + host, checked: r.remember });
+      rememberBox.addEventListener('change', () => { r.remember = rememberBox.checked; });
+      const forget = saved ? el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Forget the saved password', disabled: r.busy }) : null;
+      if (forget) forget.addEventListener('click', async () => {
+        r.busy = true;
+        const answer = await ask('/forget-password', { host: String(host).trim() });
+        r.busy = false;
+        await refresh();
+        say(answer.ok, answer.message);
+      });
       const read = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-read-' + host, checked: r.read });
       read.addEventListener('change', () => { r.read = read.checked; r.readTouched = true; });
       const result = el('div', { class: 'small alert ' + (r.ok ? 'alert-success' : 'alert-danger'), text: r.message, style: r.message ? '' : 'display: none' });
@@ -416,10 +428,11 @@
         homebridge.showSpinner();
         const answer = await ask('/setup-panel', {
           host, port: device && device.port ? device.port : undefined, token: device ? device.token : undefined,
-          password: r.password, readSwitches: r.read, installAgent: r.agent, readName: !device && r.agent,
+          password: r.password, remember: r.remember, readSwitches: r.read, installAgent: r.agent, readName: !device && r.agent,
           acceptHostKey: r.acceptHostKey,
         });
-        // The password stays (hidden) in this page until it is reloaded or closed. It is never saved, so a reinstall or a second panel needs no retyping.
+        // With "Remember" ticked the plugin keeps it (a private file); otherwise it stays in this page, hidden, until the page is reloaded.
+        if (answer.ok && r.remember) r.password = '';
         // A changed panel identity: the next click (with the password again) accepts it; kept until
         // a login works (a mistyped password doesn't ask again).
         r.acceptHostKey = answer.hostKeyChanged || (answer.ok ? undefined : r.acceptHostKey);
@@ -437,7 +450,7 @@
           await save((c) => edits.savePanel(c, host, finalName, answer.token, answer.port));
           found = found.filter((f) => f.host !== host);
           await refresh();
-        }
+        } else if (answer.ok) await refresh(); // the password may have been saved
         let text = answer.message;
         if (answer.ok && answer.agent === false && answer.agentLog) text += ' The agent\'s last lines on the panel: ' + answer.agentLog;
         if (!answer.ok && answer.keysFile) text += ' Your switches were read and saved, though: see step 3.';
@@ -446,14 +459,15 @@
 
       if (remove) {
         remove.addEventListener('click', async () => {
-          if (!r.password) {
+          if (!r.password && !saved) {
             say(false, 'Enter the panel\'s root password first.');
             return;
           }
           r.busy = true;
           say(true, '');
           homebridge.showSpinner();
-          const answer = await ask('/remove-agent', { host, password: r.password, acceptHostKey: r.acceptHostKey });
+          const answer = await ask('/remove-agent', { host, password: r.password, remember: r.remember, acceptHostKey: r.acceptHostKey });
+          if (answer.ok && r.remember) r.password = '';
           r.acceptHostKey = answer.hostKeyChanged || (answer.ok ? undefined : r.acceptHostKey);
           r.busy = false;
           homebridge.hideSpinner();
@@ -469,7 +483,8 @@
           state && state.rootSsh ? el('span', { class: 'badge bg-warning text-dark', text: 'Root SSH on' }) : null,
           other ? el('span', { class: 'badge bg-secondary', text: 'Another home' }) : null,
           el('span', { class: 'small bl-muted', text: facts.slice(1).join(' · ') })),
-        el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, name, pw, go, remove),
+        el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, name, pw, go, remove, forget),
+        el('div', { class: 'form-check small mt-1' }, rememberBox, el('label', { class: 'form-check-label', for: 'bl-remember-' + host, text: 'Remember the password on this computer (a private file in Homebridge\'s storage; the page never shows it)' })),
         el('div', { class: 'form-check small mt-1' }, read, el('label', { class: 'form-check-label', for: 'bl-read-' + host, text: 'Read my switches from this panel (needed once; again after adding or renaming switches in the Brilliant app)' })),
         el('div', { class: 'form-check small' }, agentBox, el('label', { class: 'form-check-label', for: 'bl-agent-' + host, text: 'Install the agent, for this panel\'s own lights (untick to only read the switches: nothing is installed)' })),
         device && state && state.agent ? panelLights(host, device, r) : null,

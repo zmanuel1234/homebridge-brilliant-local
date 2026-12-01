@@ -1,6 +1,7 @@
 // What the settings page asks the plugin's settings server to do. Each answer is { ok, message }
-// plus data; passwords are used for the one request they come with and never kept, logged or
-// sent back, and the mesh keys never leave the keys file.
+// plus data; a panel's password is used to log in, never logged or sent back to the page; it is kept
+// (a private file in the plugin's folder) only if the person left "Remember" ticked, and the mesh keys
+// never leave the keys file.
 import { randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { arch, platform, release } from 'node:os';
@@ -18,6 +19,7 @@ import { parseDevices, type DiscoveredSwitch } from '../mesh/devices.js';
 import { discoverPanels, type FoundPanel } from '../setup/discover.js';
 import { isFingerprint, readHostKeys, rememberHostKey, writeKeysFile } from '../setup/files.js';
 import { helperStatus, installCommand, type HelperStatus } from '../setup/helper.js';
+import { SavedPasswords, MAX_PASSWORD_LENGTH } from '../setup/passwords.js';
 import { installAgent, isOpen, newToken, pluginRoot, readMesh, readPanelName, uninstallAgent, type AgentInstall, type MeshRead } from '../setup/panel.js';
 import { PanelClient } from '../panels/client.js';
 import { connectPanel, HostKeyChangedError, type PanelShell } from '../setup/shell.js';
@@ -57,6 +59,8 @@ export interface Deps {
   installAgent: (shell: PanelShell, token: string, port: number) => Promise<AgentInstall>;
   uninstallAgent: (shell: PanelShell) => Promise<void>;
   isOpen: (host: string, port: number) => Promise<boolean>;
+  /** The passwords the person asked to keep (absent: none are kept). */
+  passwords?: Pick<SavedPasswords, 'get' | 'set' | 'forget' | 'hosts'>;
   helperStatus: (adapter: BluetoothAdapter) => Promise<HelperStatus>;
   /** The command that installs the radio service, for the page to show. */
   helperCommand: (adapter: BluetoothAdapter) => string;
@@ -77,6 +81,7 @@ export const realDeps = (storagePath: string): Deps => ({
   installAgent: (shell, token, port) => installAgent(shell, token, port),
   uninstallAgent: (shell) => uninstallAgent(shell),
   isOpen: (host, port) => isOpen(host, port),
+  passwords: new SavedPasswords(join(storagePath, 'brilliant-local')),
   helperStatus: (adapter) => helperStatus(undefined, undefined, undefined, undefined, adapter),
   helperCommand: (adapter) => installCommand(undefined, undefined, adapter),
   writeKeysFile,
@@ -96,19 +101,13 @@ const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-
 function host(body: Body): string {
   const h = typeof body?.host === 'string' ? body.host.trim() : '';
   if (!isIPv4(h) && !HOST.test(h)) throw new Error("the panel's address isn't a valid IP address or host name");
-  return h;
+  return h.toLowerCase(); // the same panel whatever the case: its identity and its password are looked up by this
 }
 
 function port(body: Body): number {
   const p = body?.port ?? DEFAULT_PANEL_PORT;
   if (!Number.isInteger(p) || (p as number) < 1 || (p as number) > 65535) throw new Error('the port must be a whole number from 1 to 65535');
   return p as number;
-}
-
-function password(body: Body, what: string): string {
-  const p = body?.password;
-  if (typeof p !== 'string' || p === '') throw new Error(`enter ${what}`);
-  return p;
 }
 
 const fail = (err: unknown): Answer => ({
@@ -125,6 +124,32 @@ export class SetupRoutes {
    * Logs in to a panel. Its SSH identity is remembered from the first login and checked before the
    * password is sent; a changed one is accepted only when the page sends it back (`acceptHostKey`).
    */
+  /**
+   * The password typed for this request, or else the one kept for this panel. A kept one is used only for a panel whose
+   * SSH identity is already known and unchanged: for a new or changed identity the password has to be typed again.
+   */
+  private password(body: Body, h: string): { pw: string; typed: boolean } {
+    const p = body?.password;
+    if (typeof p === 'string' && p !== '') {
+      if (p.length > MAX_PASSWORD_LENGTH) throw new Error('that password is too long');
+      return { pw: p, typed: true };
+    }
+    const saved = this.d.passwords?.get(h);
+    if (saved) {
+      const known = this.d.knownHostKey(h);
+      if (known && (!isFingerprint(body?.acceptHostKey) || body.acceptHostKey === known)) return { pw: saved, typed: false };
+      throw new Error("this panel's identity is new or has changed: type its root password to go on (the saved one isn't sent)");
+    }
+    throw new Error("enter the panel's root password");
+  }
+
+  /** After a login that worked: keep the typed password, or (Remember unticked) forget an older kept one. */
+  private afterLogin(body: Body, h: string, picked: { pw: string; typed: boolean }): void {
+    if (!picked.typed) return;
+    if (body?.remember === false) this.d.passwords?.forget(h);
+    else this.d.passwords?.set(h, picked.pw);
+  }
+
   private async login(body: Body, h: string, pw: string): Promise<PanelShell> {
     const known = this.d.knownHostKey(h);
     const expected = isFingerprint(body?.acceptHostKey) ? body.acceptHostKey : known;
@@ -186,7 +211,7 @@ export class SetupRoutes {
         const code = (err as NodeJS.ErrnoException).code;
         keysProblem = code === 'ENOENT' ? 'no keys file yet' : code === 'EACCES' ? "the keys file can't be read" : 'the keys file is not valid';
       }
-      return { ok: true, message: '', helper, helperCommand: this.d.helperCommand(adapter), panels, switches, keysFile, keysProblem };
+      return { ok: true, message: '', helper, helperCommand: this.d.helperCommand(adapter), panels, switches, keysFile, keysProblem, savedPasswords: this.d.passwords?.hosts() ?? [] };
     } catch (err) {
       return fail(err);
     }
@@ -216,13 +241,16 @@ export class SetupRoutes {
     let shell: PanelShell | null = null;
     // Kept when a later step fails: the keys file is written by then, and the page saves it.
     const done: Record<string, unknown> = {};
+    let usedSaved = false;
     try {
       const h = host(body);
       const p = port(body);
-      const pw = password(body, "the panel's root password");
+      const picked = this.password(body, h);
+      usedSaved = !picked.typed;
       if (body?.readSwitches !== true && body?.installAgent === false) throw new Error('nothing to do: read the switches, install the agent, or both');
       const token = typeof body?.token === 'string' && /^[0-9a-f]{64}$/i.test(body.token) ? body.token.toLowerCase() : newToken();
-      shell = await this.login(body, h, pw);
+      shell = await this.login(body, h, picked.pw);
+      this.afterLogin(body, h, picked); // the login worked: the password is right
       const answer: Answer = { ok: true, message: '', host: h, port: p, token };
       // Only for a new panel: a reinstall keeps the name it has.
       if (body?.readName === true) answer.panelName = done.panelName = await this.d.readPanelName(shell);
@@ -240,7 +268,9 @@ export class SetupRoutes {
       answer.message = `Done: ${parts.join(', ')}. Now turn Root SSH off again in the Brilliant app, press Save at the bottom, and restart the plugin's child bridge.`;
       return answer;
     } catch (err) {
-      return { ...fail(err), ...done };
+      const failed = fail(err);
+      if (usedSaved && !failed.hostKeyChanged) failed.message += ' (The saved password for this panel was used: type the right one to replace it.)';
+      return { ...failed, ...done };
     } finally {
       shell?.close();
     }
@@ -322,14 +352,31 @@ export class SetupRoutes {
 
   async removeAgent(body: Body): Promise<Answer> {
     let shell: PanelShell | null = null;
+    let usedSaved = false;
     try {
-      shell = await this.login(body, host(body), password(body, "the panel's root password"));
+      const h = host(body);
+      const picked = this.password(body, h);
+      usedSaved = !picked.typed;
+      shell = await this.login(body, h, picked.pw);
+      this.afterLogin(body, h, picked);
       await this.d.uninstallAgent(shell);
       return { ok: true, message: 'The agent was removed from the panel. Turn Root SSH off again in the Brilliant app.' };
     } catch (err) {
-      return fail(err);
+      const failed = fail(err);
+      if (usedSaved && !failed.hostKeyChanged) failed.message += ' (The saved password for this panel was used: type the right one to replace it.)';
+      return failed;
     } finally {
       shell?.close();
+    }
+  }
+
+  /** Forgets the password kept for a panel. */
+  forgetPassword(body: Body): Answer {
+    try {
+      this.d.passwords?.forget(host(body));
+      return { ok: true, message: 'The saved password was forgotten.' };
+    } catch (err) {
+      return fail(err);
     }
   }
 

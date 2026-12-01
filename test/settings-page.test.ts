@@ -2,7 +2,7 @@
 // network and radio. Passwords and keys must never come back in an answer.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,7 @@ import { parseSettings } from '../src/config.js';
 import { SetupRoutes, type Deps } from '../src/homebridge-ui/routes.js';
 import { HostKeyChangedError, type PanelShell } from '../src/setup/shell.js';
 import { readHostKeys, rememberHostKey } from '../src/setup/files.js';
+import { SavedPasswords, PASSWORDS_FILE } from '../src/setup/passwords.js';
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const KEYS_TEXT = JSON.stringify({ net_key: '11'.repeat(16), app_key: '22'.repeat(16), iv_index: 0, devices: [{ address: 31, name: 'Hall', role: 'light' }] });
@@ -426,4 +427,108 @@ test('set up a panel: the panel\'s name is read only when asked (a new panel), n
   const reinstall = await routes.setUpPanel({ host: '192.0.2.10', password: 'x' });
   assert.equal(reinstall.panelName, undefined);
   assert.equal(reads, 0);
+});
+
+test('saved passwords: kept only after a login worked and when asked, used when none is typed, never sent back, forgotten on request', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hb-pw-'));
+  const { routes, calls } = setup({ passwords: new SavedPasswords(dir) });
+  const body = { host: '192.0.2.10', readSwitches: false, installAgent: true };
+  // A password the panel refuses is not kept.
+  assert.equal((await routes.setUpPanel({ ...body, password: 'wrong' })).ok, false);
+  assert.equal(existsSync(join(dir, PASSWORDS_FILE)), false);
+  // "Don't remember": not kept either.
+  assert.equal((await routes.setUpPanel({ ...body, password: 'secret-1', remember: false })).ok, true);
+  assert.equal(existsSync(join(dir, PASSWORDS_FILE)), false);
+  // Remembered by default after a working login: private file; the answers never contain it.
+  const first = await routes.setUpPanel({ ...body, password: 'secret-1' });
+  assert.equal(first.ok, true);
+  assert.equal(statSync(join(dir, PASSWORDS_FILE)).mode & 0o777, 0o600);
+  const status = await routes.status({ panels: [{ host: '192.0.2.10' }] });
+  assert.deepEqual(status.savedPasswords, ['192.0.2.10']);
+  assert.doesNotMatch(JSON.stringify([first, status]), /secret-1/);
+  // No password typed: the kept one logs in (connect saw a 8-character password).
+  calls.length = 0;
+  assert.equal((await routes.setUpPanel(body)).ok, true);
+  assert.ok(calls.includes('connect 192.0.2.10 8'));
+  assert.equal((await routes.removeAgent({ host: '192.0.2.10' })).ok, true);
+  // A kept password the panel now refuses says so, and typing the right one replaces it.
+  writeFileSync(join(dir, PASSWORDS_FILE), JSON.stringify({ '192.0.2.10': 'wrong' }));
+  const refused = await routes.setUpPanel(body);
+  assert.equal(refused.ok, false);
+  assert.match(String(refused.message), /saved password/);
+  assert.equal((await routes.setUpPanel({ ...body, password: 'new-secret' })).ok, true);
+  assert.equal(new SavedPasswords(dir).get('192.0.2.10'), 'new-secret');
+  // Forget.
+  assert.equal(routes.forgetPassword({ host: '192.0.2.10' }).ok, true);
+  const none = await routes.setUpPanel(body);
+  assert.equal(none.ok, false);
+  assert.match(String(none.message), /enter the panel's root password/);
+  assert.deepEqual((await routes.status({ panels: [] })).savedPasswords, []);
+  // Too long, or for a host that isn't a host: refused.
+  assert.equal((await routes.setUpPanel({ ...body, password: 'x'.repeat(300) })).ok, false);
+  assert.equal(routes.forgetPassword({ host: 'not a host!' }).ok, false);
+});
+
+test('saved passwords: only for a known, unchanged panel identity; same host in any case; remember:false forgets the old one', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hb-pw-'));
+  const passwords = new SavedPasswords(dir);
+  const { routes, calls, panel } = setup({ passwords });
+  const body = { host: '192.0.2.10', readSwitches: false, installAgent: true };
+  // A saved password for a panel whose identity isn't known yet (lost host keys, a new address) is not sent.
+  passwords.set('192.0.2.10', 'saved-1');
+  const unknown = await routes.setUpPanel(body);
+  assert.equal(unknown.ok, false);
+  assert.match(String(unknown.message), /type its root password/);
+  assert.ok(!calls.some((c) => c.startsWith('connect')), 'no login was tried');
+  // Typed once: the identity is now known, and the kept one works with no typing.
+  assert.equal((await routes.setUpPanel({ ...body, password: 'typed-1' })).ok, true);
+  calls.length = 0;
+  assert.equal((await routes.setUpPanel(body)).ok, true);
+  assert.ok(calls.includes('connect 192.0.2.10 7'));
+  // The identity changed and the page sends the new one back, with no password typed: still not sent.
+  panel.key = `SHA256:${'B'.repeat(43)}`;
+  calls.length = 0;
+  const changed = await routes.setUpPanel(body);
+  assert.equal(changed.ok, false);
+  assert.ok(typeof changed.hostKeyChanged === 'string');
+  const accepted = await routes.setUpPanel({ ...body, acceptHostKey: panel.key });
+  assert.equal(accepted.ok, false);
+  assert.match(String(accepted.message), /type its root password/);
+  assert.ok(!calls.some((c) => c.startsWith('connect 192.0.2.10 7')), 'the kept password never went to the new identity');
+  // A typed password with Remember unticked is used once and an older kept one is forgotten.
+  assert.equal((await routes.setUpPanel({ ...body, password: 'typed-2', remember: false, acceptHostKey: panel.key })).ok, true);
+  assert.equal(passwords.get('192.0.2.10'), null);
+  // The wrong kept password on a removal says that it was the kept one.
+  writeFileSync(join(dir, PASSWORDS_FILE), JSON.stringify({ '192.0.2.10': 'wrong' }));
+  const removal = await routes.removeAgent({ host: '192.0.2.10' });
+  assert.equal(removal.ok, false);
+  assert.match(String(removal.message), /saved password/);
+});
+
+test('saved passwords file: no inherited names, newest kept when full, always private, never echoed by the keys-file reader', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hb-pw-'));
+  const passwords = new SavedPasswords(dir);
+  assert.equal(passwords.get('constructor'), null);
+  assert.equal(passwords.get('toString'), null);
+  passwords.forget('constructor');
+  assert.equal(existsSync(join(dir, PASSWORDS_FILE)), false, 'forgetting something not there writes nothing');
+  for (let i = 1; i <= 17; i++) {
+    passwords.set(`h${i}.example`, `pw${i}`);
+    if (i === 16) passwords.set('h1.example', 'pw1-again'); // saved again: now the newest
+  }
+  assert.equal(passwords.hosts().length, 16);
+  assert.equal(passwords.get('h1.example'), 'pw1-again', 'the one saved again was not the one dropped');
+  assert.equal(passwords.get('h2.example'), null, 'the least recently saved went');
+  assert.equal(passwords.get('H17.EXAMPLE'), 'pw17', 'looked up in any case');
+  // An existing file with open permissions is replaced by a private one.
+  chmodSync(join(dir, PASSWORDS_FILE), 0o644);
+  passwords.set('h18.example', 'pw18');
+  assert.equal(statSync(join(dir, PASSWORDS_FILE)).mode & 0o777, 0o600);
+  // The status route's keys-file reader, pointed at this file, shows no content.
+  const storage = mkdtempSync(join(tmpdir(), 'hb-st-'));
+  mkdirSync(join(storage, 'brilliant-local'), { recursive: true });
+  writeFileSync(join(storage, 'brilliant-local', PASSWORDS_FILE), JSON.stringify({ devices: 'pw-leak-check', 'a.example': 'pw-leak-check' }));
+  const { routes } = setup({ storagePath: storage });
+  const status = await routes.status({ panels: [], keysFile: join(storage, 'brilliant-local', PASSWORDS_FILE) });
+  assert.doesNotMatch(JSON.stringify(status), /pw-leak-check/);
 });
