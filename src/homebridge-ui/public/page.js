@@ -388,7 +388,8 @@
         // Older hide entries (names) become ids once, so a rename on the panel keeps the light hidden
         if (answer.ok && r.lights.length && !r.hideMigrated) {
           r.hideMigrated = true;
-          save((c) => edits.hideByIds(c, host, r.lights));
+          // Only when an entry was converted: nothing to save otherwise, and no "not saved yet" banner
+          if (edits.hideByIds(config, host, r.lights)) save(() => {});
         }
         r.lightsProblem = answer.ok ? '' : answer.message;
         if (!answer.ok) {

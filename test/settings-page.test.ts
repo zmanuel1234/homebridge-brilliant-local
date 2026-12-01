@@ -492,6 +492,7 @@ test('settings page: a new user is told what is optional and what comes after st
   const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
   assert.match(html, /panel agent[^<]*adds the panels' own lights[^<]*optional and experimental/, 'the intro says which part is optional');
   assert.match(script, /Your switches appear here once a panel has been set up[^']*Then press Save at the bottom and restart the plugin\\'s child bridge/, 'step 3 says what comes next');
+  assert.match(script, /if \(edits\.hideByIds\(config, host, r\.lights\)\) save\(/, 'reading a panel\'s lights saves only when a hide entry was converted (no false "not saved yet")');
   assert.equal((script.match(/tabLink\('setup'/g) ?? []).length, 3, 'each empty reading points back to the Setup tab');
   assert.match(script, /tabLink\('settings', 'Keep the panels in step with the switches'\)/);
 });
