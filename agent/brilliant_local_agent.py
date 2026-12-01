@@ -261,7 +261,7 @@ _SECRET_NAME = re.compile(r'key|token|secret|pass|wifi|ssid|credential|cert|auth
 _LONG_HEX = re.compile(r'^[0-9a-fA-F]{24,}$')
 # The panel's own device also holds network, account and hardware entries: only the entries about its
 # screen, lights and motion sensor are listed, and names/values that look like addresses or ids are left out.
-_OWN_ENTRY = re.compile(r'faceplate|display|screen|backlight|motion|pir|light|gangbox|lock', re.I)
+_OWN_ENTRY = re.compile(r'faceplate|display|screen|backlight|motion|pir|light|gangbox|lock|audio|speaker|volume|sound', re.I)
 _OWN_SECRET_NAME = re.compile(r'(^|_)(ip|mac|serial|email|phone|uuid|salt|nonce|pin|user|home|house|lat|lon|zip|address|jwt|bearer|private)(_|$)', re.I)
 _OWN_ODD_VALUE = re.compile(r'^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$|^\d{1,3}(\.\d{1,3}){3}$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-|^[A-Za-z0-9+/=_-]{20,}$')
 
