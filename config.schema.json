@@ -170,8 +170,8 @@
             "default": false
           },
           "updateMeshLights": {
-            "title": "Update the panels when Home changes a switch's light (experimental)",
-            "description": "After the plugin dims or switches a light from Home, also tell each panel, so the panel screens and the Brilliant app show the change. Off by default. The panel agent must be installed again (Setup tab) to support it; problems are written to the Homebridge log.",
+            "title": "Keep the panels in step with the switches (experimental)",
+            "description": "After the plugin dims or switches a light from Home, also tell each panel, so the panel screens and the Brilliant app show the change; and when you change a switch's motion thresholds or status light on the settings page, the panels' copy of them is changed too (and the Tuning tab can change a light's dim range there). Off by default. The panel agent must be installed again (Setup tab) to support it; problems are written to the Homebridge log.",
             "type": "boolean",
             "default": false
           },

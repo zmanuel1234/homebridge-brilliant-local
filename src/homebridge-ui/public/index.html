@@ -169,6 +169,13 @@
     </div>
     <div id="bl-tuning-result" class="small" style="display: none"></div>
     <div id="bl-tuning-box" class="mt-2"></div>
+    <hr class="my-3">
+    <h6 class="mb-1">The panels' copy <span class="badge bg-warning text-dark">Experimental</span></h6>
+    <p class="small bl-muted mb-2">The panels keep their own copy of each switch's motion thresholds, status light brightness and dim range
+      (what the Brilliant app shows). With <strong>Keep the panels in step with the switches</strong> on (Settings tab), changing the
+      thresholds or the status light above changes this copy too. A value that differs is marked; <strong>Copy the switch's values</strong>
+      puts the switch's numbers on the panels. The dim range (lowest and highest level a light dims to) exists only here; try one light at a time.</p>
+    <div id="bl-panelcopy-box"></div>
   </div>
 </div>
 
@@ -726,6 +733,16 @@
     const show = (v) => (v === null || v === undefined ? '–' : v === true ? 'yes' : v === false ? 'no' : String(v));
     const degrees = (v) => (v === null || v === undefined ? '–' : v.toFixed(1) + ' °C');
 
+    // After a panel write the plugin re-reads the panels itself: wait (up to ~15 s) until the page's data changes.
+    async function loadDetailsAfterChange() {
+      const before = details && details.updated;
+      for (let i = 0; i < 10; i++) {
+        await sleep(1500);
+        await loadDetails();
+        if (details && details.updated !== before) return;
+      }
+    }
+
     async function loadDetails() {
       const answer = await ask('/details');
       if (answer.ok) details = answer.state;
@@ -856,8 +873,10 @@
           tuning = answer.state;
           const r = tuning.result;
           if (r && r.id === sent.id) {
-            if (body.address !== undefined) tuningEdits.delete(body.address + ':' + body.key);
-            return tuningSay(r.ok, r.message);
+            if (r.ok && body.address !== undefined && (body.action === 'set' || body.action === 'undo')) tuningEdits.delete(body.address + ':' + body.key);
+            if (r.ok && (body.action === 'panel-set' || body.action === 'panel-undo')) tuningEdits.delete('panel:' + body.address + ':' + body.key);
+            tuningSay(r.ok, r.message);
+            return r.ok;
           }
         }
         tuningSay(false, "The plugin didn't answer. It has to be running with the mesh switches turned on (Setup tab), and the Bluetooth radio service up.");
@@ -869,6 +888,7 @@
     }
 
     function renderTuning() {
+      renderPanelCopies();
       const box = $('bl-tuning-box');
       box.textContent = '';
       $('bl-tuning-read').disabled = tuningBusy;
@@ -914,6 +934,108 @@
       box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
         el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), ...TUNABLES.map((t) => el('th', { text: t[1] })))), tbody)));
     }
+
+    // ---------------------------------------------------------------- the panels' copy of each switch (experimental writes)
+
+    // What the panels store for a switch: found by its Brilliant name, then the start of its id (the switch's own entry
+    // "switch_config:<id>" and its light's entry share it). Reads the Details tab's data.
+    function panelCopyOf(panel, brilliant) {
+      const all = panel.details && Array.isArray(panel.details.meshAll) ? panel.details.meshAll : null;
+      if (!all || !brilliant) return null;
+      const isSwitch = (m) => m.device === 'ble_mesh' && m.id.startsWith('switch_config:');
+      const sw = all.filter((m) => isSwitch(m) && m.name === brilliant);
+      if (sw.length !== 1) return null;
+      const prefix = sw[0].id.slice('switch_config:'.length);
+      if (prefix.length < 16) return null;
+      const lights = all.filter((m) => m.device === 'ble_mesh' && !isSwitch(m) && m.id.startsWith(prefix) && m.vars.some((v) => v.k === 'motion_low_threshold'));
+      if (lights.length > 1) return null;
+      const light = lights[0] || { vars: [] }; // a switch without a light of its own still has its status light
+      const num = (entry, name) => {
+        const r = entry.vars.find((v) => v.k === name);
+        const n = r ? Number(r.v) : NaN;
+        return Number.isFinite(n) ? n : null;
+      };
+      const dimmable = light.vars.some((v) => v.k === 'dimmable' && v.v === '1');
+      return { motionLow: num(light, 'motion_low_threshold'), motionHigh: num(light, 'motion_high_threshold'), led: num(sw[0], 'status_light_max_brightness'),
+        dimMin: dimmable ? num(light, 'minimum_dim_level') : null, dimMax: dimmable ? num(light, 'maximum_dim_level') : null, dimmable };
+    }
+
+    const PANEL_ROWS = [['motionLow', 'No motion below'], ['motionHigh', 'Motion above'], ['led', 'Status light']];
+    const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest dim level', 500, 1000]];
+
+    function renderPanelCopies() {
+      const box = $('bl-panelcopy-box');
+      if (!box) return;
+      box.textContent = '';
+      const switches = details && Array.isArray(details.switches) ? details.switches : [];
+      const panels = details && Array.isArray(details.panels) ? details.panels : [];
+      if (!switches.length || !panels.length || !panels.some((p) => p.details && Array.isArray(p.details.meshAll))) {
+        box.append(el('p', { class: 'small', text: "Nothing from the panels yet. Open the Details tab and press \"Read again\" (the panel agent must be installed again on the Setup tab if it was installed with an older version)." }));
+        return;
+      }
+      const tuningOf = (address) => (tuning && Array.isArray(tuning.switches) ? tuning.switches.find((t) => t.address === address) : null);
+      const tbody = el('tbody');
+      for (const s of switches) {
+        const copies = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, s.brilliant) }));
+        const known = copies.filter((c) => c.copy);
+        const name = el('td', {}, el('div', { text: s.name }));
+        if (!known.length) {
+          name.append(el('div', { class: 'small bl-muted', text: s.brilliant ? "Not found on the panels." : 'No name from the keys file.' }));
+          tbody.append(el('tr', {}, name, el('td', { colspan: '5', class: 'bl-muted', text: '–' })));
+          continue;
+        }
+        const cells = [name];
+        const differing = [];
+        for (const [key, label] of PANEL_ROWS) {
+          const mine = s.values ? s.values[key] : null;
+          const theirs = known.map((c) => c.copy[key]);
+          const same = theirs.every((v) => v === theirs[0]);
+          const text = same ? show(theirs[0]) : known.map((c) => c.name + ': ' + show(c.copy[key])).join(', ');
+          const differs = mine !== null && mine !== undefined && (!same || theirs[0] !== mine);
+          if (differs) differing.push([key, mine]);
+          cells.push(el('td', {}, el('div', { class: differs ? 'text-warning fw-bold' : '', text: 'panel ' + text }), el('div', { class: 'small bl-muted', text: 'switch ' + show(mine) })));
+        }
+        const t = tuningOf(s.address);
+        for (const [key, label, min, max] of DIM_ROWS) {
+          const theirs = known.map((c) => c.copy[key]);
+          const dimmable = known.every((c) => c.copy.dimmable);
+          if (!dimmable) { cells.push(el('td', { class: 'bl-muted', text: 'not a dimmable light' })); continue; }
+          const same = theirs.every((v) => v === theirs[0]);
+          const id = 'panel:' + s.address + ':' + key;
+          const typed = tuningEdits.has(id) ? tuningEdits.get(id) : null;
+          const input = el('input', { type: 'number', min, max, step: 1, class: 'form-control form-control-sm', style: 'width: 6rem', value: typed === null || typed === undefined ? '' : String(typed), placeholder: 'now ' + (same ? show(theirs[0]) : '–'), 'aria-label': label + ' of ' + s.name + ' (now ' + show(theirs[0]) + ')', disabled: tuningBusy });
+          const apply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
+          const sync = () => {
+            const v = input.value === '' ? NaN : Number(input.value);
+            if (input.value !== '') tuningEdits.set(id, v); else tuningEdits.delete(id);
+            apply.disabled = tuningBusy || !Number.isInteger(v) || v < min || v > max || (same && v === theirs[0]);
+          };
+          input.addEventListener('input', sync);
+          apply.addEventListener('click', async () => { await tuningRequest({ action: 'panel-set', address: s.address, key, value: Number(input.value) }); await loadDetailsAfterChange(); renderPanelCopies(); });
+          sync();
+          const row = el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, el('span', { class: 'fw-bold', style: 'min-width: 4.5rem', text: 'now ' + (same ? show(theirs[0]) : known.map((c) => c.name + ': ' + show(c.copy[key])).join(', ')) }), input, apply);
+          const p = t && t.panelPrevious ? t.panelPrevious[key] : null;
+          if (p) {
+            const undo = el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Undo (' + p.value + ')', disabled: tuningBusy });
+            undo.addEventListener('click', async () => { await tuningRequest({ action: 'panel-undo', address: s.address, key }); await loadDetailsAfterChange(); renderPanelCopies(); });
+            row.append(undo);
+          }
+          cells.push(el('td', {}, row));
+        }
+        if (differing.length) {
+          const fix = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: "Copy the switch's values", disabled: tuningBusy });
+          fix.addEventListener('click', async () => {
+            for (const [key, value] of differing) await tuningRequest({ action: 'panel-set', address: s.address, key, value });
+            await loadDetailsAfterChange();
+            renderPanelCopies();
+          });
+          cells[0].append(fix);
+        }
+        tbody.append(el('tr', {}, ...cells));
+      }
+      box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
+        el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), ...PANEL_ROWS.map((r) => el('th', { text: r[1] })), ...DIM_ROWS.map((r) => el('th', { text: r[1] })))), tbody)));
+    }
     $('bl-tuning-read').addEventListener('click', () => tuningRequest({ action: 'read' }));
 
     // Tabs: Setup and Sensors (each a card alone, so the page stays short) and Settings (the settings form alone).
@@ -928,7 +1050,7 @@
       $('bl-setup').classList.toggle('d-none', which !== 'setup');
       $('bl-sensors').classList.toggle('d-none', which !== 'sensors');
       $('bl-details').classList.toggle('d-none', which !== 'details');
-      if (which === 'sensors') { loadLimits(); loadTuning(); }
+      if (which === 'sensors') { loadLimits(); loadDetails().then(() => loadTuning()); }
       $('bl-tuning').classList.toggle('d-none', which !== 'sensors');
       if (which === 'details') loadDetails();
       if (which === 'settings') homebridge.showSchemaForm();

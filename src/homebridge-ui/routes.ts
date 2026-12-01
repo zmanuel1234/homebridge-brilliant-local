@@ -10,6 +10,7 @@ import { join, resolve, sep } from 'node:path';
 import { DEFAULT_ADAPTER, DEFAULT_PANEL_PORT, isAdapter } from '../config.js';
 import type { BluetoothAdapter } from '../config.js';
 import { DETAILS_FILE, DETAILS_REQUEST_FILE, type DetailsState } from '../details.js';
+import { isPanelKey, panelValueProblem } from '../panelCopies.js';
 import { TUNING_FILE, TUNING_REQUEST_FILE, tuningProblem, type TuningState } from '../tuning.js';
 import { LIMITS_FOLDER, REQUEST_FILE, REQUEST_MAX_AGE_MS, STATE_FILE, limitsProblem, writePrivate, type LimitsState } from '../limits.js';
 import { PLATFORM_NAME } from '../settings.js';
@@ -430,17 +431,27 @@ export class SetupRoutes {
   tuningRequest(body: Body): Answer {
     try {
       const action = body?.action;
-      if (action !== 'read' && action !== 'set' && action !== 'undo') throw new Error('unknown request');
+      if (action !== 'read' && action !== 'set' && action !== 'undo' && action !== 'panel-set' && action !== 'panel-undo') throw new Error('unknown request');
       const request: Record<string, unknown> = { id: randomUUID(), at: Date.now(), action };
       if (action !== 'read') {
         const address = body?.address;
         if (typeof address !== 'number' || !Number.isInteger(address) || address < 1 || address > 0x7fff) throw new Error("that isn't a switch address");
-        const value = action === 'set' ? body?.value : body?.expect;
-        const problem = tuningProblem(body?.key, value);
-        if (problem) throw new Error(problem);
         request.address = address;
         request.key = body?.key;
-        request[action === 'set' ? 'value' : 'expect'] = value;
+        if (action === 'panel-set' || action === 'panel-undo') {
+          // The panels' copy of a switch's settings: its own five keys and ranges (the plugin checks again).
+          if (!isPanelKey(body?.key)) throw new Error("that isn't a setting the panels' copy has");
+          if (action === 'panel-set') {
+            const problem = panelValueProblem(body?.key, body?.value);
+            if (problem) throw new Error(problem);
+            request.value = body?.value;
+          }
+        } else {
+          const value = action === 'set' ? body?.value : body?.expect;
+          const problem = tuningProblem(body?.key, value);
+          if (problem) throw new Error(problem);
+          request[action === 'set' ? 'value' : 'expect'] = value;
+        }
       }
       const file = join(this.d.storagePath, LIMITS_FOLDER, TUNING_REQUEST_FILE);
       try {

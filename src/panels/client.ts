@@ -67,14 +67,14 @@ export function parsePanelDetails(data: unknown): PanelDetails | null {
         })
       : null,
     meshAll: Array.isArray(d.meshAll)
-      ? d.meshAll.slice(0, 120).flatMap((m: unknown) => {
+      ? d.meshAll.slice(0, 160).flatMap((m: unknown) => {
           const x = m as { device?: unknown; id?: unknown; name?: unknown; vars?: unknown } | null;
           if (!x || typeof x.id !== 'string' || !Array.isArray(x.vars)) return [];
           const vars = x.vars.slice(0, 60).flatMap((r: unknown) => {
             const y = r as { k?: unknown; v?: unknown; s?: unknown } | null;
             return y && typeof y.k === 'string' && typeof y.v === 'string' ? [{ k: y.k.slice(0, 60), v: y.v.slice(0, 80), s: y.s === true }] : [];
           });
-          return [{ device: typeof x.device === 'string' ? x.device.slice(0, 20) : '', id: x.id.slice(0, 40), name: typeof x.name === 'string' ? x.name.slice(0, 60) : '', vars }];
+          return [{ device: typeof x.device === 'string' ? x.device.slice(0, 20) : '', id: x.id.slice(0, 64), name: typeof x.name === 'string' ? x.name.slice(0, 60) : '', vars }];
         })
       : null,
   };
@@ -179,7 +179,7 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
    * only on and/or level (0-1000), for the mesh light called `name`. The agent checks everything
    * again and refuses what the panel doesn't mark settable.
    */
-  meshSet(name: string, change: { on?: boolean; level?: number }): Promise<void> {
+  meshSet(name: string, change: { on?: boolean; level?: number }, switchName?: string): Promise<void> {
     if (!this.up) return Promise.reject(new Error('the panel agent is not connected'));
     const id = this.nextId++;
     return new Promise<void>((resolve, reject) => {
@@ -188,7 +188,29 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
         reject(new Error('the panel did not answer'));
       }, this.commandTimeoutMs);
       this.waiting.set(id, { resolve: () => resolve(), reject, timer });
-      this.send({ op: 'mesh_set', id, name, ...change });
+      this.send({ op: 'mesh_set', id, name, ...(switchName ? { switch: switchName } : {}), ...change });
+    });
+  }
+
+  /** Changes one setting of the panel's copy of a mesh switch (found by the switch's name in the Brilliant app); resolves with what it was and what it is. */
+  meshConfig(name: string, key: string, value: number): Promise<{ before: number | null; now: number }> {
+    if (!this.up) return Promise.reject(new Error('the panel agent is not connected'));
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiting.delete(id);
+        reject(new Error('the panel did not answer'));
+      }, Math.max(this.commandTimeoutMs, 20000));
+      this.waiting.set(id, {
+        resolve: (body) => {
+          const b = (body ?? {}) as { value?: unknown; before?: unknown };
+          if (typeof b.value !== 'number') return reject(new Error('the panel sent an answer this plugin cannot read (an older agent needs installing again)'));
+          resolve({ before: typeof b.before === 'number' ? b.before : null, now: b.value });
+        },
+        reject,
+        timer,
+      });
+      this.send({ op: 'mesh_config', id, name, key, value });
     });
   }
 
@@ -347,7 +369,7 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
         if (!w) return;
         this.waiting.delete(body.id as number);
         clearTimeout(w.timer);
-        if (body.ok === true) w.resolve();
+        if (body.ok === true) w.resolve(body);
         else w.reject(new Error(`the panel refused: ${typeof body.error === 'string' ? body.error : 'unknown error'}`));
         return;
       }

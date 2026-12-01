@@ -43,6 +43,8 @@ export interface SwitchDetailEntry {
   address: number;
   name: string;
   companion: boolean;
+  /** Its name in the Brilliant app, if known: how its copy on the panels is found. */
+  brilliant: string | null;
   /** Each property's value as last read (null: never, or the switch doesn't have it). */
   values: Record<string, number | boolean | null>;
   read: string | null;
@@ -149,6 +151,7 @@ export class DeviceDetails {
           address: s.address,
           name: s.name,
           companion: s.companion,
+          brilliant: s.brilliant ?? null,
           values: Object.fromEntries(
             SWITCH_PROPERTIES.map((d) => [d.key, keep(((e?.values ?? {}) as Record<string, unknown>)[d.key])]),
           ),

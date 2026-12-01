@@ -12,6 +12,7 @@ import { join } from 'node:path';
 
 import { REQUEST_MAX_AGE_MS, takeRequestText, writePrivate, type LimitsSensor } from './limits.js';
 import type { MeshClient } from './mesh/client.js';
+import { isPanelKey, panelValueProblem, type CopyResult, type PanelKey } from './panelCopies.js';
 import { PROP_MOTION_MEDIAN_FILTER, PROP_MOTION_MIN_SAMPLES, PROP_STATUS_LIGHT_MAX_BRIGHTNESS, WRITABLE_RANGES } from './mesh/messages.js';
 
 export const TUNING_FILE = 'device-tuning.json';
@@ -32,6 +33,8 @@ export interface TuningEntry {
   companion: boolean;
   values: Record<string, number | null>;
   previous: Record<string, { value: number; at: string } | undefined>;
+  /** What the panels' copy had before the last change made here, per setting (for an undo). */
+  panelPrevious: Record<string, { value: number; at: string } | undefined>;
   read: string | null;
   error?: string;
 }
@@ -45,7 +48,10 @@ export type TuningRequest =
   | { id: string; at: number; action: 'read' }
   | { id: string; at: number; action: 'set'; address: number; key: TunableKey; value: number }
   /** `expect` is the value the page is showing for the setting now: an undo only goes ahead if the switch still has it. */
-  | { id: string; at: number; action: 'undo'; address: number; key: TunableKey; expect: number };
+  | { id: string; at: number; action: 'undo'; address: number; key: TunableKey; expect: number }
+  /** Only the panels' copy of a switch's setting (experimental): also how a copy that differs from the switch is put right. */
+  | { id: string; at: number; action: 'panel-set'; address: number; key: PanelKey; value: number }
+  | { id: string; at: number; action: 'panel-undo'; address: number; key: PanelKey };
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -70,6 +76,11 @@ export function parseTuningRequest(text: string, now: number): TuningRequest | n
   if (typeof o.at !== 'number' || !Number.isFinite(o.at) || now - o.at > REQUEST_MAX_AGE_MS || o.at - now > 5000) return null;
   const base = { id: o.id, at: o.at };
   if (o.action === 'read') return { ...base, action: 'read' };
+  if (o.action === 'panel-set' || o.action === 'panel-undo') {
+    if (typeof o.address !== 'number' || !Number.isInteger(o.address) || o.address < 1 || o.address > 0x7fff || !isPanelKey(o.key)) return null;
+    if (o.action === 'panel-undo') return { ...base, action: 'panel-undo', address: o.address, key: o.key };
+    return panelValueProblem(o.key, o.value) ? null : { ...base, action: 'panel-set', address: o.address, key: o.key, value: o.value as number };
+  }
   if (o.action !== 'set' && o.action !== 'undo') return null;
   if (typeof o.address !== 'number' || !Number.isInteger(o.address) || o.address < 1 || o.address > 0x7fff) return null;
   if (typeof o.key !== 'string' || !KEYS.has(o.key)) return null;
@@ -87,6 +98,10 @@ export interface DeviceTuningOptions {
   pollMs?: number;
   /** How long a request waits for the radio to come back before it's refused (default 15 s). */
   radioWaitMs?: number;
+  /** The panels' copies of a switch's settings, kept in step (experimental); absent when that option is off. */
+  copies?: { write(address: number, key: PanelKey, value: number): Promise<CopyResult> } | null;
+  /** After the panels' copy changed: have the panels read again soon. */
+  onPanelsChanged?: () => void;
   now?: () => number;
 }
 
@@ -134,7 +149,12 @@ export class DeviceTuning {
           const p = (e?.previous as Record<string, { value?: unknown; at?: unknown }> | undefined)?.[t.key];
           if (p && typeof p.value === 'number' && typeof p.at === 'string' && !tuningProblem(t.key, p.value)) previous[t.key] = { value: p.value, at: p.at };
         }
-        return { address: s.address, name: s.name, companion: s.companion, values, previous, read: typeof e?.read === 'string' ? e.read : null };
+        const panelPrevious: TuningEntry['panelPrevious'] = {};
+        for (const k of ['motionLow', 'motionHigh', 'led', 'dimMin', 'dimMax']) {
+          const p = (e?.panelPrevious as Record<string, { value?: unknown; at?: unknown }> | undefined)?.[k];
+          if (p && typeof p.value === 'number' && typeof p.at === 'string' && !panelValueProblem(k, p.value)) panelPrevious[k] = { value: p.value, at: p.at };
+        }
+        return { address: s.address, name: s.name, companion: s.companion, values, previous, panelPrevious, read: typeof e?.read === 'string' ? e.read : null };
       }),
     };
   }
@@ -176,8 +196,15 @@ export class DeviceTuning {
       let out: { ok: boolean; message: string };
       try {
         // The radio helper drops for a few seconds now and then (it resets the Bluetooth adapter after a start): wait for it rather than refuse.
+        if (req.action === 'panel-set' || req.action === 'panel-undo') {
+          out = await this.changePanel(req);
+          this.state.result = { id: req.id, ok: out.ok, message: out.message, at: this.iso() };
+          this.save();
+          this.busy = false;
+          return;
+        }
         for (let waited = 0; this.o.client && !this.o.isUp() && waited < (this.o.radioWaitMs ?? 15_000) && !this.stopped; waited += 250) await pause(250);
-        out = !this.o.client || !this.o.isUp() ? { ok: false, message: "The Bluetooth radio service isn't connected, so nothing was read or changed." } : req.action === 'read' ? await this.readAll() : await this.change(req);
+        out = !this.o.client || !this.o.isUp() ? { ok: false, message: "The Bluetooth radio service isn't connected, so nothing was read or changed." } : req.action === 'read' ? await this.readAll() : await this.change(req as Extract<TuningRequest, { action: 'set' | 'undo' }>);
       } catch (err) {
         out = { ok: false, message: (err as Error).message };
       }
@@ -263,6 +290,24 @@ export class DeviceTuning {
     entry.values[req.key] = target;
     entry.read = this.iso();
     this.o.log.info(`Mesh: "${entry.name}" ${t.label.toLowerCase()} changed from ${current} to ${target} (from the settings page, experimental).`);
-    return { ok: true, message: `"${entry.name}", ${t.label}: ${current} → ${target}.` };
+    const base = `"${entry.name}", ${t.label}: ${current} → ${target}.`;
+    if (req.key !== 'led' || !this.o.copies) return { ok: true, message: base };
+    const copy = await this.o.copies.write(entry.address, 'led', target);
+    if (copy.ok && copy.before !== null && copy.before !== target) entry.panelPrevious.led = { value: copy.before, at: this.iso() };
+    this.o.onPanelsChanged?.();
+    return { ok: copy.ok, message: `${base} ${copy.ok ? '' : 'The switch was changed. '}${copy.message}`.trim() };
+  }
+
+  /** Only the panels' copy of one setting: a new value, or the one it had before. */
+  private async changePanel(req: Extract<TuningRequest, { action: 'panel-set' | 'panel-undo' }>): Promise<{ ok: boolean; message: string }> {
+    const entry = this.state.switches.find((e) => e.address === req.address);
+    if (!entry) return { ok: false, message: "That isn't one of the plugin's switches." };
+    if (!this.o.copies) return { ok: false, message: 'Turn on "Keep the panels in step with the switches" in the Settings tab first.' };
+    const target = req.action === 'panel-undo' ? entry.panelPrevious[req.key]?.value : req.value;
+    if (target === undefined) return { ok: false, message: 'There is no earlier value to go back to.' };
+    const copy = await this.o.copies.write(entry.address, req.key, target);
+    if (copy.ok && copy.before !== null && copy.before !== target) entry.panelPrevious[req.key] = { value: copy.before, at: this.iso() };
+    this.o.onPanelsChanged?.();
+    return { ok: copy.ok, message: `"${entry.name}", panels' copy: ${copy.message}${copy.before !== null && copy.ok ? ` (${copy.before} → ${target})` : ''}` };
   }
 }

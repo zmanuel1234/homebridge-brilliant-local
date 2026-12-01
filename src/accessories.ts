@@ -102,7 +102,7 @@ export class MeshLight {
       (on) => {
         this.on = on;
         this.log.debug(`[${this.light.name}] ${on ? 'On' : 'Off'}, ${Date.now() - asked} ms after Home asked.`);
-        this.link.onHomeChange?.(this.light.name, { on });
+        this.link.onHomeChange?.(this.light.name, { on }, this.light.address);
       },
       (err: Error) => {
         if (err instanceof SupersededError) {
@@ -146,11 +146,11 @@ export class MeshLight {
     try {
       if (pending.value === 0) {
         this.on = await this.link.client.setOnOff(this.light.address, false);
-        this.link.onHomeChange?.(this.light.name, { on: false });
+        this.link.onHomeChange?.(this.light.name, { on: false }, this.light.address);
       } else {
         const level = await this.link.client.setLevel(this.light.address, percentToLevel(pending.value));
         this.brightness = Math.max(1, levelToPercent(level));
-        this.link.onHomeChange?.(this.light.name, { on: true, level });
+        this.link.onHomeChange?.(this.light.name, { on: true, level }, this.light.address);
       }
       this.log.debug(`[${this.light.name}] ${pending.value} % confirmed, ${Date.now() - pending.asked} ms after Home first asked.`);
     } catch (err) {

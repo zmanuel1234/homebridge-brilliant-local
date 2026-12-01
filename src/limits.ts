@@ -143,6 +143,8 @@ export interface LimitsSensor {
   address: number;
   name: string;
   companion: boolean;
+  /** Its name in the Brilliant app (from the keys file), if known. */
+  brilliant?: string | null;
 }
 
 export interface SensorLimitsOptions {
@@ -156,6 +158,8 @@ export interface SensorLimitsOptions {
   pollMs?: number;
   /** How long after the radio comes up the thresholds are first read (default 15 s). */
   startDelayMs?: number;
+  /** After a change went through on the switch: also change the panels' copy; returns what happened (never throws). */
+  copies?: (address: number, low: number, high: number) => Promise<{ ok: boolean; message: string }>;
   now?: () => number;
 }
 
@@ -399,6 +403,9 @@ export class SensorLimits {
     entry.high = target.high;
     entry.read = this.iso();
     this.o.log.info(`Mesh: "${entry.name}" motion thresholds changed from ${current.low}/${current.high} to ${target.low}/${target.high} (from the settings page).`);
-    return { ok: true, message: `"${entry.name}": ${current.low} / ${current.high} → ${target.low} / ${target.high}.` };
+    const base = `"${entry.name}": ${current.low} / ${current.high} → ${target.low} / ${target.high}.`;
+    if (!this.o.copies) return { ok: true, message: base };
+    const copy = await this.o.copies(entry.address, target.low, target.high);
+    return { ok: copy.ok, message: `${base} ${copy.ok ? '' : 'The switch was changed. '}${copy.message}`.trim() };
   }
 }

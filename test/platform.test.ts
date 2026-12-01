@@ -386,6 +386,23 @@ function definePlatformTests(hap: Hap): void {
     assert.equal(lines.filter((l) => /Couldn't tell the panel about "Hallway Living": no settable on/.test(l)).length, 1, 'the same problem is logged once');
   });
 
+  test('platform: a switch light is found on the panel by its Brilliant name; a name from the settings wins', async () => {
+    const { platform } = homebridge({});
+    const sent: Array<[string, unknown, string | undefined]> = [];
+    const client = { isUp: true, close: () => undefined, meshSet: async (light: string, change: unknown, switchName?: string) => { sent.push([light, change, switchName]); } };
+    const p = platform as unknown as { panelClients: unknown[]; panelNames: string[]; meshLightNames: Record<string, string>; mesh: unknown; tellPanels: (n: string, s: { on: boolean; level?: number }, a?: number) => void };
+    p.panelClients.push(client);
+    p.panelNames.push('Hall');
+    p.mesh = { brilliantNames: new Map([[36, 'Stairs Light Downstairs']]), stop: () => undefined };
+    p.tellPanels('Stairs Light Downstairs Test', { on: true, level: 700 }, 36);
+    await new Promise((r) => setTimeout(r, 700));
+    assert.deepEqual(sent, [['Stairs Light Downstairs Test', { on: true, level: 700 }, 'Stairs Light Downstairs']]);
+    p.meshLightNames = { 'Stairs Light Downstairs Test': 'Stairway Light' };
+    p.tellPanels('Stairs Light Downstairs Test', { on: false }, 36);
+    await new Promise((r) => setTimeout(r, 700));
+    assert.deepEqual(sent[1], ['Stairway Light', { on: false }, undefined], 'the name from the settings is used as it is');
+  });
+
   test('platform: panel updates go one at a time per panel, and a panel that keeps failing is paused', async () => {
     const { platform } = homebridge({});
     let running = 0;

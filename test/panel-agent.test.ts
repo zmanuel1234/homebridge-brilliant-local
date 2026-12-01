@@ -111,6 +111,28 @@ test('agent: details are a read: the panel\'s own sensor and temperatures, nothi
   }
 });
 
+test('agent: the panels\' copy of a switch: only the allowed settings, by the switch\'s name', { skip, timeout: 30_000 }, async () => {
+  const port = await freePort();
+  const agent = await startAgent(port);
+  const client = new PanelClient({ host: '127.0.0.1', port, token: TOKEN });
+  try {
+    const first = once(client, 'state') as Promise<[PanelState]>;
+    client.start();
+    await first;
+    assert.deepEqual(await client.meshConfig('Test Switch', 'motionLow', 30), { before: 20, now: 30 });
+    await assert.rejects(client.meshConfig('Nope', 'led', 100), /no switch called/);
+    await assert.rejects(client.meshConfig('Test Switch', 'reboot', 1), /not a setting/);
+    await assert.rejects(client.meshConfig('Test Switch', 'motionLow', 101), /bad value/);
+    await assert.rejects(client.meshConfig('Test Switch', 'dimMax', 100), /bad value/);
+    // Dimming by the switch's name takes the other path.
+    await client.meshSet('Anything', { on: true, level: 300 }, 'Test Switch');
+    await assert.rejects(client.meshSet('Anything', { on: true }, 'Nope'), /no switch called/);
+  } finally {
+    client.close();
+    agent.kill();
+  }
+});
+
 test('agent: a panel is told a mesh light\'s state only for a light it knows, with sane values', { skip, timeout: 30_000 }, async () => {
   const port = await freePort();
   const agent = await startAgent(port);

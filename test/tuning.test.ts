@@ -2,7 +2,7 @@
 // brightness, motion filtering): bounded, read first, read back, put back, undone; and the page's routes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Logging } from 'homebridge';
@@ -124,6 +124,26 @@ test('routes: the tuning state, and a checked request written privately, one at 
   assert.equal(ok.ok, true);
   assert.equal(statSync(join(dir, TUNING_REQUEST_FILE)).mode & 0o777, 0o600);
   assert.equal(r.tuningRequest({ action: 'read' }).ok, false);
+});
+
+test('routes: the panels\' copy requests go through the route, checked with their own keys and ranges', () => {
+  const storagePath = mkdtempSync(join(tmpdir(), 'hb-tuning-'));
+  const r = new SetupRoutes({ storagePath, versions: () => ({ plugin: '9.9.9', ui: '5.0.0' }) } as unknown as Deps);
+  const dir = join(storagePath, LIMITS_FOLDER);
+  mkdirSync(dir, { recursive: true });
+  for (const body of [{ action: 'panel-set', address: 52, key: 'reboot', value: 1 }, { action: 'panel-set', address: 52, key: 'dimMin', value: 900 }, { action: 'panel-set', address: 52, key: 'dimMin' }, { action: 'panel-set', address: 0, key: 'led', value: 5 }, { action: 'panel-undo', address: 52, key: 'motionFilter' }, { action: 'panel-undo', address: 52 }]) {
+    assert.equal(r.tuningRequest(body as never).ok, false, JSON.stringify(body));
+  }
+  assert.equal(existsSync(join(dir, TUNING_REQUEST_FILE)), false);
+  const set = r.tuningRequest({ action: 'panel-set', address: 52, key: 'dimMin', value: 300 });
+  assert.equal(set.ok, true, set.message);
+  const written = JSON.parse(readFileSync(join(dir, TUNING_REQUEST_FILE), 'utf8')) as Record<string, unknown>;
+  assert.deepEqual([written.action, written.address, written.key, written.value], ['panel-set', 52, 'dimMin', 300]);
+  assert.ok(parseTuningRequest(JSON.stringify(written), Date.now()), 'the plugin takes what the route wrote');
+  rmSync(join(dir, TUNING_REQUEST_FILE));
+  const undo = r.tuningRequest({ action: 'panel-undo', address: 52, key: 'led' });
+  assert.equal(undo.ok, true, undo.message);
+  assert.ok(parseTuningRequest(readFileSync(join(dir, TUNING_REQUEST_FILE), 'utf8'), Date.now()));
 });
 
 test('tuning: a request that arrives while the radio is down waits for it, then goes ahead; a radio that stays down is refused', async () => {
