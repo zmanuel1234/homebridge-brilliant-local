@@ -20,6 +20,7 @@
     a.addEventListener('click', (e) => {
       e.preventDefault();
       showTab(which);
+      tabButton(which).focus(); // the link's own tab is hidden now: keep the keyboard on the tabs
     });
     return a;
   };
@@ -945,7 +946,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     const switches = details && Array.isArray(details.switches) ? details.switches : [];
     const panels = details && Array.isArray(details.panels) ? details.panels : [];
     if (!switches.length || !panels.length || !panels.some((p) => p.details && Array.isArray(p.details.meshAll))) {
-      box.append(el('p', { class: 'small' }, 'Nothing from the panels yet. Press "Read from the switches and panels" above. It needs a panel set up with its agent on the ', tabLink('setup', 'Setup tab'), ' (installed again there if it was installed with an older version), and ', tabLink('settings', 'Keep the panels in step with the switches'), ' on.'));
+      box.append(el('p', { class: 'small' }, 'Nothing from the panels yet. Press "Read from the switches and panels" above. It needs a panel set up with its agent on the ', tabLink('setup', 'Setup tab'), ' (installed again there if it was installed with an older version), and "Keep the panels in step with the switches" turned on (', tabLink('settings', 'Settings tab'), ').'));
       return;
     }
     const tbody = el('tbody');
