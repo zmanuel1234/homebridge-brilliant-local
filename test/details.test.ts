@@ -155,6 +155,11 @@ test('routes: the details as the plugin wrote them, or none yet; a read request 
   rmSync(file);
   assert.equal(r.detailsRequest({ action: 'panels' }).ok, true);
   assert.equal((JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>).action, 'panels');
+  // A person's full read replaces the page's own quick refresh that is still waiting, but not the other way round or another full read.
+  assert.equal(r.detailsRequest({ action: 'panels' }).ok, false);
+  assert.equal(r.detailsRequest().ok, true);
+  assert.equal((JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>).action, 'read');
+  assert.equal(r.detailsRequest().ok, false);
   rmSync(file);
   assert.equal(r.detailsRequest({ action: 'anything else' } as never).ok, true);
   assert.equal((JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>).action, 'read', 'anything but "panels" is the full read');

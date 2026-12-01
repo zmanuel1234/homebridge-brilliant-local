@@ -1162,7 +1162,8 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     if (panelsTimer) return;
     panelsTimer = setTimeout(async () => {
       panelsTimer = null;
-      if (tab !== 'details' || document.hidden) return;
+      if (tab !== 'details') return;
+      if (document.hidden) return refreshPanelsSoon(); // a hidden page waits; the timer goes on
       if (!detailsBusy && !selfBusy && !tuningBusy) {
         try {
           const sent = await ask('/details-request', { action: 'panels' });
