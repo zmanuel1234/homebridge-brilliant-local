@@ -45,6 +45,7 @@ LIGHT, ALWAYS_ON, MOTION_SENSOR = 27, 46, 5
 ONLINE = 1
 POLL_S = 2.0
 WRITE_TIMEOUT_S = 5.0
+MESH_ID_TTL_S = 120.0    # how long a found mesh light is remembered (then the bus is read again, so renames and re-pairing are noticed)
 # The bus is read every POLL_S anyway; pushes only make changes show sooner. A quiet house sends no
 # pushes, so silence proves nothing: only a change found by a read with no push for it does.
 MISSED_PUSH_S = 10.0     # a change a read found, with no push this long before or after it, is a missed push
@@ -394,6 +395,7 @@ class RealBus:
         self.write_timeouts = 0
         self.write_lock = None
         self.read_lock = None
+        self._mesh_light_ids = {}  # (light name, switch name) -> (the panel's id of that mesh light, when found)
         self._obs = None
         self._proc = None
         self._own = None
@@ -568,31 +570,45 @@ class RealBus:
     async def mesh_set(self, name, values, switch=None):
         """Tells the panel a switch light's new state: only on/intensity, only on the one mesh light
         with that name whose "on" and "intensity" the panel marks settable. The panel's own mesh
-        control then follows, so the panel screens and the Brilliant app agree with the switch."""
-        try:
-            async with self.read_lock:
-                device = await asyncio.wait_for(self._obs.get_device('ble_mesh'), 3)
-        except asyncio.TimeoutError:
-            raise RuntimeError('the panel did not answer in time')
-        if switch:
-            # By the switch's name in the Brilliant app, through the start of its id: no mesh light name.
-            _sid, pid, why = find_switch_entries(device, switch)
-            if pid is not None:
-                variables = getattr(device.peripherals[pid], 'variables', None) or {}
-                if not all(k in variables and getattr(variables[k], 'externally_settable', False) for k in MESH_LIGHT_KEYS):
-                    pid, why = None, 'the light of "%s" has no settable on and intensity' % switch
-            if pid is None:
-                # Not found by id: the older way, by the light's name, before giving up.
-                by_name, why_name = find_mesh_light(device, name)
-                if by_name is not None:
-                    pid = by_name
-                else:
-                    why = '%s; and by its name: %s' % (why, why_name)
-        else:
-            pid, why = find_mesh_light(device, name)
+        control then follows, so the panel screens and the Brilliant app agree with the switch.
+        Returns how long the lookup and the write took (milliseconds), for the plugin's timing log."""
+        key = (name, switch)
+        t0 = time.monotonic()
+        found = self._mesh_light_ids.get(key)  # found and checked a short while ago: skips a read of the whole bus
+        pid = found[0] if found and t0 - found[1] < MESH_ID_TTL_S else None
         if pid is None:
-            raise RuntimeError(why)
-        await self._write(pid, values, 'ble_mesh', own=False)
+            try:
+                async with self.read_lock:
+                    device = await asyncio.wait_for(self._obs.get_device('ble_mesh'), 3)
+            except asyncio.TimeoutError:
+                raise RuntimeError('the panel did not answer in time')
+            if switch:
+                # By the switch's name in the Brilliant app, through the start of its id: no mesh light name.
+                _sid, pid, why = find_switch_entries(device, switch)
+                if pid is not None:
+                    variables = getattr(device.peripherals[pid], 'variables', None) or {}
+                    if not all(k in variables and getattr(variables[k], 'externally_settable', False) for k in MESH_LIGHT_KEYS):
+                        pid, why = None, 'the light of "%s" has no settable on and intensity' % switch
+                if pid is None:
+                    # Not found by id: the older way, by the light's name, before giving up.
+                    by_name, why_name = find_mesh_light(device, name)
+                    if by_name is not None:
+                        pid = by_name
+                    else:
+                        why = '%s; and by its name: %s' % (why, why_name)
+            else:
+                pid, why = find_mesh_light(device, name)
+            if pid is None:
+                raise RuntimeError(why)
+            self._mesh_light_ids[key] = (pid, t0)
+        t1 = time.monotonic()
+        try:
+            await self._write(pid, values, 'ble_mesh', own=False)
+        except Exception:
+            self._mesh_light_ids.pop(key, None)  # look it up afresh next time
+            raise
+        t2 = time.monotonic()
+        return {'read': int((t1 - t0) * 1000), 'write': int((t2 - t1) * 1000)}
 
     async def mesh_config(self, name, key, value):
         """Changes one setting of the panel's stored copy of a mesh switch, found by the switch's
@@ -715,6 +731,7 @@ class FakeBus:
         if switch is None and name != 'Test Mesh':
             raise RuntimeError('the panel has no mesh light called "%s"' % name)
         self.mesh_writes.append((name, dict(values)))
+        return {'read': 1, 'write': 2}
 
     async def mesh_config(self, name, key, value):
         spec, why = check_mesh_config(name, key, value)
@@ -904,6 +921,7 @@ class Agent:
         req_id = body.get('id')
         error = None
         done = None
+        timing = None
         try:
             if op == 'mesh_set':
                 values, error = check_mesh_set(body.get('name'), body.get('on'), body.get('level'))
@@ -911,7 +929,7 @@ class Agent:
                     switch = body.get('switch')
                     if switch is not None and (not isinstance(switch, str) or not switch.strip() or len(switch) > MESH_NAME_MAX):
                         raise RuntimeError('bad switch name')
-                    await self.bus.mesh_set(body['name'].strip(), values, switch.strip() if isinstance(switch, str) else None)
+                    timing = await self.bus.mesh_set(body['name'].strip(), values, switch.strip() if isinstance(switch, str) else None)
             else:
                 spec, error = check_mesh_config(body.get('name'), body.get('key'), body.get('value'))
                 if error is None:
@@ -919,6 +937,8 @@ class Agent:
         except Exception as e:
             error = str(e) or 'failed'
         reply = {'ev': 'result', 'id': req_id, 'ok': error is None}
+        if error is None and timing:
+            reply['ms'] = timing
         if error:
             reply['error'] = error
         elif done:

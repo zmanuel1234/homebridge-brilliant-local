@@ -141,7 +141,7 @@ test('agent: a panel is told a mesh light\'s state only for a light it knows, wi
     const first = once(client, 'state') as Promise<[PanelState]>;
     client.start();
     await first;
-    await client.meshSet('Test Mesh', { on: true, level: 300 });
+    assert.deepEqual(await client.meshSet('Test Mesh', { on: true, level: 300 }), { readMs: 1, writeMs: 2 }, 'the agent says how long it took');
     await assert.rejects(client.meshSet('Not A Light', { on: true }), /no mesh light called/);
     await assert.rejects(client.meshSet('Test Mesh', { level: 5000 }), /bad level/);
     await assert.rejects(client.meshSet('Test Mesh', {}), /nothing to set/);

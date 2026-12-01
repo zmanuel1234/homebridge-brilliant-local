@@ -240,6 +240,34 @@ class MeshConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
         self.bus._obs.get_device = get_device
         self.bus._obs.request_set_variables_in_peripheral = set_vars
 
+    async def test_mesh_set_remembers_the_light_and_reports_its_timing(self):
+        calls = {'reads': 0}
+        real_get = self.bus._obs.get_device
+
+        async def counting(device_id):
+            calls['reads'] += int(device_id == 'ble_mesh')
+            return await real_get(device_id)
+        self.bus._obs.get_device = counting
+        first = await self.bus.mesh_set('Stairway Light', {'on': '1', 'intensity': '400'}, 'Stairs Light Downstairs')
+        second = await self.bus.mesh_set('Stairway Light', {'on': '1', 'intensity': '500'}, 'Stairs Light Downstairs')
+        self.assertEqual(calls['reads'], 1, 'the second update did not read the bus again')
+        self.assertTrue(set(first) == set(second) == {'read', 'write'})
+        # A failed write forgets it; an old entry is looked up again.
+        real_write = self.bus._write
+
+        async def failing(*args, **kwargs):
+            raise RuntimeError('the panel did not confirm in time')
+        self.bus._write = failing
+        with self.assertRaises(RuntimeError):
+            await self.bus.mesh_set('Stairway Light', {'on': '1'}, 'Stairs Light Downstairs')
+        self.bus._write = real_write
+        await self.bus.mesh_set('Stairway Light', {'on': '1'}, 'Stairs Light Downstairs')
+        self.assertEqual(calls['reads'], 2, 'read again after the failure')
+        key = ('Stairway Light', 'Stairs Light Downstairs')
+        self.bus._mesh_light_ids[key] = (self.bus._mesh_light_ids[key][0], -1000.0)
+        await self.bus.mesh_set('Stairway Light', {'on': '1'}, 'Stairs Light Downstairs')
+        self.assertEqual(calls['reads'], 3, 'read again when the remembered light is old')
+
     async def test_led_works_for_a_switch_without_a_light_entry_but_thresholds_do_not(self):
         del self.dev.peripherals['0186c48e60dc000773968e95acda4ef9']
         r = await self.bus.mesh_config('Stairs Light Downstairs', 'led', 400)

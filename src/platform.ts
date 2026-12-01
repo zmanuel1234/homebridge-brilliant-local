@@ -26,7 +26,7 @@ export type MeshLinkOverrides = Pick<MeshLinkOptions, 'radio' | 'credentials' | 
 const MESH_PAUSE_MS = 60_000;
 
 interface MeshQueue {
-  pending: Map<string, { state: { on: boolean; level?: number }; panelName: string; switchName?: string }>;
+  pending: Map<string, { state: { on: boolean; level?: number }; panelName: string; switchName?: string; changedAt: number; queuedAt: number }>;
   busy: boolean;
   failures: number;
   pausedUntil: number;
@@ -45,6 +45,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private details: DeviceDetails | null = null;
   private tuning: DeviceTuning | null = null;
   /** Lights whose new state is about to be told to the panels (the last state for a light wins). */
+  private meshTimingShown = 0;
   private readonly meshTell = new Map<string, { timer: NodeJS.Timeout; state: { on: boolean; level?: number } }>();
   private readonly meshTellWarned = new Set<string>();
   private meshTellOk = new Set<string>();
@@ -222,6 +223,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
    */
   /** After a short pause (a slider sends many values), tells every connected panel a light's new state; problems are logged once. */
   private tellPanels(name: string, state: { on: boolean; level?: number }, address?: number): void {
+    const changedAt = Date.now();
     // A name given in the settings is used as it is; otherwise the panel's entries are found by the switch's name in the Brilliant app.
     const mapped = this.meshLightNames[name];
     const target = { panelName: mapped ?? name, switchName: mapped || address === undefined ? undefined : this.mesh?.brilliantNames.get(address) };
@@ -233,10 +235,10 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         if (!client.isUp) return;
         const queue = this.meshQueues[i] ?? (this.meshQueues[i] = { pending: new Map(), busy: false, failures: 0, pausedUntil: 0 });
         if (Date.now() < queue.pausedUntil) return;
-        queue.pending.set(name, { state, ...target }); // only the latest state of each light is kept
+        queue.pending.set(name, { state, ...target, changedAt, queuedAt: Date.now() }); // only the latest state of each light is kept
         void this.drainMeshQueue(client, i, queue);
       });
-    }, 400);
+    }, state.level === undefined ? 100 : 400); // a slider sends many values: wait a little; a plain on/off needs no wait
     timer.unref();
     this.meshTell.set(name, { timer, state });
   }
@@ -248,12 +250,19 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     const panel = this.panelNames[i];
     try {
       while (queue.pending.size && !this.stopped) {
-        const [name, { state, panelName, switchName }] = queue.pending.entries().next().value as [string, { state: { on: boolean; level?: number }; panelName: string; switchName?: string }];
+        const [name, { state, panelName, switchName, changedAt, queuedAt }] = queue.pending.entries().next().value as [string, MeshQueue['pending'] extends Map<string, infer V> ? V : never];
         queue.pending.delete(name);
         try {
-          await client.meshSet(panelName, state.level === undefined ? { on: state.on } : { on: state.on, level: state.level }, switchName);
+          const sentAt = Date.now();
+          const agent = await client.meshSet(panelName, state.level === undefined ? { on: state.on } : { on: state.on, level: state.level }, switchName);
+          const doneAt = Date.now();
           queue.failures = 0;
-          this.log.debug(`[${panel}] Told the panel about "${name}": ${state.on ? 'on' : 'off'}${state.level === undefined ? '' : ` at ${state.level}`}.`);
+          const what = `${state.on ? 'on' : 'off'}${state.level === undefined ? '' : ` at ${state.level}`}`;
+          this.log.debug(`[${panel}] Told the panel about "${name}": ${what}.`);
+          // Where the time between the change in Home and the panel's answer went; the first few are shown without debug logging.
+          const timing = `[${panel}] Timing for "${name}" (${what}): ${doneAt - changedAt} ms from the mesh switch's confirmation to the panel's answer (waited ${queuedAt - changedAt} ms to batch, ${sentAt - queuedAt} ms in the queue, ${doneAt - sentAt} ms with the panel${agent ? `: finding the light ${agent.readMs} ms, writing ${agent.writeMs} ms` : ''}).`;
+          if (this.meshTimingShown++ < 12) this.log.info(timing);
+          else this.log.debug(timing);
           const ok = `${panel}|${name}`;
           if (!this.meshTellOk.has(ok)) {
             this.meshTellOk.add(ok);

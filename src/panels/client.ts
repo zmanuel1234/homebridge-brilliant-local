@@ -179,15 +179,23 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
    * only on and/or level (0-1000), for the mesh light called `name`. The agent checks everything
    * again and refuses what the panel doesn't mark settable.
    */
-  meshSet(name: string, change: { on?: boolean; level?: number }, switchName?: string): Promise<void> {
+  meshSet(name: string, change: { on?: boolean; level?: number }, switchName?: string): Promise<{ readMs: number; writeMs: number } | null> {
     if (!this.up) return Promise.reject(new Error('the panel agent is not connected'));
     const id = this.nextId++;
-    return new Promise<void>((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiting.delete(id);
         reject(new Error('the panel did not answer'));
       }, this.commandTimeoutMs);
-      this.waiting.set(id, { resolve: () => resolve(), reject, timer });
+      this.waiting.set(id, {
+        // How long the agent took to find the light and to write (null from an older agent).
+        resolve: (body) => {
+          const ms = ((body ?? {}) as { ms?: { read?: unknown; write?: unknown } }).ms;
+          resolve(ms && typeof ms.read === 'number' && typeof ms.write === 'number' ? { readMs: ms.read, writeMs: ms.write } : null);
+        },
+        reject,
+        timer,
+      });
       this.send({ op: 'mesh_set', id, name, ...(switchName ? { switch: switchName } : {}), ...change });
     });
   }
