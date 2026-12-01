@@ -29,7 +29,7 @@ class Counter {
   }
 }
 
-function setup(opts: { companions?: number[]; copies?: SensorLimitsOptions['copies'] } = {}) {
+function setup(opts: { companions?: number[]; copies?: SensorLimitsOptions['copies']; refreshEveryMs?: number } = {}) {
   const mesh = new SimulatedMesh();
   const infos: string[] = [];
   const log = { debug: () => undefined, warn: () => undefined, info: (m: string) => infos.push(m), error: () => undefined } as unknown as Logging;
@@ -40,7 +40,7 @@ function setup(opts: { companions?: number[]; copies?: SensorLimitsOptions['copi
     { address: 52, name: 'Hallway Bedroom', companion: false },
     { address: 55, name: 'Remote', companion: true },
   ];
-  const limits = new SensorLimits({ dir, sensors, client, isUp: () => mesh.isUp, log, pollMs: 10, startDelayMs: 10, copies: opts.copies });
+  const limits = new SensorLimits({ dir, sensors, client, isUp: () => mesh.isUp, log, pollMs: 10, startDelayMs: 10, copies: opts.copies, refreshEveryMs: opts.refreshEveryMs ?? 0 });
   const state = (): LimitsState => JSON.parse(readFileSync(join(dir, STATE_FILE), 'utf8')) as LimitsState;
   const request = (r: Record<string, unknown>, at = Date.now()) => writeFileSync(join(dir, REQUEST_FILE), JSON.stringify({ id: `r${Math.random().toString(36).slice(2, 8)}`, at, ...r }));
   const answered = async (id: string) => {
@@ -98,6 +98,21 @@ test('limits: after the radio comes up it reads every sensor, a companion too, a
   const s = state().sensors;
   assert.deepEqual(s.map((e) => [e.address, e.name, e.companion, e.low, e.high]), [[52, 'Hallway Bedroom', false, 36, 76], [55, 'Remote', true, 25, 63]]);
   assert.equal(statSync(join(dir, STATE_FILE)).mode & 0o777, 0o600);
+});
+
+test('limits: the sensors are read again now and then, so a change made in the Brilliant app shows up (and is said once)', async () => {
+  const { mesh, limits, state, dir, infos } = setup({ refreshEveryMs: 60 });
+  const sw = mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76 } });
+  mesh.addSwitch(55, { properties: { 0x05: 25, 0x06: 63 } });
+  limits.start();
+  limits.onRadioUp();
+  await until(() => existsSync(join(dir, STATE_FILE)) && state().sensors.every((s) => s.low !== null));
+  assert.deepEqual(infos.filter((m) => /changed in the Brilliant app/.test(m)), [], 'the first reading is not a change');
+  sw.properties![0x05] = 20;
+  sw.properties![0x06] = 70;
+  await until(() => state().sensors[0].low === 20 && state().sensors[0].high === 70);
+  limits.stop();
+  assert.equal(infos.filter((m) => /"Hallway Bedroom" \(52\) now has motion thresholds 20\/70 \(they were 36\/76\): changed in the Brilliant app\?/.test(m)).length, 1);
 });
 
 test('limits: a sensor that does not answer is marked, the others still read', async () => {

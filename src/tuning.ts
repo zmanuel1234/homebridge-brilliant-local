@@ -94,6 +94,8 @@ export interface DeviceTuningOptions {
   isUp: () => boolean;
   log: Pick<Logging, 'info' | 'warn' | 'debug'>;
   pollMs?: number;
+  /** How often the switches' values are read again, quietly, to follow changes made in the Brilliant app (default 62 min; 0 = never). */
+  refreshEveryMs?: number;
   /** How long a request waits for the radio to come back before it's refused (default 15 s). */
   radioWaitMs?: number;
   /** The panels' copies of a switch's settings, kept in step (experimental); absent when that option is off. */
@@ -110,6 +112,7 @@ export class DeviceTuning {
   private readonly requestFile: string;
   private readonly state: TuningState;
   private timer: NodeJS.Timeout | undefined;
+  private refreshTimer: NodeJS.Timeout | undefined;
   private busy = false;
   private stopped = false;
 
@@ -177,11 +180,26 @@ export class DeviceTuning {
       }
     }, this.o.pollMs ?? 2000);
     this.timer.unref();
+    const every = this.o.refreshEveryMs ?? 3_720_000;
+    if (every > 0) {
+      this.refreshTimer = setInterval(() => {
+        // Not while a request is being done, and not without the radio.
+        if (this.stopped || this.busy || !this.o.client || !this.o.isUp()) return;
+        this.busy = true;
+        this.readAll()
+          .catch((err) => this.o.log.debug(`Tuning: ${(err as Error).message}`))
+          .finally(() => {
+            this.busy = false;
+          });
+      }, every);
+      this.refreshTimer.unref();
+    }
   }
 
   stop(): void {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
+    if (this.refreshTimer) clearInterval(this.refreshTimer);
   }
 
   private check(): void {

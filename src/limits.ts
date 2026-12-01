@@ -171,6 +171,8 @@ export interface SensorLimitsOptions {
   pollMs?: number;
   /** How long after the radio comes up the thresholds are first read (default 15 s). */
   startDelayMs?: number;
+  /** How often they are read again, quietly, to follow changes made in the Brilliant app (default 60 min; 0 = never). */
+  refreshEveryMs?: number;
   /** After a change went through on the switch: also change the panels' copy; returns what happened (never throws). */
   copies?: (address: number, low: number, high: number) => Promise<{ ok: boolean; message: string }>;
   now?: () => number;
@@ -184,6 +186,7 @@ export class SensorLimits {
   private readonly state: LimitsState;
   private timer: NodeJS.Timeout | undefined;
   private startTimer: NodeJS.Timeout | undefined;
+  private refreshTimer: NodeJS.Timeout | undefined;
   private chain: Promise<void> = Promise.resolve();
   /** Tasks queued or running: a new request is only taken when this is 0, so the page's answer is for the latest thing it asked. */
   private queued = 0;
@@ -255,11 +258,20 @@ export class SensorLimits {
       }
     }, this.o.pollMs ?? 2000);
     this.timer.unref();
+    const every = this.o.refreshEveryMs ?? 3_600_000;
+    if (every > 0) {
+      this.refreshTimer = setInterval(() => {
+        // Not while the page's request or another read is going on, and not without the radio.
+        if (!this.stopped && this.queued === 0 && this.o.isUp()) void this.run(async () => void (await this.readAll(true)));
+      }, every);
+      this.refreshTimer.unref();
+    }
   }
 
   stop(): void {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
+    if (this.refreshTimer) clearInterval(this.refreshTimer);
     if (this.startTimer) clearTimeout(this.startTimer);
   }
 
@@ -342,7 +354,8 @@ export class SensorLimits {
     return { low, high };
   }
 
-  private async readAll(): Promise<{ failed: number; skipped: number }> {
+  /** `quiet`: the hourly read, which says (once) when a sensor's thresholds are not what they were. */
+  private async readAll(quiet = false): Promise<{ failed: number; skipped: number }> {
     let failed = 0;
     let skipped = 0;
     for (const entry of this.state.sensors) {
@@ -352,6 +365,9 @@ export class SensorLimits {
       }
       try {
         const { low, high } = await this.readLimits(entry.address, 3);
+        if (quiet && entry.read && (entry.low !== low || entry.high !== high)) {
+          this.o.log.info(`Mesh: "${entry.name}" (${entry.address}) now has motion thresholds ${low}/${high} (they were ${entry.low}/${entry.high}): changed in the Brilliant app?`);
+        }
         entry.low = low;
         entry.high = high;
         entry.read = this.iso();

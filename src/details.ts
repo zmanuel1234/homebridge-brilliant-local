@@ -90,6 +90,8 @@ export interface DeviceDetailsOptions {
   log: Pick<Logging, 'info' | 'warn' | 'debug'>;
   /** How often the request file is looked for (default 2 s). */
   pollMs?: number;
+  /** How often the switches are read again, quietly, to follow changes made in the Brilliant app (default 61 min, so it doesn't start with the thresholds' read; 0 = never). */
+  switchesEveryMs?: number;
   /** How long after the radio comes up the switches are read (default 45 s, after the thresholds). */
   startDelayMs?: number;
   /** How long after a panel connects it is read (default 3 s). */
@@ -109,6 +111,7 @@ export class DeviceDetails {
   private timer: NodeJS.Timeout | undefined;
   private panelTimer: NodeJS.Timeout | undefined;
   private startTimer: NodeJS.Timeout | undefined;
+  private switchTimer: NodeJS.Timeout | undefined;
   private panelSoon: NodeJS.Timeout | undefined;
   private chain: Promise<void> = Promise.resolve();
   private queued = 0;
@@ -182,11 +185,18 @@ export class DeviceDetails {
     this.timer.unref();
     this.panelTimer = setInterval(() => void this.run(async () => void (await this.readPanels())), this.o.panelEveryMs ?? 600_000);
     this.panelTimer.unref();
+    const every = this.o.switchesEveryMs ?? 3_660_000;
+    if (every > 0) {
+      this.switchTimer = setInterval(() => {
+        if (!this.stopped && this.queued === 0 && this.o.isUp()) void this.run(async () => void (await this.readSwitches()));
+      }, every);
+      this.switchTimer.unref();
+    }
   }
 
   stop(): void {
     this.stopped = true;
-    for (const t of [this.timer, this.panelTimer]) if (t) clearInterval(t);
+    for (const t of [this.timer, this.panelTimer, this.switchTimer]) if (t) clearInterval(t);
     for (const t of [this.startTimer, this.panelSoon]) if (t) clearTimeout(t);
   }
 

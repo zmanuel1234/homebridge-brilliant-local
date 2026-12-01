@@ -35,7 +35,7 @@ function setup() {
   const dir = join(mkdtempSync(join(tmpdir(), 'tuning-')), LIMITS_FOLDER);
   mkdirSync(dir, { recursive: true });
   const client = new MeshClient(mesh.creds, mesh, new Counter(), { address: 0x7f01, replyTimeoutMs: 40, attempts: 3 });
-  const tuning = new DeviceTuning({ dir, switches: [{ address: 52, name: 'Hallway Bedroom', companion: false }], client, isUp: () => mesh.isUp, log, pollMs: 10 });
+  const tuning = new DeviceTuning({ dir, switches: [{ address: 52, name: 'Hallway Bedroom', companion: false }], client, isUp: () => mesh.isUp, log, pollMs: 10, refreshEveryMs: 60 });
   const state = (): TuningState => JSON.parse(readFileSync(join(dir, TUNING_FILE), 'utf8')) as TuningState;
   const send = async (r: Record<string, unknown>) => {
     const id = `r${Math.random().toString(36).slice(2, 8)}`;
@@ -73,6 +73,17 @@ test('tuning: read, set (read back), and undo to the value before', async () => 
   assert.equal(undo.ok, true, undo.message);
   assert.equal(mesh.switches.get(52)!.properties![0x07], 500);
   assert.equal(statSync(join(dir, TUNING_FILE)).mode & 0o777, 0o600);
+  tuning.stop();
+});
+
+test('tuning: the status light is read again now and then, so a change made in the Brilliant app shows up', async () => {
+  const { mesh, tuning, state, send } = setup();
+  const sw = mesh.addSwitch(52, { properties: { 0x07: 500, 0x20: 50, 0x50: 1 } });
+  tuning.start();
+  assert.equal((await send({ action: 'read' })).ok, true);
+  assert.equal(state().switches[0].values.led, 500);
+  sw.properties![0x07] = 300;
+  await until(() => state().switches[0].values.led === 300);
   tuning.stop();
 });
 
