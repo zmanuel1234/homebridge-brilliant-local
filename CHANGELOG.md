@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.43 - 2026-12-01
+
+- **Details tab: no flicker after Mute.** A panel reading that was already under way while the volumes changed could finish afterwards and show a half-done state (for example alert 50 again) for a few seconds. A change that took now stays on screen until the panel has been read well after it (5 seconds), and the numbers stay still while a change is under way. The same applies to the other settings you change on the panel.
+
 ## 0.2.0-beta.42 - 2026-12-01
 
 - **Details tab: no separate mute setting.** The panel's mute switch showed as volume 0 on the panel while the app kept the old volume, and it never silenced Sonos or other speakers. Mute is now simply volume 0 (media and alert volume, 0 to 100), which the panel and the app both show. If a panel is still muted from beta.40 or beta.41, set its mute back to 0 first, with that version, before updating.

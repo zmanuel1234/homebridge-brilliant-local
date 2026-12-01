@@ -796,14 +796,16 @@
           selfSaved = (answer.state && answer.state.saved) || {};
           const entry = ((details && details.panels) || []).find((x) => x && x.name === panel);
           const read = entry ? entry.read || null : null;
+          // A reading that was already under way while the panel changed can finish after the answer and show a half-done state: only one finished well after the change counts.
+          const until = r.at && Number.isFinite(Date.parse(r.at)) ? Date.parse(r.at) + 5000 : 0;
           if (r.ok && key.indexOf('mute') !== 0) {
             selfEdits.delete(id);
-            if (typeof r.value === 'number') selfShown.set(id, { value: r.value, read });
+            if (typeof r.value === 'number') selfShown.set(id, { value: r.value, read, until });
           }
           for (const k of ['mediaVolume', 'alertVolume']) {
             if (r.volumes && typeof r.volumes[k] === 'number') {
               selfEdits.delete(panel + ':' + k);
-              selfShown.set(panel + ':' + k, { value: r.volumes[k], read });
+              selfShown.set(panel + ':' + k, { value: r.volumes[k], read, until });
             }
           }
           done = true;
@@ -827,7 +829,8 @@
     if (own.ok && own.state) selfSaved = own.state.saved || {};
     // Not while someone is typing in one of the tables: a redraw would take their cursor away.
     const a = document.activeElement;
-    if (!(a && a.tagName === 'INPUT' && $('bl-details-box').contains(a))) renderDetails();
+    // Not while a change to the panel is under way either: what a reading shows halfway would only flicker.
+    if (!selfBusy && !(a && a.tagName === 'INPUT' && $('bl-details-box').contains(a))) renderDetails();
     if (!(a && a.tagName === 'INPUT' && ($('bl-limits').contains(a) || $('bl-panelcopy-box').contains(a)))) renderSensors();
   }
 
@@ -870,7 +873,7 @@
     for (const r of edits.PANEL_SELF) {
       const kept = selfShown.get(name + ':' + r.key);
       if (!kept) continue;
-      if ((read || null) === kept.read) now[r.key] = kept.value;
+      if (edits.selfShownCurrent(kept, read)) now[r.key] = kept.value;
       else selfShown.delete(name + ':' + r.key);
     }
     const shown = edits.PANEL_SELF.filter((r) => now[r.key] !== null);
