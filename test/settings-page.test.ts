@@ -65,7 +65,7 @@ function setup(overrides: Partial<Deps> = {}) {
       writeFileSync(path, text);
       return path;
     },
-    panelLights: async () => ['Study Wall Light', 'Main Hallway Spare'],
+    panelLights: async () => [{ id: 'load-1', name: 'Study Wall Light' }, { id: 'load-2', name: 'Main Hallway Spare' }],
     versions: () => ({ plugin: '9.9.9', ui: '5.0.0' }),
     ...overrides,
   };
@@ -262,7 +262,8 @@ interface Edits {
   setMotion(c: Config, address: number, on: boolean, lightName: string): void;
   setHidden(c: Config, address: number, hidden: boolean): void;
   renameMotion(c: Config, address: number, value: string, fallback: string): void;
-  setPanelLightHidden(c: Config, host: string, light: string, hidden: boolean): void;
+  hideByIds(c: Config, host: string, loads: { id: string; name: string }[]): boolean;
+  setPanelLightHidden(c: Config, host: string, light: string, hidden: boolean, id?: string): void;
   setPanelMotion(c: Config, host: string, on: boolean): void;
 }
 type Config = Record<string, unknown>;
@@ -358,6 +359,22 @@ test('page edits: a motion sensor (a companion\'s too) is renamed or added by ad
   assert.deepEqual(clean(c).errors.filter((e) => !e.includes('keysFile')), []);
 });
 
+test('page edits: a panel\'s light is hidden by its id when known, and shown again whether listed by id or name', () => {
+  const c: Config = { panels: { devices: [{ name: 'A', host: '192.0.2.10', token: TOKEN_A, hide: ['Old name'] }] } };
+  edits.setPanelLightHidden(c, '192.0.2.10', 'Main Hallway Spare', true, 'load-2');
+  assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'panels.devices.0.hide'))), ['Old name', 'load-2']);
+  edits.setPanelLightHidden(c, '192.0.2.10', 'Main Hallway Spare', false, 'LOAD-2');
+  assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'panels.devices.0.hide'))), ['Old name']);
+});
+
+test('page edits: hide entries that are names become ids when exactly one light has that name', () => {
+  const loads = [{ id: 'l1', name: 'Spare' }, { id: 'l2', name: 'Twin' }, { id: 'l3', name: 'twin' }, { id: 'l4', name: 'Lamp' }];
+  const c: Config = { panels: { devices: [{ name: 'A', host: '192.0.2.10', token: TOKEN_A, hide: ['spare', 'Twin', 'l4', 'Gone'] }] } };
+  assert.equal(edits.hideByIds(c, '192.0.2.10', loads), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'panels.devices.0.hide'))), ['l1', 'Twin', 'l4', 'Gone'], 'a name shared by two lights, an id and an unknown name stay');
+  assert.equal(edits.hideByIds(c, '192.0.2.10', loads), false, 'nothing more to do the second time');
+});
+
 test('page edits: a panel\'s own light is hidden and shown again by name, case ignored; other panels untouched', () => {
   const c: Config = { panels: { devices: [{ name: 'A', host: '192.0.2.10', token: TOKEN_A, hide: ['Spare'] }, { name: 'B', host: '192.0.2.11', token: TOKEN_B }] } };
   edits.setPanelLightHidden(c, '192.0.2.10', 'Main Hallway Spare', true);
@@ -383,6 +400,7 @@ test('panel lights: listed from the panel\'s agent with the token in the setting
   const { routes } = setup();
   const answer = await routes.panelLights({ host: '192.0.2.10', token: 'ab'.repeat(32) });
   assert.deepEqual(answer.lights, ['Study Wall Light', 'Main Hallway Spare']);
+  assert.deepEqual(answer.loads, [{ id: 'load-1', name: 'Study Wall Light' }, { id: 'load-2', name: 'Main Hallway Spare' }]);
   assert.match((await routes.panelLights({ host: '192.0.2.10' })).message, /no agent token yet/);
   assert.equal((await routes.panelLights({ host: 'x;y', token: 'ab'.repeat(32) })).ok, false);
 });

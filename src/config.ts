@@ -59,8 +59,6 @@ export interface PanelsSettings {
   devices: PanelSettings[];
   /** After Home changes a switch's light, also tell the panels (experimental). */
   updateMeshLights: boolean;
-  /** A switch light's name here -> its name on the panels, when the two differ. */
-  meshLightNames: Record<string, string>;
 }
 
 export interface BrilliantLocalSettings {
@@ -146,10 +144,10 @@ function addresses(raw: unknown, where: string, errors: string[]): MeshAddress[]
 }
 
 function panels(raw: unknown, errors: string[]): PanelsSettings {
-  if (raw === undefined) return { enabled: false, devices: [], updateMeshLights: false, meshLightNames: {} };
+  if (raw === undefined) return { enabled: false, devices: [], updateMeshLights: false };
   if (!isObject(raw)) {
     errors.push('panels must be an object');
-    return { enabled: false, devices: [], updateMeshLights: false, meshLightNames: {} };
+    return { enabled: false, devices: [], updateMeshLights: false };
   }
   const devices: PanelSettings[] = [];
   const list = raw.devices ?? [];
@@ -187,14 +185,14 @@ function panels(raw: unknown, errors: string[]): PanelsSettings {
       const hide: string[] = [];
       if (item.hide !== undefined) {
         if (!Array.isArray(item.hide)) {
-          errors.push(`${at}: hide must be a list of light names`);
+          errors.push(`${at}: hide must be a list of light ids or names`);
         } else {
           // One bad entry (an empty row in the settings form, say) is skipped, not the whole list.
           for (const h of item.hide as unknown[]) {
             if (typeof h === 'string') {
               if (h.trim() !== '') hide.push(h.trim());
             } else if (h !== null && h !== undefined) {
-              errors.push(`${at}: hide: ${JSON.stringify(h)} is not a light name`);
+              errors.push(`${at}: hide: ${JSON.stringify(h)} is not a light id or name`);
             }
           }
         }
@@ -202,22 +200,7 @@ function panels(raw: unknown, errors: string[]): PanelsSettings {
       devices.push({ name, host, port: port as number, token, motion: item.motion === true, hide });
     });
   }
-  const meshLightNames: Record<string, string> = {};
-  if (raw.meshLightNames !== undefined) {
-    if (!Array.isArray(raw.meshLightNames)) {
-      errors.push('panels.meshLightNames must be a list');
-    } else {
-      raw.meshLightNames.forEach((item: unknown, i) => {
-        // A blank row from the settings form: skipped, no error.
-        if (!isObject(item) || (!text(item.name) && !text(item.panelName))) return;
-        const light = text(item.name);
-        const onPanel = text(item.panelName);
-        if (!light || !onPanel) errors.push(`panels.meshLightNames[${i}]: both names are needed`);
-        else meshLightNames[light] = onPanel;
-      });
-    }
-  }
-  return { enabled: raw.enabled === true, devices, updateMeshLights: raw.updateMeshLights === true, meshLightNames };
+  return { enabled: raw.enabled === true, devices, updateMeshLights: raw.updateMeshLights === true };
 }
 
 export function parseSettings(raw: Record<string, unknown>): ParsedSettings {

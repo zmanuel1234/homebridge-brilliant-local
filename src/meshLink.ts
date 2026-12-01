@@ -114,7 +114,26 @@ export class MeshLink {
       this.limits = new SensorLimits({ dir: join(o.storagePath, LIMITS_FOLDER), sensors, client: this.client, isUp: () => this.radio.isUp, log: o.log, startDelayMs: o.limitsDelayMs, copies: (a, l, h) => (this.copyThresholds ? this.copyThresholds(a, l, h) : Promise.resolve({ ok: true, message: '' })) });
     }
 
+    // A switch renamed in the Brilliant app: its new name is picked up whenever the radio (re)connects, no restart needed.
+    const refreshNames = (): void => {
+      if (o.credentials || !s.keysFile) return; // devices were handed in: nothing to read again
+      try {
+        const now = loadKeysFile(s.keysFile).devices;
+        for (const d of now) {
+          if (!d.name) continue;
+          const before = this.brilliantNames.get(d.address);
+          if (before === d.name) continue;
+          this.brilliantNames.set(d.address, d.name);
+          const sensor = sensors.find((x) => x.address === d.address);
+          if (sensor) sensor.brilliant = d.name;
+          if (before) o.log.info(`Mesh: the switch "${before}" (${d.address}) is now called "${d.name}" in the Brilliant app; the panels' copy is found by that name from now on. (Its name in Home is unchanged.)`);
+        }
+      } catch (err) {
+        o.log.debug(`Mesh: the keys file couldn't be read again: ${(err as Error).message}.`);
+      }
+    };
     this.radio.on('up', () => {
+      refreshNames();
       o.log.info('Mesh: connected to the radio helper.');
       this.limits?.onRadioUp();
       for (const f of this.upListeners) f();
