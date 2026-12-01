@@ -389,7 +389,7 @@
       if (!r.readTouched) r.read = !(status.switches && status.switches.length);
       const name = el('input', { type: 'text', class: 'form-control form-control-sm', style: 'width: 16rem; max-width: 100%', value: r.name, 'aria-label': 'Panel name' });
       name.addEventListener('input', () => { r.name = name.value; r.typed = true; });
-      const pw = el('input', { type: 'password', class: 'form-control form-control-sm', style: 'max-width: 14rem', placeholder: 'Panel root password', autocomplete: 'new-password', value: r.password });
+      const pw = el('input', { type: 'password', class: 'form-control form-control-sm', style: 'max-width: 24rem', placeholder: 'Panel root password (kept only until this page is reloaded)', autocomplete: 'new-password', value: r.password });
       pw.addEventListener('input', () => { r.password = pw.value; });
       const read = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-read-' + host, checked: r.read });
       read.addEventListener('change', () => { r.read = read.checked; r.readTouched = true; });
@@ -419,7 +419,7 @@
           password: r.password, readSwitches: r.read, installAgent: r.agent, readName: !device && r.agent,
           acceptHostKey: r.acceptHostKey,
         });
-        r.password = '';
+        // The password stays (hidden) in this page until it is reloaded or closed. It is never saved, so a reinstall or a second panel needs no retyping.
         // A changed panel identity: the next click (with the password again) accepts it; kept until
         // a login works (a mistyped password doesn't ask again).
         r.acceptHostKey = answer.hostKeyChanged || (answer.ok ? undefined : r.acceptHostKey);
@@ -454,7 +454,6 @@
           say(true, '');
           homebridge.showSpinner();
           const answer = await ask('/remove-agent', { host, password: r.password, acceptHostKey: r.acceptHostKey });
-          r.password = '';
           r.acceptHostKey = answer.hostKeyChanged || (answer.ok ? undefined : r.acceptHostKey);
           r.busy = false;
           homebridge.hideSpinner();
