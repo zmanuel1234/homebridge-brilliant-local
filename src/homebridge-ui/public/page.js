@@ -200,7 +200,7 @@
   // What each panel's row holds, kept when the rows are drawn again (after a save, say)
   const rows = new Map(); // host -> { name, password, read, message, ok, busy }
   const row = (host) => {
-    if (!rows.has(host)) rows.set(host, { name: '', typed: false, password: '', remember: false, rememberTouched: false, read: true, readTouched: false, agent: true, message: '', ok: true, busy: false, lights: null, lightsAsked: false });
+    if (!rows.has(host)) rows.set(host, { name: '', typed: false, optionsOpen: false, password: '', remember: false, rememberTouched: false, read: true, readTouched: false, agent: true, message: '', ok: true, busy: false, lights: null, lightsAsked: false });
     return rows.get(host);
   };
 
@@ -273,6 +273,7 @@
     go.addEventListener('click', async () => {
       const panelName = r.name.trim() || host;
       if (!r.agent && !r.read) {
+        r.optionsOpen = true; // the message is about the ticks in the fold
         say(false, 'Tick "Read my switches", "Install the agent", or both.');
         return;
       }
@@ -342,16 +343,27 @@
     }
 
     const state1 = device && state && state.agent ? ['bg-success', 'Running'] : device ? ['bg-warning text-dark', state ? 'Not answering' : 'Checking…'] : ['bg-secondary', 'Not set up'];
+    // The less used choices sit in a fold; when one differs from its usual setting, the fold's title says so.
+    const changed = [];
+    if (!r.agent) changed.push('only reading the switches');
+    else if (r.read !== !(status.switches && status.switches.length)) changed.push(r.read ? 'reading the switches' : 'not reading the switches');
+    if (r.remember !== saved) changed.push(r.remember ? 'will keep the password' : 'will forget the kept password');
+    const options = el('details', { class: 'small mt-1' },
+      el('summary', { class: 'bl-muted' }, document.createTextNode('Options'), changed.length ? el('span', { class: 'bl-differs ms-2', text: changed.join(' · ') }) : null),
+      remove || forget ? el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mt-1' }, remove, forget) : null,
+      el('div', { class: 'form-check mt-1' }, rememberBox, el('label', { class: 'form-check-label', for: 'bl-remember-' + host, text: 'Remember the password on this computer (a private file in Homebridge\'s storage; the page never shows it)' })),
+      el('div', { class: 'form-check mt-1' }, read, el('label', { class: 'form-check-label', for: 'bl-read-' + host, text: 'Read my switches from this panel (needed once; again after adding or renaming switches in the Brilliant app)' })),
+      el('div', { class: 'form-check' }, agentBox, el('label', { class: 'form-check-label', for: 'bl-agent-' + host, text: 'Install the agent, for this panel\'s own lights (untick to only read the switches: nothing is installed)' })));
+    options.open = r.optionsOpen;
+    options.addEventListener('toggle', () => { r.optionsOpen = options.open; });
     return el('div', { class: 'bl-row' },
       el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-1' },
         el('strong', { text: host }), el('span', { class: 'badge ' + state1[0], text: state1[1] }),
         state && state.rootSsh ? el('span', { class: 'badge bg-warning text-dark', text: 'Root SSH on' }) : null,
         other ? el('span', { class: 'badge bg-secondary', title: 'This panel belongs to another Brilliant home', text: 'Another home' }) : null,
         el('span', { class: 'small bl-muted', text: todo })),
-      el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, name, pw, go, remove, forget),
-      el('div', { class: 'form-check small mt-1' }, rememberBox, el('label', { class: 'form-check-label', for: 'bl-remember-' + host, text: 'Remember the password on this computer (a private file in Homebridge\'s storage; the page never shows it)' })),
-      el('div', { class: 'form-check small mt-1' }, read, el('label', { class: 'form-check-label', for: 'bl-read-' + host, text: 'Read my switches from this panel (needed once; again after adding or renaming switches in the Brilliant app)' })),
-      el('div', { class: 'form-check small' }, agentBox, el('label', { class: 'form-check-label', for: 'bl-agent-' + host, text: 'Install the agent, for this panel\'s own lights (untick to only read the switches: nothing is installed)' })),
+      el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, name, pw, go),
+      options,
       device && state && state.agent ? panelLights(host, device, r) : null,
       result);
   }
