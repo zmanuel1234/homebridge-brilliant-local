@@ -397,6 +397,9 @@ function definePlatformTests(hap: Hap): void {
     p.tellPanels('Stairs Light Downstairs Test', { on: true, level: 700 }, 36);
     await new Promise((r) => setTimeout(r, 700));
     assert.deepEqual(sent, [['Stairs Light Downstairs Test', { on: true, level: 700 }, 'Stairs Light Downstairs']]);
+    p.tellPanels('Other Light', { on: true });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(sent[1], ['Other Light', { on: true }, undefined], 'no address: found by the light name only');
   });
 
   test('platform: panel updates go one at a time per panel, and a panel that keeps failing is paused', async () => {

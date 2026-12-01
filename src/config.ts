@@ -59,7 +59,6 @@ export interface PanelsSettings {
   devices: PanelSettings[];
   /** After Home changes a switch's light, also tell the panels (experimental). */
   updateMeshLights: boolean;
-  /** A switch light's name here -> its name on the panels, when the two differ. */
 }
 
 export interface BrilliantLocalSettings {
@@ -186,14 +185,14 @@ function panels(raw: unknown, errors: string[]): PanelsSettings {
       const hide: string[] = [];
       if (item.hide !== undefined) {
         if (!Array.isArray(item.hide)) {
-          errors.push(`${at}: hide must be a list of light names`);
+          errors.push(`${at}: hide must be a list of light ids or names`);
         } else {
           // One bad entry (an empty row in the settings form, say) is skipped, not the whole list.
           for (const h of item.hide as unknown[]) {
             if (typeof h === 'string') {
               if (h.trim() !== '') hide.push(h.trim());
             } else if (h !== null && h !== undefined) {
-              errors.push(`${at}: hide: ${JSON.stringify(h)} is not a light name`);
+              errors.push(`${at}: hide: ${JSON.stringify(h)} is not a light id or name`);
             }
           }
         }

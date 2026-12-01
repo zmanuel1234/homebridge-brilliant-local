@@ -376,6 +376,11 @@
       r.lightsAsked = true;
       ask('/panel-lights', { host, port: device.port, token: device.token }).then((answer) => {
         r.lights = answer.ok ? (answer.loads || answer.lights.map((name) => ({ id: '', name }))) : [];
+        // Older hide entries (names) become ids once, so a rename on the panel keeps the light hidden
+        if (answer.ok && r.lights.length && !r.hideMigrated) {
+          r.hideMigrated = true;
+          save((c) => edits.hideByIds(c, host, r.lights));
+        }
         r.lightsProblem = answer.ok ? '' : answer.message;
         if (!answer.ok) {
           r.lightsAsked = false;

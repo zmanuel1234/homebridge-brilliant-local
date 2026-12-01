@@ -52,7 +52,6 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private readonly meshQueues: MeshQueue[] = [];
   private stopped = false;
   private copies: PanelCopies | null = null;
-  /** The names the panels know a switch light by, when they differ (from the settings). */
   private readonly panelLights = new Map<string, PanelLight>();
   private readonly panelMotion = new Map<string, PanelMotion>();
 
