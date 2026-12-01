@@ -624,6 +624,8 @@
     const limitEdits = new Map(); // address -> { low, high } as typed
     let limitsBusy = false;
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // When one Apply has two changes to make, they go one after the other with a pause between (not as one command).
+    const PAUSE_BETWEEN_WRITES_MS = 2500;
     const limitsSay = (ok, text) => message($('bl-limits-result'), ok, text);
     const whole = (v) => (v === '' || v === null || v === undefined ? NaN : Number(v));
     const limitsOk = (low, high) => Number.isInteger(low) && Number.isInteger(high) && low >= 0 && high <= 100 && low < high;
@@ -725,6 +727,7 @@
           const st = state();
           let any = false;
           if (st.limitsChanged && (await limitsRequest({ action: 'set', address: s.address, low: st.l, high: st.h }))) any = true;
+          if (st.limitsChanged && st.ledChanged) await sleep(PAUSE_BETWEEN_WRITES_MS);
           if (st.ledChanged && (await tuningRequest({ action: 'set', address: s.address, key: 'led', value: st.v * 10 }))) any = true;
           if (any) await refreshPanelsAfterChange();
         });
@@ -1008,25 +1011,42 @@
         const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, s.brilliant) })).filter((c) => c.copy);
         if (!known.length || !known.every((c) => c.copy.dimmable)) continue; // only lights that dim
         const cells = [el('td', {}, el('div', { text: s.name }))];
+        const fields = [];
         for (const [key, label, min, max] of DIM_ROWS) {
           const theirs = known.map((c) => c.copy[key]);
           const same = theirs.every((v) => v === theirs[0]);
+          const current = same && theirs[0] !== null && theirs[0] !== undefined ? theirs[0] : null;
           const id = 'panel:' + s.address + ':' + key;
-          const typed = tuningEdits.has(id) ? tuningEdits.get(id) : same && theirs[0] !== null && theirs[0] !== undefined ? theirs[0] : null;
+          const typed = tuningEdits.has(id) ? tuningEdits.get(id) : current;
           const input = el('input', { type: 'number', min, max, step: 1, class: 'form-control form-control-sm', style: 'width: 6rem', value: typed === null || typed === undefined ? '' : String(typed), placeholder: same ? 'not read' : 'differs', 'aria-label': label + ' of ' + s.name, disabled: tuningBusy });
-          const apply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
-          const sync = () => {
-            const v = input.value === '' ? NaN : Number(input.value);
-            if (input.value !== '' && !(same && v === theirs[0])) tuningEdits.set(id, v); else tuningEdits.delete(id);
-            apply.disabled = tuningBusy || !Number.isInteger(v) || v < min || v > max || (same && v === theirs[0]);
-          };
-          input.addEventListener('input', sync);
-          apply.addEventListener('click', async () => { if (await tuningRequest({ action: 'panel-set', address: s.address, key, value: Number(input.value) }, 'bl-dim-result')) await refreshPanelsAfterChange(); });
-          sync();
-          const row = el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, input, apply);
-          if (!same) row.append(el('span', { class: 'small text-warning fw-bold', text: known.map((c) => c.name + ': ' + show(c.copy[key])).join(', ') }));
-          cells.push(el('td', {}, row));
+          const cell = el('td', {}, input);
+          if (!same) cell.append(el('div', { class: 'small text-warning fw-bold', text: known.map((c) => c.name + ': ' + show(c.copy[key])).join(', ') }));
+          fields.push({ key, min, max, id, input, current, same });
+          cells.push(cell);
         }
+        // One Apply per light: it applies whichever of the two was changed, one after the other with a pause between.
+        const apply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
+        const changes = () => fields.filter((f) => f.input.value !== '' && !(f.same && Number(f.input.value) === f.current));
+        const valid = (f) => Number.isInteger(Number(f.input.value)) && Number(f.input.value) >= f.min && Number(f.input.value) <= f.max;
+        const sync = () => {
+          for (const f of fields) {
+            if (f.input.value !== '' && !(f.same && Number(f.input.value) === f.current)) tuningEdits.set(f.id, Number(f.input.value)); else tuningEdits.delete(f.id);
+          }
+          const todo = changes();
+          apply.disabled = tuningBusy || !todo.length || !todo.every(valid);
+        };
+        for (const f of fields) f.input.addEventListener('input', sync);
+        apply.addEventListener('click', async () => {
+          let any = false;
+          const todo = changes();
+          for (let i = 0; i < todo.length; i++) {
+            if (i) await sleep(PAUSE_BETWEEN_WRITES_MS);
+            if (await tuningRequest({ action: 'panel-set', address: s.address, key: todo[i].key, value: Number(todo[i].input.value) }, 'bl-dim-result')) any = true;
+          }
+          if (any) await refreshPanelsAfterChange();
+        });
+        sync();
+        cells.push(el('td', {}, apply));
         tbody.append(el('tr', {}, ...cells));
       }
       if (!tbody.children.length) {
@@ -1034,7 +1054,7 @@
         return;
       }
       box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
-        el('thead', {}, el('tr', {}, el('th', { text: 'Light' }), ...DIM_ROWS.map((r) => el('th', { text: r[1] })))), tbody)));
+        el('thead', {}, el('tr', {}, el('th', { text: 'Light' }), ...DIM_ROWS.map((r) => el('th', { text: r[1] })), el('th', {}))), tbody)));
     }
 
     // Tabs: Setup and Sensors (each a card alone, so the page stays short) and Settings (the settings form alone).
