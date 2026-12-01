@@ -461,8 +461,8 @@ ticked exactly for a version with a `-`. Notes can be left empty; the workflow f
 
 `.github/workflows/publish.yml` (shared with the other plugins) runs `npm run release:check`,
 adds the package and its `SHA256SUMS` to the release, and publishes that package to npm with npm's
-trusted publishing: a pre-release to npm's `beta` tag, a stable version to `latest` (and then
-removes an older `beta`). **Run workflow** with a release's tag publishes a release that already
+trusted publishing: a pre-release to npm's `beta` tag (and also to `latest` while the package has no
+stable version), a stable version to `latest` (and then removes an older `beta`). **Run workflow** with a release's tag publishes a release that already
 exists.
 
 ## Credits
