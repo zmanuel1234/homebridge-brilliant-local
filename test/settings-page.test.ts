@@ -267,6 +267,7 @@ interface Edits {
   setPanelMotion(c: Config, host: string, on: boolean): void;
   detailsSummary(d: unknown): { text: string; missing: string[] };
   panelReads(d: unknown): Record<string, string | null>;
+  panelLedOfLight(meshAll: unknown, lightName: string): number | null;
   panelsReadSince(before: Record<string, string | null>, d: unknown): boolean;
 }
 type Config = Record<string, unknown>;
@@ -397,6 +398,20 @@ test('page edits: the page knows the panels were read again by the plugin\'s own
   assert.equal(edits.panelsReadSince({}, { panels: [] }), true, 'no panels, nothing to wait for');
 });
 
+test('page edits: the status light the panel stores for a light\'s switch is found by the id they share', () => {
+  const prefix = 'a'.repeat(16);
+  const other = 'b'.repeat(16);
+  const sw = (p: string, led: string) => ({ device: 'ble_mesh', id: `switch_config:${p}`, name: 'Hallway Living Test', vars: [{ k: 'status_light_max_brightness', v: led, s: true }] });
+  const light = (p: string, name: string) => ({ device: 'ble_mesh', id: `${p}_light`, name, vars: [{ k: 'motion_low_threshold', v: '20', s: true }] });
+  const all = [sw(prefix, '500'), sw(other, '700'), light(prefix, 'Halway Light'), light(other, 'Corridor Light')];
+  assert.equal(edits.panelLedOfLight(all, 'Halway Light'), 500);
+  assert.equal(edits.panelLedOfLight(all, 'Corridor Light'), 700);
+  assert.equal(edits.panelLedOfLight(all, 'Nope'), null, 'no such light');
+  assert.equal(edits.panelLedOfLight([...all, light(other, 'Halway Light')], 'Halway Light'), null, 'two lights with one name: not guessed');
+  assert.equal(edits.panelLedOfLight(null, 'Halway Light'), null, 'an older agent has no list');
+  assert.equal(edits.panelLedOfLight([sw(prefix, 'x'), light(prefix, 'L')], 'L'), null, 'not a number');
+});
+
 test('page edits: the Details summary counts what was read and names what was not', () => {
   const clone = (x: { text: string; missing: string[] }) => ({ text: x.text, missing: [...x.missing] });
   assert.deepEqual(clone(edits.detailsSummary(null)), { text: '', missing: [] });
@@ -500,6 +515,7 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.doesNotMatch(page, /id="tabTuning"/, 'tuning lives on the Sensors tab');
   assert.match(page, /let panelsSettling = 0;/, 'after a change the rows say the panels are updating, not that they differ');
   assert.match(page, /Panels: updating…/);
+  assert.match(page, /'Status light', 'Can be changed'/, 'the panel\'s copy table shows the status light too');
   assert.match(page, /const summary = edits\.detailsSummary\(details\)/, 'the Details tab says what was read');
   assert.match(page, /const rowSays = new Map\(\)/, 'the answer to a change stays next to the switch it was for');
   assert.match(page, /rowSays\.get\(s\.address\)/, 'and is drawn with that switch\'s row');

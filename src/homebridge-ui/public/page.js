@@ -849,9 +849,9 @@
       ];
       section.append(table(['', ''], rows));
       if (Array.isArray(d.meshLights) && d.meshLights.length) {
-        section.append(el('p', { class: 'small bl-muted mb-1', text: "The panel's own stored copy of each light's motion thresholds (read only). Compare with the switches below." }));
-        section.append(table(['Light on the panel', 'No motion below', 'Motion above', 'Can be changed'],
-          d.meshLights.map((m) => [m.name, show(m.low), show(m.high), m.lowSet && m.highSet ? 'yes' : m.lowSet || m.highSet ? 'partly' : 'no'])));
+        section.append(el('p', { class: 'small bl-muted mb-1', text: "The panel's own stored copy of each light's motion thresholds and of its switch's status light (read only). Compare with the switches below." }));
+        section.append(table(['Light on the panel', 'No motion below', 'Motion above', 'Status light', 'Can be changed'],
+          d.meshLights.map((m) => [m.name, show(m.low), show(m.high), show(appLevel(edits.panelLedOfLight(d.meshAll, m.name))), m.lowSet && m.highSet ? 'yes' : m.lowSet || m.highSet ? 'partly' : 'no'])));
       } else if (d.meshLights === null) {
         section.append(el('p', { class: 'small bl-muted', text: "The panel's stored light thresholds weren't read this time (or this agent is older: install it again on the Setup tab)." }));
       }

@@ -208,7 +208,29 @@
     return panels.every(function (p) { return !p || !!p.error || (p.read || null) !== (before[p.name] || null); });
   }
 
+  // The status light the panel stores for the switch of one of its lights (raw, 0-1000), from the agent's list of everything it
+  // stores (`meshAll`): the light is found by name, its switch by the id prefix they share. Null when it can't be told apart.
+  function panelLedOfLight(meshAll, lightName) {
+    if (!Array.isArray(meshAll)) return null;
+    var PREFIX = 'switch_config:';
+    var isSwitch = function (m) { return m && m.device === 'ble_mesh' && String(m.id).indexOf(PREFIX) === 0; };
+    var vars = function (m) { return Array.isArray(m.vars) ? m.vars : []; };
+    var lights = meshAll.filter(function (m) {
+      return m && m.device === 'ble_mesh' && !isSwitch(m) && m.name === lightName && vars(m).some(function (v) { return v.k === 'motion_low_threshold'; });
+    });
+    if (lights.length !== 1) return null;
+    var owners = meshAll.filter(function (m) {
+      var prefix = isSwitch(m) ? String(m.id).slice(PREFIX.length) : '';
+      return prefix.length >= 16 && String(lights[0].id).indexOf(prefix) === 0;
+    });
+    if (owners.length !== 1) return null;
+    var led = vars(owners[0]).find(function (v) { return v.k === 'status_light_max_brightness'; });
+    var n = led ? Number(led.v) : NaN;
+    return isFinite(n) ? n : null;
+  }
+
   root.BrilliantEdits = {
+    panelLedOfLight: panelLedOfLight,
     panelReads: panelReads,
     panelsReadSince: panelsReadSince,
     detailsSummary: detailsSummary,
