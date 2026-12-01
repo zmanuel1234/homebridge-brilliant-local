@@ -122,7 +122,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
 
     // Experimental, off by default: after Home changes a switch's light, tell the panels too.
     if (this.mesh && panels.enabled && panels.updateMeshLights && this.panelClients.length) {
-      this.mesh.onHomeChange = (name, state) => this.tellPanels(name, state);
+      const names = panels.meshLightNames;
+      this.mesh.onHomeChange = (name, state) => this.tellPanels(names[name] ?? name, state);
       this.log.info('Panels: they will be told when Home changes a switch light (experimental).');
     }
 

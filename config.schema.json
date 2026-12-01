@@ -175,6 +175,20 @@
             "type": "boolean",
             "default": false
           },
+          "meshLightNames": {
+            "title": "Names on the panels",
+            "description": "Only when a switch's light is called something else on the panels (see the Homebridge log: it lists the names the panel knows). The first name is the light here, the second is its name on the panels.",
+            "type": "array",
+            "default": [],
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": { "title": "Light name here", "type": "string" },
+                "panelName": { "title": "Name on the panels", "type": "string" }
+              }
+            }
+          },
           "devices": {
             "title": "Panels",
             "type": "array",
@@ -344,6 +358,25 @@
           "condition": {
             "functionBody": "return !!(model.panels && model.panels.enabled);"
           }
+        },
+        {
+          "key": "panels.meshLightNames",
+          "type": "array",
+          "buttonText": "Add a name mapping",
+          "condition": {
+            "functionBody": "return !!(model.panels && model.panels.enabled && model.panels.updateMeshLights);"
+          },
+          "items": [
+            {
+              "type": "flex",
+              "flex-flow": "row wrap",
+              "items": [
+                { "key": "panels.meshLightNames[].name", "flex": "1 1 12rem" },
+                { "key": "panels.meshLightNames[].panelName", "flex": "1 1 12rem" }
+              ]
+            }
+          ],
+          "listItems": 0
         },
         {
           "key": "panels.devices",
