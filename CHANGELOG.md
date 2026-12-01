@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.44 - 2026-12-01
+
+- **Details tab: clearer Mute buttons.** "Mute off" now says only what it puts back (for example "puts back alert 50") instead of "back to ? / 50". With only one volume muted, both "Mute on" (mutes the rest) and "Mute off" are offered. An older message about a panel (an earlier Apply or Mute) is cleared when you do something new, so they no longer pile up under a row.
+
 ## 0.2.0-beta.43 - 2026-12-01
 
 - **Details tab: no flicker after Mute.** A panel reading that was already under way while the volumes changed could finish afterwards and show a half-done state (for example alert 50 again) for a few seconds. A change that took now stays on screen until the panel has been read well after it (5 seconds), and the numbers stay still while a change is under way. The same applies to the other settings you change on the panel.

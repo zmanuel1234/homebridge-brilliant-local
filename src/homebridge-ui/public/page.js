@@ -773,10 +773,15 @@
   let selfBusy = false;
   // What "Mute off" will put back, per panel: kept by the plugin (so it works from any browser), read with each answer.
   let selfSaved = {};
+  // An older message about this panel (an earlier Apply, a Mute) goes when something new is done, so they don't pile up.
+  function selfClearSays(panel) {
+    for (const k of [...selfSays.keys()]) if (k.indexOf(panel + ':') === 0) selfSays.delete(k);
+  }
   async function selfChange(panel, key, value, was) {
     if (selfBusy) return;
     selfBusy = true;
     const id = panel + ':' + key;
+    selfClearSays(panel);
     selfSays.set(id, { ok: true, text: 'Changing…' });
     renderDetails();
     try {
@@ -886,12 +891,26 @@
       // Also when only one of the two is still 0 after an unfinished mute: Mute off then puts back what was remembered.
       const partly = !!saved && ((saved.mediaVolume !== null && now.mediaVolume === 0) || (saved.alertVolume !== null && now.alertVolume === 0));
       const off = muted || partly;
-      const back = saved ? ' (back to ' + (saved.mediaVolume === null ? '?' : saved.mediaVolume) + ' / ' + (saved.alertVolume === null ? '?' : saved.alertVolume) + ')' : '';
-      const all = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary me-2', text: off ? 'Mute off' + back : 'Mute on' });
-      all.disabled = selfBusy || (off && !saved);
-      all.addEventListener('click', () => void selfChange(name, 'mute', !off, { mediaVolume: now.mediaVolume, alertVolume: now.alertVolume }));
+      // Only what will really be put back (a volume that was not muted has nothing remembered).
+      const parts = saved ? [saved.mediaVolume !== null ? 'media ' + saved.mediaVolume : '', saved.alertVolume !== null ? 'alert ' + saved.alertVolume : ''].filter(Boolean) : [];
+      const back = parts.length ? ' (puts back ' + parts.join(', ') + ')' : '';
+      const was = { mediaVolume: now.mediaVolume, alertVolume: now.alertVolume };
+      const buttons = [];
+      // With only one volume muted both are offered: mute the rest, or put the muted one back.
+      if (!off || (partly && !muted)) {
+        const on = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary me-2', text: 'Mute on' });
+        on.disabled = selfBusy;
+        on.addEventListener('click', () => void selfChange(name, 'mute', true, was));
+        buttons.push(on);
+      }
+      if (off) {
+        const offBtn = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary me-2', text: 'Mute off' + back });
+        offBtn.disabled = selfBusy || !saved;
+        offBtn.addEventListener('click', () => void selfChange(name, 'mute', false, was));
+        buttons.push(offBtn);
+      }
       const say = selfSays.get(name + ':mute');
-      box.append(el('div', { class: 'mb-2' }, all,
+      box.append(el('div', { class: 'mb-2' }, ...buttons,
         el('span', { class: 'small bl-muted', text: (off && !saved ? 'Muted, but no earlier volumes are saved: set them by hand below. ' : '') + 'Volume 0 is mute, for the panel\'s own speaker (not Sonos or other speakers). Mute on remembers the volumes; Mute off puts them back. Each volume below also has its own Mute and Unmute.' }),
         say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null));
     }
@@ -905,6 +924,7 @@
       apply.disabled = selfBusy;
       apply.addEventListener('click', () => {
         const v = Number(input.value);
+        selfClearSays(name);
         if (input.value.trim() === '' || !Number.isInteger(v) || v < r.min || v > r.max) {
           selfSays.set(id, { ok: false, text: 'Enter a whole number from ' + r.min + ' to ' + r.max + '.' });
           return renderDetails();
