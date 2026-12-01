@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.30 - 2026-12-01
+
+A panel's lights and motion sensor are laid out clearly.
+
+- Setup: under a panel, the "Shown in Home" ticks are one per line in two columns, "Lights" and "Motion sensor", at one text size (the names were in a running line and the sensor line was smaller).
+
 ## 0.2.0-beta.29 - 2026-12-01
 
 The Setup and Sensors & tuning texts are shorter.

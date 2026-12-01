@@ -356,9 +356,9 @@
       result);
   }
 
-  // A set-up panel's own lights, from its agent, each with Hide (rename them in the Home app).
+  // A set-up panel's own lights, from its agent, each with Hide, and the panel's own motion sensor: what the
+  // panel shows in Home, as two short columns (Lights, Motion sensor) under one heading.
   function panelLights(host, device, r) {
-    const box = el('div', { class: 'small mt-1' });
     // Asked once; after a failure, again at a later redraw, but not before 15 s (no loop).
     if (!r.lightsAsked && Date.now() >= (r.lightsRetryAt || 0)) {
       r.lightsAsked = true;
@@ -372,22 +372,25 @@
         renderPanels();
       });
     }
-    // The panel's own motion sensor ("<panel> Motion"), shown whatever happens with its lights
-    const motion = el('input', { type: 'checkbox', class: 'form-check-input', checked: device.motion === true });
-    motion.addEventListener('change', () => save((c) => edits.setPanelMotion(c, host, motion.checked)));
-    const motionLine = el('div', { class: 'small mt-1' }, el('label', { class: 'form-check form-check-inline form-check-label' }, motion, document.createTextNode(' Its motion sensor, as "' + String(device.name || host).trim() + ' Motion"')));
-    if (r.lights === null) return el('div', {}, el('div', { class: 'small bl-muted mt-1', text: 'Reading this panel\'s lights…' }), motionLine);
-    if (!r.lights.length) return el('div', {}, el('div', { class: 'small bl-muted mt-1', text: r.lightsProblem || 'This panel has no lights of its own.' }), motionLine);
-    const hidden = Array.isArray(device.hide) ? device.hide.map((n) => String(n).trim().toLowerCase()) : [];
-    box.append(el('span', { class: 'bl-muted me-2', text: 'Shown in Home (untick to hide; rename them in the Home app):' }));
-    for (const light of r.lights) {
-      const shown = el('input', { type: 'checkbox', class: 'form-check-input', checked: !hidden.includes(light.trim().toLowerCase()) });
-      shown.addEventListener('change', () => save((c) => edits.setPanelLightHidden(c, host, light, !shown.checked)));
-      // The box inside its label: no id needed (names can repeat or hold spaces)
-      box.append(el('label', { class: 'form-check form-check-inline form-check-label' }, shown, document.createTextNode(' ' + light)));
+    // One checkbox per line, the box inside its label: no id needed (names can repeat or hold spaces)
+    const tick = (checked, text, onChange) => {
+      const input = el('input', { type: 'checkbox', class: 'form-check-input', checked });
+      input.addEventListener('change', () => onChange(input.checked));
+      return el('label', { class: 'form-check form-check-label d-block mb-0' }, input, document.createTextNode(text));
+    };
+    const lights = el('div', {}, el('div', { class: 'fw-semibold mb-1', text: 'Lights' }));
+    if (r.lights === null) lights.append(el('div', { class: 'bl-muted', text: 'Reading this panel\'s lights…' }));
+    else if (!r.lights.length) lights.append(el('div', { class: 'bl-muted', text: r.lightsProblem || 'This panel has no lights of its own.' }));
+    else {
+      const hidden = Array.isArray(device.hide) ? device.hide.map((n) => String(n).trim().toLowerCase()) : [];
+      for (const light of r.lights) lights.append(tick(!hidden.includes(light.trim().toLowerCase()), light, (on) => save((c) => edits.setPanelLightHidden(c, host, light, !on))));
     }
-    box.append(motionLine);
-    return box;
+    // The panel's own motion sensor ("<panel> Motion"), shown whatever happens with its lights
+    const sensor = el('div', {}, el('div', { class: 'fw-semibold mb-1', text: 'Motion sensor' }),
+      tick(device.motion === true, String(device.name || host).trim() + ' Motion', (on) => save((c) => edits.setPanelMotion(c, host, on))));
+    return el('div', { class: 'small mt-2' },
+      el('div', { class: 'bl-muted mb-1', text: 'Shown in Home (untick to hide; rename them in the Home app):' }),
+      el('div', { class: 'd-flex flex-wrap gap-4 ms-3' }, lights, sensor));
   }
 
   $('bl-find').addEventListener('click', async () => {
