@@ -9,14 +9,14 @@ import { spawnSync } from 'node:child_process';
 
 const script = resolve('.github/scripts/auto-prerelease.sh');
 
-function run(version: string, changelog: string, releaseExists = false) {
+function run(version: string, changelog: string, releaseExists = false, workflowFails = false) {
   const dir = mkdtempSync(join(tmpdir(), 'autorelease-'));
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'x', version }));
   writeFileSync(join(dir, 'CHANGELOG.md'), changelog);
   const log = join(dir, 'gh.log');
   const bin = join(dir, 'bin');
   spawnSync('mkdir', ['-p', bin]);
-  writeFileSync(join(bin, 'gh'), `#!/usr/bin/env bash\necho "$@" >> "${log}"\nif [ "$1 $2" = "release view" ]; then exit ${releaseExists ? 0 : 1}; fi\nexit 0\n`);
+  writeFileSync(join(bin, 'gh'), `#!/usr/bin/env bash\necho "$@" >> "${log}"\nif [ "$1 $2" = "release view" ]; then exit ${releaseExists ? 0 : 1}; fi\nif [ "$1 $2" = "workflow run" ]; then exit ${workflowFails ? 1 : 0}; fi\nexit 0\n`);
   chmodSync(join(bin, 'gh'), 0o755);
   const r = spawnSync('bash', [script], { cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: 'abc123' } });
   let calls: string[] = [];
@@ -58,4 +58,31 @@ test('auto release: no CHANGELOG section means no release and a failed run', () 
   assert.equal(r.status, 1);
   assert.match(r.out, /no "## 1.2.3-beta.4" section/);
   assert.deepEqual(r.calls, ['release view v1.2.3-beta.4 --repo o/r'], 'beta.40 is not beta.4');
+});
+
+test('auto release: an empty CHANGELOG section, or a version that only matches with other characters for the dots, is not enough', () => {
+  const empty = run('1.2.3-beta.4', '## 1.2.3-beta.4 - d\n\n## 1.2.3-beta.3 - d\n\n- earlier\n');
+  assert.equal(empty.status, 1);
+  assert.match(empty.out, /with text under it/);
+  assert.deepEqual(empty.calls, ['release view v1.2.3-beta.4 --repo o/r']);
+  const dots = run('1.2.3-beta.4', '## 1x2x3-beta.4 - d\n\n- other\n');
+  assert.equal(dots.status, 1);
+});
+
+test('auto release: when the pre-release was made but the publish could not be started, the run fails and says how to start it', () => {
+  const r = run('1.2.3-beta.4', '## 1.2.3-beta.4 - d\n\n- a thing\n', false, true);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /run publish.yml with tag=v1.2.3-beta.4/);
+  const again = run('1.2.3-beta.4', '## 1.2.3-beta.4 - d\n\n- a thing\n', true);
+  assert.match(again.out, /run publish.yml with tag=v1.2.3-beta.4/);
+});
+
+test('auto release: the workflow checks out the script it runs, and releases only from main', () => {
+  const yml = readFileSync(resolve('.github/workflows/auto-prerelease.yml'), 'utf8');
+  // Non-cone sparse checkout: only the listed patterns exist in the work tree.
+  for (const path of ['/package.json', '/CHANGELOG.md', '/.github/scripts/auto-prerelease.sh']) assert.ok(yml.includes(`            ${path}\n`), path);
+  assert.match(yml, /sparse-checkout-cone-mode: false/);
+  assert.match(yml, /run: bash \.github\/scripts\/auto-prerelease\.sh/);
+  assert.match(yml, /if: github\.ref == 'refs\/heads\/main'/);
+  assert.match(yml, /group: auto-prerelease-\$\{\{ github\.sha \}\}/);
 });

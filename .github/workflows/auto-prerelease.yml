@@ -14,11 +14,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: auto-prerelease
+  group: auto-prerelease-${{ github.sha }}   # one run per commit: a quick second merge must not cancel the first's run
   cancel-in-progress: false
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'   # "Run workflow" on another branch would release that branch
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -30,8 +31,9 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
-            package.json
-            CHANGELOG.md
+            /package.json
+            /CHANGELOG.md
+            /.github/scripts/auto-prerelease.sh
           sparse-checkout-cone-mode: false
       - name: Create the pre-release and start the publish
         env:
