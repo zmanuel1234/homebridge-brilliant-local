@@ -426,6 +426,30 @@ test('settings page: wired up in the schema and the package; builds its text wit
   }
 });
 
+test('settings page: tabs are real tabs, the long waits show no blocking spinner, and redraws keep the keyboard', () => {
+  const html = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8');
+  const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
+  // Every tab button is a tab, and the ones with a panel point at it.
+  for (const m of html.matchAll(/<button[^>]*id="tab[A-Za-z]+"[^>]*>/g)) {
+    assert.match(m[0], /role="tab"/);
+    assert.match(m[0], /aria-selected="(true|false)"/);
+    const controls = /aria-controls="([^"]+)"/.exec(m[0]);
+    if (controls) assert.match(html, new RegExp(`id="${controls[1]}"[^>]*role="tabpanel"`), `#${controls[1]} is a tab panel`);
+  }
+  // The waits for the plugin (up to 90-180 s) show a line with a Cancel button, not Homebridge's overlay.
+  for (const fn of ['limitsRequest', 'detailsRequest', 'tuningRequest']) {
+    const body = script.slice(script.indexOf(`async function ${fn}(`), script.indexOf('\n  }\n', script.indexOf(`async function ${fn}(`)));
+    assert.ok(body.length > 100, `${fn} found`);
+    assert.doesNotMatch(body, /showSpinner|hideSpinner/, `${fn} has no blocking spinner`);
+    assert.match(body, /cancelWait/, `${fn} can be cancelled`);
+  }
+  assert.match(html, /class="[^"]*bl-cancel/);
+  // A save redraws a box; the control with the keyboard keeps it.
+  for (const box of ['bl-panels', 'bl-switches', 'bl-limits', 'bl-panelcopy-box']) assert.match(script, new RegExp(`keepFocus\\(\\$\\('${box}'\\)`), `${box} is redrawn keeping the keyboard`);
+  assert.match(html, /id="bl-unsaved"/);
+  assert.match(script, /\$\('bl-unsaved'\)\.style\.display = 'block'/, 'a change from this page shows the unsaved note');
+});
+
 test('set up a panel: the panel\'s name is read only when asked (a new panel), not on a reinstall', async () => {
   let reads = 0;
   const { routes } = setup({ readPanelName: async () => (reads++, 'Family Room Control') });

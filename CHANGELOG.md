@@ -2,9 +2,16 @@
 
 ## 0.2.0-beta.26 - 2026-12-01
 
-The Setup tab's badge no longer stays on "Not answering" after installing the agent.
+The settings page is easier to use, and its Setup badges no longer get stale.
 
-- After an install or reinstall (or a panel reboot) the panel's agent takes about 25 seconds before it answers, so the first check showed "Not answering" until you reloaded the page. The Setup tab now checks the panels every 10 seconds while it is showing, and updates the badges when something changed (not while you are typing in the panel list or a panel is being set up).
+- The Setup tab's "Not answering" badge no longer stays after an install or a panel reboot (the agent takes about 25 seconds to answer): the tab checks the panels every 10 seconds while it is showing, and updates the badges when something changed (not while you are typing or a panel is being set up).
+- Editing a light's name (or ticking a box) and then clicking or tabbing to the next field no longer drops the keyboard focus.
+- The reads on the Sensors & tuning and Details tabs no longer cover the page with Homebridge's spinner for up to three minutes: they show "Waiting for the plugin… n s" and a Cancel button.
+- A note at the top says when something changed on this page isn't saved yet (press Save at the bottom).
+- Remove agent asks to be clicked twice.
+- A line with "differs" is dark amber on a light theme (the yellow was hard to read); the dim levels say they are in the panels' own 0 to 1000 units; Apply says why it is greyed out; the Root SSH note says only what to do.
+- The tabs work with the keyboard (arrow keys, Home, End) and announce themselves to screen readers.
+- Development only: removed unused Undo code from the page, merged repeated redraws and style rules, and added a test for the tabs, the waits and the focus.
 
 ## 0.2.0-beta.25 - 2026-12-01
 
