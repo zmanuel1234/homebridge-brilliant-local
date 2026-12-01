@@ -42,6 +42,15 @@ export class MeshLink {
   /** The motion sensor level log, when the settings ask for it. */
   private sensorLog: SensorLog | null = null;
   private limits: SensorLimits | null = null;
+  /** The switches that report motion (the Sensors and Details tabs list them). */
+  readonly sensors: { address: number; name: string; companion: boolean; brilliant: string | null }[];
+  /** Each switch's name in the Brilliant app (from the keys file), for finding its copy on the panels. */
+  readonly brilliantNames = new Map<number, string>();
+  private readonly upListeners: Array<() => void> = [];
+  /** Called after the plugin changed a light for Home and the switch confirmed it (the panels may want to know). */
+  onHomeChange: ((name: string, state: { on: boolean; level?: number }, address: number) => void) | null = null;
+  /** Set by the platform when the panels' copies are kept in step: a motion threshold change on a switch also goes to the panels. */
+  copyThresholds: ((address: number, low: number, high: number) => Promise<{ ok: boolean; message: string }>) | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
   private polling = false;
   private stopped = false;
@@ -65,6 +74,7 @@ export class MeshLink {
       o.log.info(`Mesh: the keys file lists ${devices.length} switch(es): ${lights} with a light, ${devices.length - lights} companion(s).`);
     }
     this.resolved = resolveMesh(s, devices);
+    for (const d of devices) if (d.name) this.brilliantNames.set(d.address, d.name);
     // Names for the debug log: the settings' names over the keys file's.
     const names = new Map<number, string>();
     for (const d of devices) if (d.name) names.set(d.address, d.name);
@@ -92,7 +102,8 @@ export class MeshLink {
     // a threshold change the settings page asks for). Named as in the debug log.
     const sensors = devices
       .filter((d) => d.motion !== false && !s.hide.includes(d.address))
-      .map((d) => ({ address: d.address, name: names.get(d.address) ?? `Switch ${d.address}`, companion: this.resolved.companions.includes(d.address) || d.role === 'companion' }));
+      .map((d) => ({ address: d.address, name: names.get(d.address) ?? `Switch ${d.address}`, companion: this.resolved.companions.includes(d.address) || d.role === 'companion', brilliant: d.name }));
+    this.sensors = sensors;
     if (s.logSensorLevels) {
       const file = join(o.storagePath, 'brilliant-local', 'sensor-levels.csv');
       this.sensorLog = new SensorLog({ file, sensors, plugin: s.address, client: this.client, isUp: () => this.radio.isUp, log: o.log });
@@ -100,12 +111,13 @@ export class MeshLink {
     }
     // The settings page's Sensors tab: their thresholds, read and changed here.
     if (sensors.length) {
-      this.limits = new SensorLimits({ dir: join(o.storagePath, LIMITS_FOLDER), sensors, client: this.client, isUp: () => this.radio.isUp, log: o.log, startDelayMs: o.limitsDelayMs });
+      this.limits = new SensorLimits({ dir: join(o.storagePath, LIMITS_FOLDER), sensors, client: this.client, isUp: () => this.radio.isUp, log: o.log, startDelayMs: o.limitsDelayMs, copies: (a, l, h) => (this.copyThresholds ? this.copyThresholds(a, l, h) : Promise.resolve({ ok: true, message: '' })) });
     }
 
     this.radio.on('up', () => {
       o.log.info('Mesh: connected to the radio helper.');
       this.limits?.onRadioUp();
+      for (const f of this.upListeners) f();
       void this.poll();
     });
     this.radio.on('down', (reason) => {
@@ -126,10 +138,16 @@ export class MeshLink {
     return this.radio.isUp;
   }
 
+  /** Calls `f` whenever the radio comes up (for the Details tab's reads). */
+  onRadioUp(f: () => void): void {
+    this.upListeners.push(f);
+  }
+
   start(): void {
     if (this.radio instanceof HelperRadio) this.radio.start();
     else if (this.radio.isUp) {
       this.limits?.onRadioUp();
+      for (const f of this.upListeners) f();
       void this.poll();
     }
     this.sensorLog?.start();

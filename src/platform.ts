@@ -1,10 +1,16 @@
 import type { API, DynamicPlatformPlugin, Logging, PlatformAccessory, PlatformConfig } from 'homebridge';
 
+import { join } from 'node:path';
+
 import { MeshLight, MeshMotionSensor, type MeshAccessoryContext } from './accessories.js';
 import { parseSettings, type BrilliantLocalSettings } from './config.js';
 import { MeshLink, type MeshLinkOptions } from './meshLink.js';
 import { PanelLight, PanelMotion, type PanelAccessoryContext } from './panels/accessories.js';
 import { PanelClient, type PanelLoad, type PanelState } from './panels/client.js';
+import { DeviceDetails } from './details.js';
+import { DeviceTuning } from './tuning.js';
+import { PanelCopies } from './panelCopies.js';
+import { LIMITS_FOLDER } from './limits.js';
 import type { PanelSettings } from './config.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
 
@@ -17,6 +23,15 @@ export type MeshLinkOverrides = Pick<MeshLinkOptions, 'radio' | 'credentials' | 
  * - mesh: the Brilliant switches, over Bluetooth mesh through the radio helper (no panel or cloud);
  * - panels: each panel's own wired loads, through a small agent on the panel (not in this version).
  */
+const MESH_PAUSE_MS = 60_000;
+
+interface MeshQueue {
+  pending: Map<string, { state: { on: boolean; level?: number }; panelName: string; switchName?: string; changedAt: number; queuedAt: number }>;
+  busy: boolean;
+  failures: number;
+  pausedUntil: number;
+}
+
 export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   /** Accessories Homebridge restored from its cache, by UUID. */
   public readonly accessories = new Map<string, PlatformAccessory>();
@@ -25,6 +40,20 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   public readonly lights: MeshLight[] = [];
   public readonly motionSensors: MeshMotionSensor[] = [];
   public readonly panelClients: PanelClient[] = [];
+  /** The names the panels are called in the settings, in the order of `panelClients`. */
+  private readonly panelNames: string[] = [];
+  private details: DeviceDetails | null = null;
+  private tuning: DeviceTuning | null = null;
+  /** Lights whose new state is about to be told to the panels (the last state for a light wins). */
+  private meshTimingShown = 0;
+  private readonly meshTell = new Map<string, { timer: NodeJS.Timeout; state: { on: boolean; level?: number } }>();
+  private readonly meshTellWarned = new Set<string>();
+  private meshTellOk = new Set<string>();
+  private readonly meshQueues: MeshQueue[] = [];
+  private stopped = false;
+  private copies: PanelCopies | null = null;
+  /** The names the panels know a switch light by, when they differ (from the settings). */
+  private meshLightNames: Record<string, string> = {};
   private readonly panelLights = new Map<string, PanelLight>();
   private readonly panelMotion = new Map<string, PanelMotion>();
 
@@ -38,8 +67,21 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     this.settings = settings;
     for (const error of errors) this.log.error(`Settings: ${error}`);
 
-    this.api.on('didFinishLaunching', () => this.start());
-    this.api.on('shutdown', () => this.stop());
+    this.api.on('didFinishLaunching', () => {
+      try {
+        this.start();
+      } catch (err) {
+        // Never let a start-up problem take Homebridge (or its child bridge) down with it.
+        this.log.error(`Couldn't finish starting: ${(err as Error).message ?? String(err)}`);
+      }
+    });
+    this.api.on('shutdown', () => {
+      try {
+        this.stop();
+      } catch (err) {
+        this.log.debug(`Stopping: ${(err as Error).message}`);
+      }
+    });
   }
 
   configureAccessory(accessory: PlatformAccessory): void {
@@ -91,9 +133,57 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       // Never log the tokens.
       const names = panels.devices.map((p) => p.name).join(', ') || 'none';
       this.log.info(`Panels (experimental): ${panels.devices.length} configured (${names}).`);
-      for (const panel of panels.devices) this.startPanel(panel, wanted);
+      for (const panel of panels.devices) {
+        try {
+          this.startPanel(panel, wanted);
+        } catch (err) {
+          this.log.error(`Panel "${panel.name}": couldn't start (${(err as Error).message}).`);
+        }
+      }
     } else {
       this.log.info('Panels: off.');
+    }
+
+    // Experimental, off by default: keep the panels in step with the switches. After Home changes a
+    // switch's light the panels are told too, and a change of a switch's motion thresholds or status
+    // light brightness (from the settings page) also goes to the panels' copy.
+    if (this.mesh && panels.enabled && panels.updateMeshLights && this.panelClients.length) {
+      const link = this.mesh;
+      this.meshLightNames = panels.meshLightNames;
+      this.copies = new PanelCopies({
+        panels: () => this.panelClients.map((client, i) => ({ name: this.panelNames[i], client })),
+        brilliantName: (address) => link.brilliantNames.get(address) ?? null,
+        log: this.log,
+      });
+      const copies = this.copies;
+      link.copyThresholds = async (address, low, high) => {
+        const a = await copies.write(address, 'motionLow', low);
+        const b = await copies.write(address, 'motionHigh', high);
+        this.details?.onPanelUp(); // the settings page then shows what the panels hold now
+        return { ok: a.ok && b.ok, message: a.ok && b.ok ? a.message : [a.ok ? '' : a.message, b.ok ? '' : b.message].filter(Boolean).join(' ') };
+      };
+      link.onHomeChange = (name, state, address) => this.tellPanels(name, state, address);
+      this.log.info('Panels: they will be kept in step with the switches (experimental).');
+    }
+
+    // The settings page's Details tab: read-only extras from the panels and the switches.
+    if (this.mesh || this.panelClients.length) {
+      const link = this.mesh;
+      this.details = new DeviceDetails({
+        dir: join(this.api.user.storagePath(), LIMITS_FOLDER),
+        panels: () => this.panelClients.map((client, i) => ({ name: this.panelNames[i], client })),
+        switches: link?.sensors ?? [],
+        client: link?.client ?? null,
+        isUp: () => !!link?.isUp,
+        log: this.log,
+      });
+      link?.onRadioUp(() => this.details?.onRadioUp());
+      if (link?.isUp) this.details.onRadioUp();
+      this.details.start();
+      if (link) {
+        this.tuning = new DeviceTuning({ dir: join(this.api.user.storagePath(), LIMITS_FOLDER), switches: link.sensors, client: link.client ?? null, isUp: () => !!link.isUp, log: this.log, copies: this.copies, onPanelsChanged: () => this.details?.onPanelUp() });
+        this.tuning.start();
+      }
     }
 
     // Accessories from earlier settings (or versions) that aren't wanted any more.
@@ -125,7 +215,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     wanted.add(uuid);
     const cached = this.accessories.get(uuid) as PlatformAccessory<MeshAccessoryContext> | undefined;
     if (cached) {
-      cached.context = context;
+      cached.context = { ...context, givenName: (cached.context as { givenName?: string }).givenName } as MeshAccessoryContext;
       if (cached.displayName !== context.name) cached.updateDisplayName(context.name);
       this.api.updatePlatformAccessories([cached]);
       return cached;
@@ -150,9 +240,77 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
    * A panel's lights appear once its agent has sent its state: their names and how many there are
    * come from the panel. Until then, accessories cached from an earlier run show "No Response".
    */
+  /** After a short pause (a slider sends many values), tells every connected panel a light's new state; problems are logged once. */
+  private tellPanels(name: string, state: { on: boolean; level?: number }, address?: number): void {
+    const changedAt = Date.now();
+    // A name given in the settings is used as it is; otherwise the panel's entries are found by the switch's name in the Brilliant app.
+    const mapped = this.meshLightNames[name];
+    const target = { panelName: mapped ?? name, switchName: mapped || address === undefined ? undefined : this.mesh?.brilliantNames.get(address) };
+    const earlier = this.meshTell.get(name);
+    if (earlier) clearTimeout(earlier.timer);
+    const timer = setTimeout(() => {
+      this.meshTell.delete(name);
+      this.panelClients.forEach((client, i) => {
+        if (!client.isUp) return;
+        const queue = this.meshQueues[i] ?? (this.meshQueues[i] = { pending: new Map(), busy: false, failures: 0, pausedUntil: 0 });
+        if (Date.now() < queue.pausedUntil) return;
+        queue.pending.set(name, { state, ...target, changedAt, queuedAt: Date.now() }); // only the latest state of each light is kept
+        this.drainMeshQueue(client, i, queue).catch((err) => this.log.debug(`[${this.panelNames[i]}] Telling the panel failed: ${(err as Error).message}`));
+      });
+    }, state.level === undefined ? 100 : 400); // a slider sends many values: wait a little; a plain on/off needs no wait
+    timer.unref();
+    this.meshTell.set(name, { timer, state });
+  }
+
+  /** One update in flight per panel, one after another; three failures in a row pause the panel for a minute. */
+  private async drainMeshQueue(client: PanelClient, i: number, queue: MeshQueue): Promise<void> {
+    if (queue.busy) return;
+    queue.busy = true;
+    const panel = this.panelNames[i];
+    try {
+      while (queue.pending.size && !this.stopped) {
+        const [name, { state, panelName, switchName, changedAt, queuedAt }] = queue.pending.entries().next().value as [string, MeshQueue['pending'] extends Map<string, infer V> ? V : never];
+        queue.pending.delete(name);
+        try {
+          const sentAt = Date.now();
+          const agent = await client.meshSet(panelName, state.level === undefined ? { on: state.on } : { on: state.on, level: state.level }, switchName);
+          const doneAt = Date.now();
+          queue.failures = 0;
+          const what = `${state.on ? 'on' : 'off'}${state.level === undefined ? '' : ` at ${state.level}`}`;
+          this.log.debug(`[${panel}] Told the panel about "${name}": ${what}.`);
+          // Where the time between the change in Home and the panel's answer went; the first few are shown without debug logging.
+          const timing = `[${panel}] Timing for "${name}" (${what}): ${doneAt - changedAt} ms from the mesh switch's confirmation to the panel's answer (waited ${queuedAt - changedAt} ms to batch, ${sentAt - queuedAt} ms in the queue, ${doneAt - sentAt} ms with the panel${agent ? `: finding the light ${agent.readMs} ms, writing ${agent.writeMs} ms` : ''}).`;
+          if (this.meshTimingShown++ < 12) this.log.info(timing);
+          else this.log.debug(timing);
+          const ok = `${panel}|${name}`;
+          if (!this.meshTellOk.has(ok)) {
+            this.meshTellOk.add(ok);
+            this.log.info(`[${panel}] The panel accepted the new state of "${name}".`);
+          }
+        } catch (e) {
+          const message = e instanceof Error ? e.message : String(e);
+          const key = `${panel}|${name}|${message}`;
+          if (!this.meshTellWarned.has(key)) {
+            this.meshTellWarned.add(key);
+            this.log.warn(`[${panel}] Couldn't tell the panel about "${name}": ${message}. (Shown once. An older agent needs installing again on the Setup tab.)`);
+          }
+          if (++queue.failures >= 3) {
+            queue.failures = 0;
+            queue.pausedUntil = Date.now() + MESH_PAUSE_MS;
+            queue.pending.clear();
+            break;
+          }
+        }
+      }
+    } finally {
+      queue.busy = false;
+    }
+  }
+
   private startPanel(panel: PanelSettings, wanted: Set<string>): void {
     const client = new PanelClient({ host: panel.host, port: panel.port, token: panel.token });
     this.panelClients.push(client);
+    this.panelNames.push(panel.name);
     // Keep this panel's cached accessories until the panel says which loads it has.
     for (const accessory of this.accessories.values()) {
       const ctx = accessory.context as Partial<PanelAccessoryContext>;
@@ -168,7 +326,10 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         this.panelMotion.set(accessory.UUID, new PanelMotion(this.api, client, accessory, ctx.name ?? accessory.displayName, this.log));
       }
     }
-    client.on('up', () => this.log.info(`[${panel.name}] Connected to the panel agent.`));
+    client.on('up', () => {
+      this.log.info(`[${panel.name}] Connected to the panel agent.`);
+      this.details?.onPanelUp();
+    });
     client.on('down', (reason) => this.log.warn(`[${panel.name}] Not connected to the panel agent (${reason}); its lights show as not responding until it's back.`));
     client.on('state', (state) => this.panelState(panel, client, state));
     client.start();
@@ -247,8 +408,22 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   }
 
   private stop(): void {
-    for (const client of this.panelClients) client.close();
-    for (const sensor of this.motionSensors) sensor.stop();
-    this.mesh?.stop();
+    for (const p of this.meshTell.values()) clearTimeout(p.timer);
+    this.meshTell.clear();
+    this.stopped = true;
+    this.meshQueues.length = 0;
+    // Each on its own: one failing must not skip the rest.
+    const each = (f: () => void): void => {
+      try {
+        f();
+      } catch (err) {
+        this.log.debug(`Stopping: ${(err as Error).message}`);
+      }
+    };
+    each(() => this.details?.stop());
+    each(() => this.tuning?.stop());
+    for (const client of this.panelClients) each(() => client.close());
+    for (const sensor of this.motionSensors) each(() => sensor.stop());
+    each(() => this.mesh?.stop());
   }
 }

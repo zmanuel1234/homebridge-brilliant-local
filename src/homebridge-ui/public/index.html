@@ -5,7 +5,7 @@
    * and light or dark mode. What it doesn't style here gets the colours of its own windows in dark
    * mode: inputs #242424, menus #333 with #eee text (as in the user's other plugins' pages).
    */
-  #bl-setup .bl-muted, #bl-sensors .bl-muted { opacity: 0.75; }
+  #bl-setup .bl-muted, #bl-sensors .bl-muted, #bl-details .bl-muted, #bl-tuning .bl-muted { opacity: 0.75; }
   #bl-setup .bl-step { padding-top: 0.75rem; margin-top: 0.75rem; border-top: 1px solid rgba(128, 128, 128, 0.25); }
   #bl-setup .bl-num {
     display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
@@ -14,13 +14,20 @@
   }
   #bl-setup .bl-row { padding: 0.5rem 0; border-bottom: 1px solid rgba(128, 128, 128, 0.25); }
   #bl-setup .bl-row:last-child { border-bottom: 0; }
-  #bl-setup .alert, #bl-sensors .alert { padding: 0.375rem 0.625rem; margin: 0.375rem 0 0; }
-  #bl-setup .table, #bl-sensors .table { --bs-table-bg: transparent; color: inherit; margin-bottom: 0; }
-  #bl-setup .table th, #bl-sensors .table th { font-weight: 600; opacity: 0.85; }
-  #bl-setup .bl-code, #bl-sensors .bl-code { font-family: var(--bs-font-monospace, monospace); font-size: 0.75rem; }
-  body.dark-mode #bl-setup .form-control, body.dark-mode #bl-sensors .form-control { background-color: #242424; border-color: #242424; color: #fff; }
-  body.dark-mode #bl-setup .form-control::placeholder { color: #999; }
-  body.dark-mode #bl-setup .table, body.dark-mode #bl-sensors .table { --bs-table-color: #eee; --bs-table-border-color: rgba(255, 255, 255, 0.12); }
+  #bl-setup .alert, #bl-sensors .alert, #bl-details .alert, #bl-tuning .alert { padding: 0.375rem 0.625rem; margin: 0.375rem 0 0; }
+  #bl-setup .table, #bl-sensors .table, #bl-details .table, #bl-tuning .table { --bs-table-bg: transparent; color: inherit; margin-bottom: 0; }
+  #bl-setup .table th, #bl-sensors .table th, #bl-details .table th, #bl-tuning .table th { font-weight: 600; opacity: 0.85; }
+  #bl-setup .bl-code, #bl-sensors .bl-code, #bl-details .bl-code { font-family: var(--bs-font-monospace, monospace); font-size: 0.75rem; }
+  body.dark-mode #bl-setup .form-control, body.dark-mode #bl-sensors .form-control, body.dark-mode #bl-tuning .form-control { background-color: #242424; border-color: #242424; color: #fff; }
+  /* Dropdowns in the dark theme, as in the user's other plugins. */
+  body.dark-mode .form-select,
+  body.dark-mode .form-select option { background-color: #333; color: #eee; }
+  body.dark-mode .form-select {
+    border-color: #333;
+    --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23eeeeee' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+  }
+  body.dark-mode #bl-setup .form-control::placeholder, body.dark-mode #bl-tuning .form-control::placeholder { color: #999; }
+  body.dark-mode #bl-setup .table, body.dark-mode #bl-sensors .table, body.dark-mode #bl-details .table, body.dark-mode #bl-tuning .table { --bs-table-color: #eee; --bs-table-border-color: rgba(255, 255, 255, 0.12); }
   /* Tabs as in Homebridge's own plugin window (and the user's other plugins): no borders, the active tab filled. */
   .nav-tabs { --bs-nav-tabs-border-width: 0; gap: 0.25rem; }
   .nav-tabs .nav-link { color: inherit; border-radius: 0.375rem; }
@@ -32,7 +39,8 @@
 <!-- Three tabs: Setup (the guided steps), Sensors (the motion thresholds) and Settings (every setting, in the form) -->
 <ul class="nav nav-tabs mb-3" role="tablist">
   <li class="nav-item"><button type="button" class="nav-link active" id="tabSetup">Setup</button></li>
-  <li class="nav-item"><button type="button" class="nav-link" id="tabSensors">Sensors</button></li>
+  <li class="nav-item"><button type="button" class="nav-link" id="tabSensors">Sensors &amp; tuning</button></li>
+  <li class="nav-item"><button type="button" class="nav-link" id="tabDetails">Details</button></li>
   <li class="nav-item"><button type="button" class="nav-link" id="tabSettings">Settings</button></li>
 </ul>
 
@@ -116,19 +124,48 @@
 
 <div class="card mb-3 d-none" id="bl-sensors">
   <div class="card-body">
-    <h5 class="card-title mb-1">Sensors</h5>
-    <p class="small bl-muted mb-2">Each switch's motion sensor reports <strong>motion</strong> when its level rises above the
-      <strong>threshold for motion</strong>, and <strong>no motion</strong> when it falls below the <strong>threshold for no motion</strong>;
-      in between it keeps what it reported last. These are the same two (0 to 100) as in the Brilliant app. A higher threshold for
-      motion makes a sensor less sensitive. Changing them here changes them on the switch itself, right away, and
-      <strong>Undo</strong> puts back the ones before the last change. To see the levels they're compared with, turn on
-      <strong>Log the motion sensors' levels</strong> (Settings tab, Advanced) and see "Tuning the motion sensors" in the README.</p>
+    <h5 class="card-title mb-1">Sensors &amp; tuning <span class="badge bg-warning text-dark">Experimental</span></h5>
+    <p class="small bl-muted mb-2">Each switch's motion sensor reports <strong>motion</strong> when its level rises above
+      <strong>Motion above</strong>, and <strong>no motion</strong> when it falls below <strong>No motion below</strong>; in between it keeps
+      what it reported last. A higher <em>Motion above</em> makes a sensor less sensitive. <strong>Status light brightness</strong> is
+      the little light on the switch (cosmetic). The numbers are the same as in the Brilliant app (0 to 100). Applying a value changes it on
+      the switch itself, right away, and (with <strong>Keep the panels in step with the switches</strong> on, Settings tab) on the panels too.
+      <strong>Try one switch at a time.</strong> A line under each switch shows what the panels hold, in orange if it differs. To see the
+      levels the thresholds are compared with, turn on <strong>Log the motion sensors' levels</strong> (Settings tab, Advanced) and see
+      "Tuning the motion sensors" in the README.</p>
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-      <button id="bl-limits-read" type="button" class="btn btn-primary btn-sm m-0">Read from the switches</button>
+      <button id="bl-limits-read" type="button" class="btn btn-primary btn-sm m-0">Read from the switches and panels</button>
       <span id="bl-limits-when" class="small bl-muted"></span>
     </div>
     <div id="bl-limits-result" class="small" style="display: none"></div>
+    <div id="bl-tuning-result" class="small" style="display: none"></div>
     <div id="bl-limits" class="mt-2"></div>
+  </div>
+</div>
+
+<div class="card mb-3 d-none" id="bl-details">
+  <div class="card-body">
+    <h5 class="card-title mb-1">Details</h5>
+    <p class="small bl-muted mb-2">What the plugin can read from your panels and switches. Nothing on this tab changes anything.
+      Temperatures are the devices' own internal readings (heat inside the device), not room temperatures; the switches report them
+      as raw numbers whose unit isn't confirmed.</p>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <button id="bl-details-read" type="button" class="btn btn-primary btn-sm m-0">Read again</button>
+      <span id="bl-details-when" class="small bl-muted"></span>
+    </div>
+    <div id="bl-details-result" class="small" style="display: none"></div>
+    <div id="bl-details-box" class="mt-2"></div>
+  </div>
+</div>
+
+<div class="card mb-3 d-none" id="bl-tuning">
+  <div class="card-body">
+    <h5 class="card-title mb-1">The panels' dim levels <span class="badge bg-warning text-dark">Experimental</span></h5>
+    <p class="small bl-muted mb-2">The panels keep a dim range for each dimmable light: the lowest and highest level it dims to. It exists
+      only on the panels (the Brilliant app doesn't show it) and what it does isn't confirmed, so try one light at a time. Needs
+      <strong>Keep the panels in step with the switches</strong> on (Settings tab). To go back, type the old value again.</p>
+    <div id="bl-dim-result" class="small" style="display: none"></div>
+    <div id="bl-panelcopy-box"></div>
   </div>
 </div>
 
@@ -306,7 +343,7 @@
     // What each panel's row holds, kept when the rows are drawn again (after a save, say)
     const rows = new Map(); // host -> { name, password, read, message, ok, busy }
     const row = (host) => {
-      if (!rows.has(host)) rows.set(host, { name: '', typed: false, password: '', read: true, readTouched: false, agent: true, message: '', ok: true, busy: false, lights: null, lightsAsked: false });
+      if (!rows.has(host)) rows.set(host, { name: '', typed: false, password: '', remember: true, read: true, readTouched: false, agent: true, message: '', ok: true, busy: false, lights: null, lightsAsked: false });
       return rows.get(host);
     };
 
@@ -352,8 +389,20 @@
       if (!r.readTouched) r.read = !(status.switches && status.switches.length);
       const name = el('input', { type: 'text', class: 'form-control form-control-sm', style: 'width: 16rem; max-width: 100%', value: r.name, 'aria-label': 'Panel name' });
       name.addEventListener('input', () => { r.name = name.value; r.typed = true; });
-      const pw = el('input', { type: 'password', class: 'form-control form-control-sm', style: 'max-width: 14rem', placeholder: 'Panel root password', autocomplete: 'new-password', value: r.password });
+      // A password kept on this computer is never sent to the page: the box only says that there is one.
+      const saved = !!(status && Array.isArray(status.savedPasswords) && status.savedPasswords.includes(String(host).trim().toLowerCase()));
+      const pw = el('input', { type: 'password', class: 'form-control form-control-sm', style: 'max-width: 24rem', placeholder: saved ? '•••••••• saved on this computer (type to replace it)' : 'Panel root password', autocomplete: 'new-password', value: r.password });
       pw.addEventListener('input', () => { r.password = pw.value; });
+      const rememberBox = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-remember-' + host, checked: r.remember });
+      rememberBox.addEventListener('change', () => { r.remember = rememberBox.checked; });
+      const forget = saved ? el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Forget the saved password', disabled: r.busy }) : null;
+      if (forget) forget.addEventListener('click', async () => {
+        r.busy = true;
+        const answer = await ask('/forget-password', { host: String(host).trim() });
+        r.busy = false;
+        await refresh();
+        say(answer.ok, answer.message);
+      });
       const read = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-read-' + host, checked: r.read });
       read.addEventListener('change', () => { r.read = read.checked; r.readTouched = true; });
       const result = el('div', { class: 'small alert ' + (r.ok ? 'alert-success' : 'alert-danger'), text: r.message, style: r.message ? '' : 'display: none' });
@@ -379,10 +428,11 @@
         homebridge.showSpinner();
         const answer = await ask('/setup-panel', {
           host, port: device && device.port ? device.port : undefined, token: device ? device.token : undefined,
-          password: r.password, readSwitches: r.read, installAgent: r.agent, readName: !device && r.agent,
+          password: r.password, remember: r.remember, readSwitches: r.read, installAgent: r.agent, readName: !device && r.agent,
           acceptHostKey: r.acceptHostKey,
         });
-        r.password = '';
+        // With "Remember" ticked the plugin keeps it (a private file); otherwise it stays in this page, hidden, until the page is reloaded.
+        if (answer.ok && r.remember) r.password = '';
         // A changed panel identity: the next click (with the password again) accepts it; kept until
         // a login works (a mistyped password doesn't ask again).
         r.acceptHostKey = answer.hostKeyChanged || (answer.ok ? undefined : r.acceptHostKey);
@@ -400,7 +450,7 @@
           await save((c) => edits.savePanel(c, host, finalName, answer.token, answer.port));
           found = found.filter((f) => f.host !== host);
           await refresh();
-        }
+        } else if (answer.ok) await refresh(); // the password may have been saved
         let text = answer.message;
         if (answer.ok && answer.agent === false && answer.agentLog) text += ' The agent\'s last lines on the panel: ' + answer.agentLog;
         if (!answer.ok && answer.keysFile) text += ' Your switches were read and saved, though: see step 3.';
@@ -409,15 +459,15 @@
 
       if (remove) {
         remove.addEventListener('click', async () => {
-          if (!r.password) {
+          if (!r.password && !saved) {
             say(false, 'Enter the panel\'s root password first.');
             return;
           }
           r.busy = true;
           say(true, '');
           homebridge.showSpinner();
-          const answer = await ask('/remove-agent', { host, password: r.password, acceptHostKey: r.acceptHostKey });
-          r.password = '';
+          const answer = await ask('/remove-agent', { host, password: r.password, remember: r.remember, acceptHostKey: r.acceptHostKey });
+          if (answer.ok && r.remember) r.password = '';
           r.acceptHostKey = answer.hostKeyChanged || (answer.ok ? undefined : r.acceptHostKey);
           r.busy = false;
           homebridge.hideSpinner();
@@ -433,7 +483,8 @@
           state && state.rootSsh ? el('span', { class: 'badge bg-warning text-dark', text: 'Root SSH on' }) : null,
           other ? el('span', { class: 'badge bg-secondary', text: 'Another home' }) : null,
           el('span', { class: 'small bl-muted', text: facts.slice(1).join(' · ') })),
-        el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, name, pw, go, remove),
+        el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, name, pw, go, remove, forget),
+        el('div', { class: 'form-check small mt-1' }, rememberBox, el('label', { class: 'form-check-label', for: 'bl-remember-' + host, text: 'Remember the password on this computer (a private file in Homebridge\'s storage; the page never shows it)' })),
         el('div', { class: 'form-check small mt-1' }, read, el('label', { class: 'form-check-label', for: 'bl-read-' + host, text: 'Read my switches from this panel (needed once; again after adding or renaming switches in the Brilliant app)' })),
         el('div', { class: 'form-check small' }, agentBox, el('label', { class: 'form-check-label', for: 'bl-agent-' + host, text: 'Install the agent, for this panel\'s own lights (untick to only read the switches: nothing is installed)' })),
         device && state && state.agent ? panelLights(host, device, r) : null,
@@ -587,6 +638,8 @@
     const limitEdits = new Map(); // address -> { low, high } as typed
     let limitsBusy = false;
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // When one Apply has two changes to make, they go one after the other with a pause between (not as one command).
+    const PAUSE_BETWEEN_WRITES_MS = 2500;
     const limitsSay = (ok, text) => message($('bl-limits-result'), ok, text);
     const whole = (v) => (v === '' || v === null || v === undefined ? NaN : Number(v));
     const limitsOk = (low, high) => Number.isInteger(low) && Number.isInteger(high) && low >= 0 && high <= 100 && low < high;
@@ -615,8 +668,9 @@
           limits = answer.state;
           const r = limits.result;
           if (r && r.id === sent.id) {
-            if (body.address !== undefined) limitEdits.delete(body.address);
-            return limitsSay(r.ok, r.message);
+            if (r.ok && body.address !== undefined) limitEdits.delete(body.address);
+            limitsSay(r.ok, r.message);
+            return r.ok;
           }
         }
         limitsSay(false, "The plugin didn't answer. It has to be running with the mesh switches turned on (Setup tab), and the Bluetooth radio service up.");
@@ -627,50 +681,395 @@
       }
     }
 
+    // The app shows the status light as 0-100; the switch keeps 0-1000 (ten times as much).
+    const appLevel = (raw) => (raw === null || raw === undefined ? null : Math.round(raw) / 10);
+
+    // One table for the motion thresholds and the status light, with one Apply per switch; under each switch, what the panels hold.
     function renderLimits() {
       const box = $('bl-limits');
       box.textContent = '';
-      $('bl-limits-read').disabled = limitsBusy;
+      const busy = limitsBusy || tuningBusy || detailsBusy;
+      $('bl-limits-read').disabled = busy;
       $('bl-limits-when').textContent = limits && limits.updated ? 'Updated ' + new Date(limits.updated).toLocaleString() : '';
       const sensors = limits && Array.isArray(limits.sensors) ? limits.sensors : [];
       if (!sensors.length) {
-        box.append(el('p', { class: 'small', text: 'No readings yet. Press "Read from the switches". The plugin has to be running with the mesh switches turned on (Setup tab) and the Bluetooth radio service up; it reads the thresholds a short while after it starts.' }));
+        box.append(el('p', { class: 'small', text: 'No readings yet. Press "Read from the switches and panels". The plugin has to be running with the mesh switches turned on (Setup tab) and the Bluetooth radio service up; it reads the thresholds a short while after it starts.' }));
         return;
       }
+      const tuningOf = (address) => (tuning && Array.isArray(tuning.switches) ? tuning.switches.find((t) => t.address === address) : null);
+      const detailOf = (address) => (details && Array.isArray(details.switches) ? details.switches.find((d) => d.address === address) : null);
+      const panels = details && Array.isArray(details.panels) ? details.panels : [];
       const tbody = el('tbody');
       for (const s of sensors) {
+        // ---- the motion thresholds (written together)
         const typed = limitEdits.get(s.address) || { low: s.low, high: s.high };
-        const field = (value, label) => el('input', { type: 'number', min: 0, max: 100, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', value: value === null || value === undefined ? '' : String(value), 'aria-label': label + ' of ' + s.name, disabled: limitsBusy });
-        const low = field(typed.low, 'Threshold for no motion');
-        const high = field(typed.high, 'Threshold for motion');
-        const apply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0' , text: 'Apply' });
-        const sync = () => {
+        const field = (value, label) => el('input', { type: 'number', min: 0, max: 100, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', value: value === null || value === undefined ? '' : String(value), 'aria-label': label + ' of ' + s.name, disabled: busy });
+        const low = field(typed.low, 'No motion below');
+        const high = field(typed.high, 'Motion above');
+        const apply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
+
+        // ---- the status light (the app's 0-100 scale)
+        const t = tuningOf(s.address);
+        const rawNow = t && t.values ? t.values.led : null;
+        const now = appLevel(rawNow);
+        const ledId = s.address + ':led';
+        const ledTyped = tuningEdits.has(ledId) ? tuningEdits.get(ledId) : now;
+        const led = el('input', { type: 'number', min: 0, max: 100, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', value: ledTyped === null || ledTyped === undefined ? '' : String(ledTyped), placeholder: 'not read', 'aria-label': 'Status light brightness of ' + s.name, disabled: busy });
+
+        // One Apply per switch: it applies whichever of the two (the thresholds, the status light) was changed.
+        const state = () => {
           const l = whole(low.value);
           const h = whole(high.value);
-          const changed = l !== s.low || h !== s.high;
-          if (changed) limitEdits.set(s.address, { low: low.value === '' ? null : l, high: high.value === '' ? null : h });
+          const v = led.value === '' ? NaN : Number(led.value);
+          const limitsChanged = l !== s.low || h !== s.high;
+          const ledChanged = led.value !== '' && Math.round(v * 10) !== rawNow;
+          const limitsFine = !limitsChanged || limitsOk(l, h);
+          const ledFine = led.value === '' || (Number.isInteger(v) && v >= 0 && v <= 100);
+          return { l, h, v, limitsChanged, ledChanged, ok: (limitsChanged || ledChanged) && limitsFine && ledFine };
+        };
+        const sync = () => {
+          const st = state();
+          if (st.limitsChanged) limitEdits.set(s.address, { low: low.value === '' ? null : st.l, high: high.value === '' ? null : st.h });
           else limitEdits.delete(s.address);
-          apply.disabled = limitsBusy || !changed || !limitsOk(l, h);
+          if (st.ledChanged) tuningEdits.set(ledId, st.v); else tuningEdits.delete(ledId);
+          apply.disabled = busy || !st.ok;
         };
         low.addEventListener('input', sync);
         high.addEventListener('input', sync);
-        apply.addEventListener('click', () => limitsRequest({ action: 'set', address: s.address, low: whole(low.value), high: whole(high.value) }));
+        led.addEventListener('input', sync);
+        apply.addEventListener('click', async () => {
+          const st = state();
+          let any = false;
+          if (st.limitsChanged && (await limitsRequest({ action: 'set', address: s.address, low: st.l, high: st.h }))) any = true;
+          if (st.limitsChanged && st.ledChanged) await sleep(PAUSE_BETWEEN_WRITES_MS);
+          if (st.ledChanged && (await tuningRequest({ action: 'set', address: s.address, key: 'led', value: st.v * 10 }))) any = true;
+          if (any) await refreshPanelsAfterChange();
+        });
         sync();
-        const buttons = el('div', { class: 'd-flex flex-wrap gap-2' }, apply);
-        if (s.previous) {
-          const undo = el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Undo (' + s.previous.low + ' / ' + s.previous.high + ')', disabled: limitsBusy });
-          undo.addEventListener('click', () => limitsRequest({ action: 'undo', address: s.address, expect: { low: s.previous.low, high: s.previous.high } }));
-          buttons.append(undo);
-        }
+
         const name = el('td', {}, el('div', { text: s.name }));
         if (s.companion) name.append(el('div', { class: 'small bl-muted', text: 'companion switch' }));
         if (s.error) name.append(el('div', { class: 'small text-danger', text: "Didn't answer the last time it was asked" + (s.read ? ' (last read ' + new Date(s.read).toLocaleString() + ')' : '') + '.' }));
-        tbody.append(el('tr', {}, name, el('td', {}, low), el('td', {}, high), el('td', {}, buttons)));
+        tbody.append(el('tr', { class: 'border-bottom-0' }, name,
+          el('td', {}, low), el('td', {}, high),
+          el('td', {}, led),
+          el('td', {}, apply)));
+
+        // ---- what the panels hold for this switch
+        const brilliant = (detailOf(s.address) || {}).brilliant;
+        const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, brilliant) })).filter((c) => c.copy);
+        const line = el('td', { colspan: '5', class: 'small pt-0' });
+        const differing = [];
+        if (!panels.some((p) => p.details && Array.isArray(p.details.meshAll))) {
+          line.append(el('span', { class: 'bl-muted', text: 'Panels: not read yet.' }));
+        } else if (!known.length) {
+          line.append(el('span', { class: 'bl-muted', text: brilliant ? 'Panels: this switch was not found on them.' : 'Panels: no name from the keys file, so its copy can\'t be found.' }));
+        } else {
+          line.append(el('span', { class: 'bl-muted', text: 'Panels: ' }));
+          const parts = [['motionLow', 'no motion below', s.low], ['motionHigh', 'motion above', s.high], ['led', 'status light', rawNow]];
+          parts.forEach(([key, label, mine], i) => {
+            const theirs = known.map((c) => c.copy[key]);
+            const same = theirs.every((v) => v === theirs[0]);
+            const shown = key === 'led' ? (v) => show(appLevel(v)) : show;
+            const text = same ? shown(theirs[0]) : known.map((c) => c.name + ' ' + shown(c.copy[key])).join(', ');
+            const differs = mine !== null && mine !== undefined && (!same || theirs[0] !== mine);
+            if (differs) differing.push([key, mine]);
+            line.append(el('span', { class: differs ? 'text-warning fw-bold' : 'bl-muted', text: (i ? ' · ' : '') + label + ' ' + text }));
+          });
+          if (differing.length) {
+            const fix = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0 ms-2', text: "Copy the switch's values", disabled: busy });
+            fix.addEventListener('click', async () => {
+              let any = false;
+              for (const [key, value] of differing) if (await tuningRequest({ action: 'panel-set', address: s.address, key, value })) any = true;
+              if (any) await refreshPanelsAfterChange();
+            });
+            line.append(fix);
+          }
+        }
+        tbody.append(el('tr', {}, line));
       }
       box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
-        el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), el('th', { text: 'No motion below' }), el('th', { text: 'Motion above' }), el('th', {}))), tbody)));
+        el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), el('th', { text: 'No motion below' }), el('th', { text: 'Motion above' }),
+          el('th', { text: 'Status light brightness' }), el('th', {}))), tbody)));
     }
-    $('bl-limits-read').addEventListener('click', () => limitsRequest({ action: 'read' }));
+    // One button reads the switches' thresholds, their status lights and the panels' copies.
+    $('bl-limits-read').addEventListener('click', async () => {
+      await limitsRequest({ action: 'read' });
+      await tuningRequest({ action: 'read' });
+      await detailsRequest();
+      renderLimits();
+    });
+
+
+    // ---------------------------------------------------------------- details (read-only)
+
+    // { updated, panels: [{ name, read, error, details: { sensor, temps } }], switches: [{ address, name, companion, values, read, error }], result }
+    let details = null;
+    let detailsBusy = false;
+    const detailsSay = (ok, text) => message($('bl-details-result'), ok, text);
+    const SWITCH_COLUMNS = [
+      ['motionLow', 'No motion below'], ['motionHigh', 'Motion above'], ['motionScore', 'Level now'], ['motionDetected', 'Motion now'],
+      ['temperature', 'Internal temperature (raw)'], ['led', 'Status light'],
+    ];
+    const show = (v) => (v === null || v === undefined ? '–' : v === true ? 'yes' : v === false ? 'no' : String(v));
+    const degrees = (v) => (v === null || v === undefined ? '–' : v.toFixed(1) + ' °C');
+
+    // After a panel write the plugin re-reads the panels itself: wait (up to ~15 s) until the page's data changes.
+    async function loadDetailsAfterChange() {
+      const before = details && details.updated;
+      for (let i = 0; i < 10; i++) {
+        await sleep(1500);
+        await loadDetails();
+        if (details && details.updated !== before) return;
+      }
+    }
+
+    async function loadDetails() {
+      const answer = await ask('/details');
+      if (answer.ok) details = answer.state;
+      renderDetails();
+      // Not while someone is typing in one of the tables: a redraw would take their cursor away.
+      const a = document.activeElement;
+      if (!(a && a.tagName === 'INPUT' && (($('bl-limits') && $('bl-limits').contains(a)) || ($('bl-panelcopy-box') && $('bl-panelcopy-box').contains(a))))) {
+        renderLimits();
+        renderDimLevels();
+      }
+    }
+
+    async function detailsRequest() {
+      if (detailsBusy) return;
+      detailsBusy = true;
+      detailsSay(true, '');
+      renderDetails();
+      renderLimits();
+      homebridge.showSpinner();
+      try {
+        const sent = await ask('/details-request');
+        if (!sent.ok) return detailsSay(false, sent.message);
+        const end = Date.now() + 180000;
+        while (Date.now() < end) {
+          await sleep(1500);
+          const answer = await ask('/details');
+          if (!answer.ok || !answer.state) continue;
+          details = answer.state;
+          renderDetails();
+          const r = details.result;
+          if (r && r.id === sent.id) return detailsSay(r.ok, r.message);
+        }
+        detailsSay(false, "The plugin didn't answer. It has to be running, with the mesh switches or a panel turned on (Setup tab).");
+      } finally {
+        homebridge.hideSpinner();
+        detailsBusy = false;
+        renderDetails();
+        renderLimits();
+      }
+    }
+
+    function renderDetails() {
+      const box = $('bl-details-box');
+      box.textContent = '';
+      $('bl-details-read').disabled = detailsBusy;
+      $('bl-details-when').textContent = details && details.updated ? 'Updated ' + new Date(details.updated).toLocaleString() : '';
+      const panels = details && Array.isArray(details.panels) ? details.panels : [];
+      const switches = details && Array.isArray(details.switches) ? details.switches : [];
+      if (!panels.length && !switches.length) {
+        box.append(el('p', { class: 'small', text: 'No readings yet. Press "Read again". The plugin has to be running with the mesh switches or a panel turned on (Setup tab); it reads a short while after it starts. For the panels, the panel agent must be installed again (Setup tab) if it was installed with an older version.' }));
+        return;
+      }
+      const table = (head, rows) => el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
+        el('thead', {}, el('tr', {}, ...head.map((h) => el('th', { text: h })))), el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', { text: c })))))));
+      for (const p of panels) {
+        box.append(el('h6', { class: 'mt-3', text: 'Panel: ' + p.name }));
+        if (p.error) box.append(el('p', { class: 'small text-danger', text: "Couldn't read it: " + p.error + (p.read ? ' (last read ' + new Date(p.read).toLocaleString() + ')' : '') }));
+        const d = p.details;
+        if (!d) continue;
+        const s = d.sensor;
+        const t = d.temps;
+        const rows = [
+          ['Motion sensor: no motion below', show(s.low)], ['Motion sensor: motion above', show(s.high)], ['Motion level (snapshot)', show(s.level)],
+          ['Motion level reporting on', show(s.levelOn)], ['Screen motion detection', show(s.screen)], ['Lights motion detection', show(s.lights)],
+          ['Processor temperature', degrees(t.cpu)], ['Faceplate, coldest', degrees(t.faceplateMin)], ['Faceplate, hottest', degrees(t.faceplateMax)],
+          ...(t.modules || []).map((m) => ['Module: ' + m.name, degrees(m.c)]),
+        ];
+        box.append(table(['', ''], rows));
+        if (Array.isArray(d.meshLights) && d.meshLights.length) {
+          box.append(el('p', { class: 'small bl-muted mb-1', text: "The panel's own stored copy of each light's motion thresholds (read only). Compare with the switches below." }));
+          box.append(table(['Light on the panel', 'No motion below', 'Motion above', 'Can be changed'],
+            d.meshLights.map((m) => [m.name, show(m.low), show(m.high), m.lowSet && m.highSet ? 'yes' : m.lowSet || m.highSet ? 'partly' : 'no'])));
+        } else if (d.meshLights === null) {
+          box.append(el('p', { class: 'small bl-muted', text: "The panel's stored light thresholds weren't read this time (or this agent is older: install it again on the Setup tab)." }));
+        }
+        if (Array.isArray(d.meshAll) && d.meshAll.length) {
+          const more = el('details', { class: 'mt-2' }, el('summary', { class: 'small', text: 'Everything the panel stores for the switches and lights (' + d.meshAll.length + ' entries, read only)' }));
+          for (const m of d.meshAll) {
+            more.append(el('div', { class: 'small mt-2' }, el('strong', { text: (m.name || m.id) + ' ' }), el('span', { class: 'bl-muted', text: '(' + m.device + ' / ' + m.id + ')' })));
+            more.append(table(['Setting', 'Value', 'Can be changed'], m.vars.map((r) => [r.k, r.v, r.s ? 'yes' : 'no'])));
+          }
+          box.append(more);
+        }
+      }
+      if (switches.length) {
+        box.append(el('h6', { class: 'mt-3', text: 'Switches' }));
+        // One row per switch, one column per setting (a column nobody answers isn't shown).
+        const cols = SWITCH_COLUMNS.filter(([key]) => switches.some((o) => o.values && o.values[key] !== null && o.values[key] !== undefined));
+        const rows = switches.map((s) => {
+          const v = s.values || {};
+          const name = el('td', {}, el('div', { text: s.name }));
+          if (s.companion) name.append(el('div', { class: 'small bl-muted', text: 'companion switch' }));
+          if (s.error) name.append(el('div', { class: 'small text-danger', text: "Didn't answer" + (s.read ? ' (last read ' + new Date(s.read).toLocaleString() + ')' : '') + '.' }));
+          return el('tr', {}, name, ...cols.map(([key]) => el('td', { text: show(v[key]) })));
+        });
+        box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
+          el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), ...cols.map(([, label]) => el('th', { text: label })))), el('tbody', {}, ...rows))));
+      }
+    }
+    $('bl-details-read').addEventListener('click', detailsRequest);
+
+
+    // ---------------------------------------------------------------- tuning (experimental writes)
+
+    // { updated, switches: [{ address, name, companion, values, previous, read, error }], result }
+    let tuning = null;
+    let tuningBusy = false;
+    const tuningEdits = new Map(); // address:key -> typed
+    const tuningSay = (ok, text, target) => message($(target || 'bl-tuning-result'), ok, text);
+
+    async function loadTuning() {
+      const answer = await ask('/tuning');
+      if (answer.ok) tuning = answer.state;
+      renderTuning();
+    }
+
+    async function tuningRequest(body, target) {
+      if (tuningBusy) return;
+      tuningBusy = true;
+      tuningSay(true, '', target);
+      renderTuning();
+      homebridge.showSpinner();
+      try {
+        const sent = await ask('/tuning-request', body);
+        if (!sent.ok) return tuningSay(false, sent.message, target);
+        const end = Date.now() + 120000;
+        while (Date.now() < end) {
+          await sleep(1000);
+          const answer = await ask('/tuning');
+          if (!answer.ok || !answer.state) continue;
+          tuning = answer.state;
+          const r = tuning.result;
+          if (r && r.id === sent.id) {
+            if (r.ok && body.address !== undefined && (body.action === 'set' || body.action === 'undo')) tuningEdits.delete(body.address + ':' + body.key);
+            if (r.ok && (body.action === 'panel-set' || body.action === 'panel-undo')) tuningEdits.delete('panel:' + body.address + ':' + body.key);
+            tuningSay(r.ok, r.message, target);
+            return r.ok;
+          }
+        }
+        tuningSay(false, "The plugin didn't answer. It has to be running with the mesh switches turned on (Setup tab), and the Bluetooth radio service up.", target);
+      } finally {
+        homebridge.hideSpinner();
+        tuningBusy = false;
+        renderTuning();
+      }
+    }
+
+    function renderTuning() {
+      renderLimits();
+      renderDimLevels();
+    }
+
+    // After a change the plugin re-reads the panels itself: wait for that, then redraw.
+    async function refreshPanelsAfterChange() {
+      await loadDetailsAfterChange();
+      renderLimits();
+      renderDimLevels();
+    }
+
+    // ---------------------------------------------------------------- the panels' copy of each switch (experimental writes)
+
+    // What the panels store for a switch: found by its Brilliant name, then the start of its id (the switch's own entry
+    // "switch_config:<id>" and its light's entry share it). Reads the Details tab's data.
+    function panelCopyOf(panel, brilliant) {
+      const all = panel.details && Array.isArray(panel.details.meshAll) ? panel.details.meshAll : null;
+      if (!all || !brilliant) return null;
+      const isSwitch = (m) => m.device === 'ble_mesh' && m.id.startsWith('switch_config:');
+      const sw = all.filter((m) => isSwitch(m) && m.name === brilliant);
+      if (sw.length !== 1) return null;
+      const prefix = sw[0].id.slice('switch_config:'.length);
+      if (prefix.length < 16) return null;
+      const lights = all.filter((m) => m.device === 'ble_mesh' && !isSwitch(m) && m.id.startsWith(prefix) && m.vars.some((v) => v.k === 'motion_low_threshold'));
+      if (lights.length > 1) return null;
+      const light = lights[0] || { vars: [] }; // a switch without a light of its own still has its status light
+      const num = (entry, name) => {
+        const r = entry.vars.find((v) => v.k === name);
+        const n = r ? Number(r.v) : NaN;
+        return Number.isFinite(n) ? n : null;
+      };
+      const dimmable = light.vars.some((v) => v.k === 'dimmable' && v.v === '1');
+      return { motionLow: num(light, 'motion_low_threshold'), motionHigh: num(light, 'motion_high_threshold'), led: num(sw[0], 'status_light_max_brightness'),
+        dimMin: dimmable ? num(light, 'minimum_dim_level') : null, dimMax: dimmable ? num(light, 'maximum_dim_level') : null, dimmable };
+    }
+
+    const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest dim level', 500, 1000]];
+
+    function renderDimLevels() {
+      const box = $('bl-panelcopy-box');
+      if (!box) return;
+      box.textContent = '';
+      const switches = details && Array.isArray(details.switches) ? details.switches : [];
+      const panels = details && Array.isArray(details.panels) ? details.panels : [];
+      if (!switches.length || !panels.length || !panels.some((p) => p.details && Array.isArray(p.details.meshAll))) {
+        box.append(el('p', { class: 'small', text: 'Nothing from the panels yet. Press "Read from the switches and panels" above (the panel agent must be installed again on the Setup tab if it was installed with an older version).' }));
+        return;
+      }
+      const tbody = el('tbody');
+      for (const s of switches) {
+        const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, s.brilliant) })).filter((c) => c.copy);
+        if (!known.length || !known.every((c) => c.copy.dimmable)) continue; // only lights that dim
+        const cells = [el('td', {}, el('div', { text: s.name }))];
+        const fields = [];
+        for (const [key, label, min, max] of DIM_ROWS) {
+          const theirs = known.map((c) => c.copy[key]);
+          const same = theirs.every((v) => v === theirs[0]);
+          const current = same && theirs[0] !== null && theirs[0] !== undefined ? theirs[0] : null;
+          const id = 'panel:' + s.address + ':' + key;
+          const typed = tuningEdits.has(id) ? tuningEdits.get(id) : current;
+          const input = el('input', { type: 'number', min, max, step: 1, class: 'form-control form-control-sm', style: 'width: 6rem', value: typed === null || typed === undefined ? '' : String(typed), placeholder: same ? 'not read' : 'differs', 'aria-label': label + ' of ' + s.name, disabled: tuningBusy });
+          const cell = el('td', {}, input);
+          if (!same) cell.append(el('div', { class: 'small text-warning fw-bold', text: known.map((c) => c.name + ': ' + show(c.copy[key])).join(', ') }));
+          fields.push({ key, min, max, id, input, current, same });
+          cells.push(cell);
+        }
+        // One Apply per light: it applies whichever of the two was changed, one after the other with a pause between.
+        const apply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
+        const changes = () => fields.filter((f) => f.input.value !== '' && !(f.same && Number(f.input.value) === f.current));
+        const valid = (f) => Number.isInteger(Number(f.input.value)) && Number(f.input.value) >= f.min && Number(f.input.value) <= f.max;
+        const sync = () => {
+          for (const f of fields) {
+            if (f.input.value !== '' && !(f.same && Number(f.input.value) === f.current)) tuningEdits.set(f.id, Number(f.input.value)); else tuningEdits.delete(f.id);
+          }
+          const todo = changes();
+          apply.disabled = tuningBusy || !todo.length || !todo.every(valid);
+        };
+        for (const f of fields) f.input.addEventListener('input', sync);
+        apply.addEventListener('click', async () => {
+          let any = false;
+          const todo = changes();
+          for (let i = 0; i < todo.length; i++) {
+            if (i) await sleep(PAUSE_BETWEEN_WRITES_MS);
+            if (await tuningRequest({ action: 'panel-set', address: s.address, key: todo[i].key, value: Number(todo[i].input.value) }, 'bl-dim-result')) any = true;
+          }
+          if (any) await refreshPanelsAfterChange();
+        });
+        sync();
+        cells.push(el('td', {}, apply));
+        tbody.append(el('tr', {}, ...cells));
+      }
+      if (!tbody.children.length) {
+        box.append(el('p', { class: 'small', text: 'None of the switches found on the panels is a dimmable light.' }));
+        return;
+      }
+      box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
+        el('thead', {}, el('tr', {}, el('th', { text: 'Light' }), ...DIM_ROWS.map((r) => el('th', { text: r[1] })), el('th', {}))), tbody)));
+    }
 
     // Tabs: Setup and Sensors (each a card alone, so the page stays short) and Settings (the settings form alone).
     // The form shows the settings as the card left them, saved or not.
@@ -679,15 +1078,20 @@
       tab = which;
       $('tabSetup').classList.toggle('active', which === 'setup');
       $('tabSensors').classList.toggle('active', which === 'sensors');
+      $('tabDetails').classList.toggle('active', which === 'details');
       $('tabSettings').classList.toggle('active', which === 'settings');
       $('bl-setup').classList.toggle('d-none', which !== 'setup');
       $('bl-sensors').classList.toggle('d-none', which !== 'sensors');
-      if (which === 'sensors') loadLimits();
+      $('bl-details').classList.toggle('d-none', which !== 'details');
+      if (which === 'sensors') { loadLimits(); loadDetails().then(() => loadTuning()); }
+      $('bl-tuning').classList.toggle('d-none', which !== 'sensors');
+      if (which === 'details') loadDetails();
       if (which === 'settings') homebridge.showSchemaForm();
       else homebridge.hideSchemaForm();
     }
     $('tabSetup').addEventListener('click', () => showTab('setup'));
     $('tabSensors').addEventListener('click', () => showTab('sensors'));
+    $('tabDetails').addEventListener('click', () => showTab('details'));
     $('tabSettings').addEventListener('click', () => showTab('settings'));
     // Applied again when Homebridge reports the page ready (harmless if it already took effect).
     homebridge.addEventListener('ready', () => showTab(tab));

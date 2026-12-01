@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Logging } from 'homebridge';
 import { MeshClient, RefusedTargetError } from '../src/mesh/client.js';
-import { LIMITS_FOLDER, REQUEST_FILE, STATE_FILE, SensorLimits, limitsProblem, parseRequest, type LimitsState } from '../src/limits.js';
+import { LIMITS_FOLDER, REQUEST_FILE, STATE_FILE, SensorLimits, limitsProblem, parseRequest, type LimitsState, type SensorLimitsOptions } from '../src/limits.js';
 import { SetupRoutes, type Deps } from '../src/homebridge-ui/routes.js';
 import { SimulatedMesh } from './helpers/simulated-mesh.js';
 
@@ -29,7 +29,7 @@ class Counter {
   }
 }
 
-function setup(opts: { companions?: number[] } = {}) {
+function setup(opts: { companions?: number[]; copies?: SensorLimitsOptions['copies'] } = {}) {
   const mesh = new SimulatedMesh();
   const infos: string[] = [];
   const log = { debug: () => undefined, warn: () => undefined, info: (m: string) => infos.push(m), error: () => undefined } as unknown as Logging;
@@ -40,7 +40,7 @@ function setup(opts: { companions?: number[] } = {}) {
     { address: 52, name: 'Hallway Bedroom', companion: false },
     { address: 55, name: 'Remote', companion: true },
   ];
-  const limits = new SensorLimits({ dir, sensors, client, isUp: () => mesh.isUp, log, pollMs: 10, startDelayMs: 10 });
+  const limits = new SensorLimits({ dir, sensors, client, isUp: () => mesh.isUp, log, pollMs: 10, startDelayMs: 10, copies: opts.copies });
   const state = (): LimitsState => JSON.parse(readFileSync(join(dir, STATE_FILE), 'utf8')) as LimitsState;
   const request = (r: Record<string, unknown>, at = Date.now()) => writeFileSync(join(dir, REQUEST_FILE), JSON.stringify({ id: `r${Math.random().toString(36).slice(2, 8)}`, at, ...r }));
   const answered = async (id: string) => {
@@ -129,6 +129,24 @@ test('limits: a change is written, read back, remembered for undo, logged, and u
   assert.equal(undo.ok, true, undo.message);
   assert.deepEqual([sw.properties![0x05], sw.properties![0x06]], [36, 76]);
   assert.deepEqual([state().sensors[0].previous?.low, state().sensors[0].previous?.high], [20, 90], 'undo can be undone');
+  limits.stop();
+});
+
+test('limits: after the switch changed, the panels\' copy is changed too; a copy that fails is said and the switch change stands', async () => {
+  const calls: Array<[number, number, number]> = [];
+  let ok = true;
+  const { mesh, limits, send } = setup({ copies: async (a, l, h) => { calls.push([a, l, h]); return { ok, message: ok ? "The panels' copy was changed." : "The panels' copy was not changed (down)." }; } });
+  const sw = mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76 } });
+  limits.start();
+  const set = await send({ action: 'set', address: 52, low: 20, high: 90 });
+  assert.equal(set.ok, true, set.message);
+  assert.match(set.message, /copy was changed/);
+  assert.deepEqual(calls, [[52, 20, 90]]);
+  ok = false;
+  const bad = await send({ action: 'set', address: 52, low: 25, high: 90 });
+  assert.equal(bad.ok, false);
+  assert.match(bad.message, /The switch was changed\. The panels' copy was not changed/);
+  assert.equal(sw.properties![0x05], 25);
   limits.stop();
 });
 

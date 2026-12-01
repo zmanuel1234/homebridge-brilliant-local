@@ -16,7 +16,8 @@
       "name": {
         "title": "Name",
         "type": "string",
-        "default": "Brilliant Local"
+        "default": "Brilliant Local",
+        "description": "Shown in the Homebridge log."
       },
       "mesh": {
         "title": "Mesh switches",
@@ -168,6 +169,26 @@
             "title": "Enable the panels",
             "type": "boolean",
             "default": false
+          },
+          "updateMeshLights": {
+            "title": "Keep the panels in step with the switches (experimental)",
+            "description": "After the plugin dims or switches a light from Home, also tell each panel, so the panel screens and the Brilliant app show the change; and when you change a switch's motion thresholds or status light on the settings page, the panels' copy of them is changed too (and the Tuning tab can change a light's dim range there). Off by default. The panel agent must be installed again (Setup tab) to support it; problems are written to the Homebridge log.",
+            "type": "boolean",
+            "default": false
+          },
+          "meshLightNames": {
+            "title": "Names on the panels",
+            "description": "Only when a switch's light is called something else on the panels (see the Homebridge log: it lists the names the panel knows). The first name is the light here, the second is its name on the panels.",
+            "type": "array",
+            "default": [],
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": { "title": "Light name here", "type": "string" },
+                "panelName": { "title": "Name on the panels", "type": "string" }
+              }
+            }
           },
           "devices": {
             "title": "Panels",
@@ -333,6 +354,31 @@
       "title": "Panels (experimental)",
       "items": [
         "panels.enabled",
+        {
+          "key": "panels.updateMeshLights",
+          "condition": {
+            "functionBody": "return !!(model.panels && model.panels.enabled);"
+          }
+        },
+        {
+          "key": "panels.meshLightNames",
+          "type": "array",
+          "buttonText": "Add a name mapping",
+          "condition": {
+            "functionBody": "return !!(model.panels && model.panels.enabled && model.panels.updateMeshLights);"
+          },
+          "items": [
+            {
+              "type": "flex",
+              "flex-flow": "row wrap",
+              "items": [
+                { "key": "panels.meshLightNames[].name", "flex": "1 1 12rem" },
+                { "key": "panels.meshLightNames[].panelName", "flex": "1 1 12rem" }
+              ]
+            }
+          ],
+          "listItems": 0
+        },
         {
           "key": "panels.devices",
           "type": "array",

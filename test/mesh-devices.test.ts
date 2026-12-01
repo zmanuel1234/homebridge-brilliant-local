@@ -107,3 +107,12 @@ test('resolve: "a motion sensor for every switch" leaves out switches whose moti
   assert.deepEqual(byHand.motionSensors, [{ address: 35, name: 'Stairs Motion' }]);
   assert.ok(byHand.notes.some((n) => /^Stairs Motion: motion isn't set up for this switch in Brilliant, so it stays clear until its motion controls a light there$/.test(n)), byHand.notes.join(' | '));
 });
+
+test('settings: names on the panels pair a light here with its panel name; blank rows are skipped, half rows are errors', () => {
+  const ok = parseSettings({ panels: { enabled: true, meshLightNames: [{ name: 'Stairs Light Downstairs Test', panelName: ' Stairway Light ' }, {}, { name: '', panelName: '' }] } });
+  assert.deepEqual(ok.settings.panels.meshLightNames, { 'Stairs Light Downstairs Test': 'Stairway Light' });
+  assert.deepEqual(ok.errors, []);
+  const bad = parseSettings({ panels: { meshLightNames: [{ name: 'A' }] } });
+  assert.match(bad.errors.join('\n'), /meshLightNames\[0\]: both names are needed/);
+  assert.deepEqual(parseSettings({}).settings.panels.meshLightNames, {});
+});

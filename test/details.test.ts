@@ -1,0 +1,162 @@
+// The Details tab's side of the plugin: reading the switches' and panels' extras (read-only),
+// the request file, and the page's routes.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Logging } from 'homebridge';
+import { MeshClient } from '../src/mesh/client.js';
+import { DETAILS_FILE, DETAILS_REQUEST_FILE, DeviceDetails, parseDetailsRequest, type DetailsState } from '../src/details.js';
+import { LIMITS_FOLDER, takeRequestText } from '../src/limits.js';
+import { SetupRoutes, type Deps } from '../src/homebridge-ui/routes.js';
+import { SimulatedMesh } from './helpers/simulated-mesh.js';
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until(cond: () => boolean, ms = 6000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) assert.fail('timed out waiting');
+    await wait(5);
+  }
+}
+class Counter {
+  n = 1;
+  take(count = 1): number {
+    const first = this.n;
+    this.n += count;
+    return first;
+  }
+}
+
+const PANEL = {
+  sensor: { low: 14, high: 25, level: 7, levelOn: false, screen: true, lights: true },
+  temps: { cpu: 39, faceplateMin: 34.4, faceplateMax: 41.9, modules: [{ name: 'Test Light', c: 44.3 }] },
+  meshLights: [{ name: 'Test Mesh', low: 20, high: 70, lowSet: true, highSet: true }],
+  meshAll: null,
+};
+
+function setup(panelBehaviour: 'ok' | 'fail' = 'ok') {
+  const mesh = new SimulatedMesh();
+  const log = { debug: () => undefined, warn: () => undefined, info: () => undefined, error: () => undefined } as unknown as Logging;
+  const dir = join(mkdtempSync(join(tmpdir(), 'details-')), LIMITS_FOLDER);
+  mkdirSync(dir, { recursive: true });
+  const client = new MeshClient(mesh.creds, mesh, new Counter(), { address: 0x7f01, replyTimeoutMs: 40, attempts: 2 });
+  const asked: number[] = [];
+  const details = new DeviceDetails({
+    dir,
+    panels: () => [{ name: 'Hall', client: { isUp: true, details: async () => (panelBehaviour === 'ok' ? PANEL : Promise.reject(new Error('the panel did not answer'))) } }],
+    switches: [{ address: 52, name: 'Hallway Bedroom', companion: false }, { address: 55, name: 'Remote', companion: true }],
+    client: { getProperty: (a: number, p: number, n?: number) => (asked.push(p), client.getProperty(a, p, n)) },
+    isUp: () => mesh.isUp,
+    log,
+    pollMs: 10,
+    startDelayMs: 10,
+    panelDelayMs: 10,
+  });
+  const state = (): DetailsState => JSON.parse(readFileSync(join(dir, DETAILS_FILE), 'utf8')) as DetailsState;
+  const send = async (): Promise<NonNullable<DetailsState['result']>> => {
+    const id = `r${Math.random().toString(36).slice(2, 8)}`;
+    writeFileSync(join(dir, DETAILS_REQUEST_FILE), JSON.stringify({ id, at: Date.now(), action: 'read' }));
+    await until(() => existsSync(join(dir, DETAILS_FILE)) && state().result?.id === id);
+    return state().result!;
+  };
+  return { mesh, details, dir, state, send, asked };
+}
+
+test('details request: only a valid, recent read request is taken', () => {
+  const now = 1_000_000;
+  assert.deepEqual(parseDetailsRequest(JSON.stringify({ id: 'a-1', at: now, action: 'read' }), now), { id: 'a-1' });
+  const bad: unknown[] = [
+    'not json', null, { id: 'a', at: now - 61_000, action: 'read' }, { id: 'a', at: now + 60_000, action: 'read' },
+    { id: '../x', at: now, action: 'read' }, { id: 'a', at: now, action: 'set' }, { id: 'a', at: now, action: 'write', property: 0x27 },
+  ];
+  for (const r of bad) assert.equal(parseDetailsRequest(typeof r === 'string' ? r : JSON.stringify(r), now), null, JSON.stringify(r));
+});
+
+test('details: reads the switches (signed temperature, flags) and the panels, and writes the file privately', async () => {
+  const { mesh, details, state, dir, asked } = setup();
+  mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76, 0x0b: 9, 0x0c: 0, 0x0d: 0xfff6, 0x07: 80, 0x19: 1, 0x1b: 2 } });
+  mesh.addSwitch(55, { properties: { 0x05: 25, 0x06: 63 } });
+  details.start();
+  details.onRadioUp();
+  details.onPanelUp();
+  await until(() => existsSync(join(dir, DETAILS_FILE)) && state().switches.every((s) => s.read) && state().panels.length === 1);
+  details.stop();
+  const s = state();
+  assert.deepEqual(s.panels[0].details, PANEL);
+  const hall = s.switches[0];
+  assert.equal(hall.values.motionLow, 36);
+  assert.equal(hall.values.temperature, -10, 'signed 16-bit');
+  assert.equal(hall.values.motionDetected, false);
+  assert.equal('doubleTap' in hall.values, false, 'read-only touch settings are not read at all');
+  assert.equal(hall.values.led, 80);
+  assert.equal(hall.values.motionMinSamples, null, 'a property the switch does not answer');
+  assert.ok(!asked.includes(0x19) && !asked.includes(0x1b) && !asked.includes(0x57) && !asked.includes(0x1f));
+  assert.equal(statSync(join(dir, DETAILS_FILE)).mode & 0o777, 0o600);
+  // Only gets: nothing the plugin sends for details is ever a set.
+  assert.ok(asked.length > 0);
+  assert.ok(mesh.sent.every((m) => m.length > 0));
+  for (const sw of mesh.switches.values()) assert.equal(sw.properties?.[0x27], undefined);
+});
+
+test('details: a request reads everything again; what fails is told, and the last reading kept', async () => {
+  const { mesh, details, state, send } = setup('fail');
+  mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76 } });
+  details.start();
+  const result = await send();
+  details.stop();
+  assert.equal(result.ok, false);
+  assert.match(result.message, /1 of 1 panels didn't answer/);
+  assert.match(result.message, /1 of 2 switches didn't answer/);
+  assert.equal(state().panels[0].error, 'the panel did not answer');
+  assert.equal(state().switches[0].values.motionHigh, 76);
+  assert.equal(state().switches[1].error, "didn't answer");
+});
+
+test('routes: the details as the plugin wrote them, or none yet; a read request is written privately, one at a time', () => {
+  const storagePath = mkdtempSync(join(tmpdir(), 'hb-details-'));
+  const r = new SetupRoutes({ storagePath, versions: () => ({ plugin: '9.9.9', ui: '5.0.0' }) } as unknown as Deps);
+  assert.deepEqual(r.details(), { ok: true, message: '', state: null });
+  const dir = join(storagePath, LIMITS_FOLDER);
+  mkdirSync(dir, { recursive: true });
+  const state = { updated: '2026-11-30T17:00:00.000Z', panels: [], switches: [] };
+  writeFileSync(join(dir, DETAILS_FILE), JSON.stringify(state));
+  assert.deepEqual(r.details().state, state);
+  const first = r.detailsRequest();
+  assert.equal(first.ok, true);
+  const file = join(dir, DETAILS_REQUEST_FILE);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  const body = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+  assert.deepEqual([body.id, body.action], [first.id, 'read']);
+  assert.equal(r.detailsRequest().ok, false);
+});
+
+test('details: a request that arrives while a read is running is taken and answered, not dropped', async () => {
+  const { mesh, details, send, state } = setup();
+  mesh.addSwitch(52, { properties: { 0x05: 36 } });
+  mesh.addSwitch(55, { properties: { 0x05: 25 } });
+  details.start();
+  details.onRadioUp(); // starts a switch read shortly
+  await wait(30);
+  const result = await send();
+  details.stop();
+  assert.equal(typeof result.ok, 'boolean');
+  assert.equal(state().result?.id !== undefined, true);
+});
+
+test('request file: a link or an oversize file is removed, never read', async () => {
+  const { dir } = setup();
+  const file = join(dir, DETAILS_REQUEST_FILE);
+  const target = join(dir, 'elsewhere.json');
+  writeFileSync(target, JSON.stringify({ id: 'x', at: Date.now(), action: 'read' }));
+  symlinkSync(target, file);
+  assert.equal(takeRequestText(file), null);
+  assert.equal(existsSync(file), false, 'the link was removed');
+  assert.equal(existsSync(target), true, 'what it pointed at is untouched');
+  writeFileSync(file, 'x'.repeat(5000));
+  assert.equal(takeRequestText(file), null);
+  assert.equal(existsSync(file), false);
+  writeFileSync(file, '{"a":1}');
+  assert.equal(takeRequestText(file), '{"a":1}');
+});

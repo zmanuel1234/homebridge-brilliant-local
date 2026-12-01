@@ -325,6 +325,119 @@ function definePlatformTests(hap: Hap): void {
     assert.equal(remote.received.filter((a) => a[0] === 0xc1 && a[3] === 0x12).every((a) => a[4] === 0x05 || a[4] === 0x06), true);
   });
 
+  test('platform: the Tuning tab\'s request reaches the switch through the real wiring (read, then set), and the Details file is written', async () => {
+    const devices: DiscoveredSwitch[] = [
+      { address: 52, name: 'Hallway Bedroom', role: 'light', motion: true },
+      { address: 55, name: 'Remote', role: 'companion', motion: true },
+    ];
+    const sim = new SimulatedMesh();
+    sim.addSwitch(52, { properties: { 0x05: 36, 0x06: 76, 0x07: 500, 0x20: 50, 0x50: 1 } });
+    const remote = sim.addSwitch(55, { properties: { 0x05: 25, 0x06: 63, 0x07: 500, 0x20: 50, 0x50: 1 } });
+    const { platform, storage } = homebridge({ mesh: { ...MESH } }, { sim, devices });
+    const dir = join(storage, 'brilliant-local');
+    const answered = async (id: string) => {
+      const end = Date.now() + 8000;
+      const file = join(dir, 'device-tuning.json');
+      while (Date.now() < end) {
+        try {
+          const st = JSON.parse(readFileSync(file, 'utf8')) as { result?: { id: string; ok: boolean; message: string } };
+          if (st.result?.id === id) return st.result;
+        } catch {
+          // not there yet
+        }
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      assert.fail('no answer from the Tuning side');
+    };
+    writeFileSync(join(dir, 'tuning-request.json'), JSON.stringify({ id: 'r1', at: Date.now(), action: 'read' }));
+    const read = await answered('r1');
+    assert.equal(read.ok, true, read.message);
+    writeFileSync(join(dir, 'tuning-request.json'), JSON.stringify({ id: 'r2', at: Date.now(), action: 'set', address: 55, key: 'led', value: 300 }));
+    const set = await answered('r2');
+    assert.equal(set.ok, true, set.message);
+    platform.mesh?.stop();
+    assert.equal(remote.properties![0x07], 300);
+  });
+
+  test('platform: telling the panels about a light Home changed: one message after a pause, to the panels that are up, a failure logged once', async () => {
+    const { platform, lines } = homebridge({});
+    const sent: Array<[string, string, unknown]> = [];
+    let fail = false;
+    const fake = (name: string, up: boolean) => ({ isUp: up, close: () => undefined, meshSet: (light: string, change: unknown) => { sent.push([name, light, change]); return fail ? Promise.reject(new Error('no settable on')) : Promise.resolve(); } });
+    const p = platform as unknown as { panelClients: unknown[]; panelNames: string[]; tellPanels: (n: string, s: { on: boolean; level?: number }) => void };
+    p.panelClients.push(fake('Hall', true), fake('Away', false));
+    p.panelNames.push('Hall', 'Away');
+    // A slider sends many values: only the last goes out, once.
+    p.tellPanels('Hallway Living', { on: true, level: 100 });
+    p.tellPanels('Hallway Living', { on: true, level: 300 });
+    p.tellPanels('Hallway Living', { on: true, level: 700 });
+    await new Promise((r) => setTimeout(r, 700));
+    assert.deepEqual(sent, [['Hall', 'Hallway Living', { on: true, level: 700 }]], 'one message, the last value, only to the panel that is up');
+    assert.equal(lines.filter((l) => /accepted the new state of "Hallway Living"/.test(l)).length, 1);
+    p.tellPanels('Hallway Living', { on: false });
+    await new Promise((r) => setTimeout(r, 700));
+    assert.deepEqual(sent[1], ['Hall', 'Hallway Living', { on: false }], 'an off carries no level');
+    assert.equal(lines.filter((l) => /accepted the new state/.test(l)).length, 1, 'said once');
+    fail = true;
+    for (let i = 0; i < 3; i++) {
+      p.tellPanels('Hallway Living', { on: true });
+      await new Promise((r) => setTimeout(r, 600));
+    }
+    assert.equal(lines.filter((l) => /Couldn't tell the panel about "Hallway Living": no settable on/.test(l)).length, 1, 'the same problem is logged once');
+  });
+
+  test('platform: a switch light is found on the panel by its Brilliant name; a name from the settings wins', async () => {
+    const { platform } = homebridge({});
+    const sent: Array<[string, unknown, string | undefined]> = [];
+    const client = { isUp: true, close: () => undefined, meshSet: async (light: string, change: unknown, switchName?: string) => { sent.push([light, change, switchName]); } };
+    const p = platform as unknown as { panelClients: unknown[]; panelNames: string[]; meshLightNames: Record<string, string>; mesh: unknown; tellPanels: (n: string, s: { on: boolean; level?: number }, a?: number) => void };
+    p.panelClients.push(client);
+    p.panelNames.push('Hall');
+    p.mesh = { brilliantNames: new Map([[36, 'Stairs Light Downstairs']]), stop: () => undefined };
+    p.tellPanels('Stairs Light Downstairs Test', { on: true, level: 700 }, 36);
+    await new Promise((r) => setTimeout(r, 700));
+    assert.deepEqual(sent, [['Stairs Light Downstairs Test', { on: true, level: 700 }, 'Stairs Light Downstairs']]);
+    p.meshLightNames = { 'Stairs Light Downstairs Test': 'Stairway Light' };
+    p.tellPanels('Stairs Light Downstairs Test', { on: false }, 36);
+    await new Promise((r) => setTimeout(r, 700));
+    assert.deepEqual(sent[1], ['Stairway Light', { on: false }, undefined], 'the name from the settings is used as it is');
+  });
+
+  test('platform: panel updates go one at a time per panel, and a panel that keeps failing is paused', async () => {
+    const { platform } = homebridge({});
+    let running = 0;
+    let overlap = 0;
+    let fail = false;
+    const order: string[] = [];
+    const client = {
+      isUp: true,
+      close: () => undefined,
+      meshSet: async (light: string) => {
+        running++;
+        overlap = Math.max(overlap, running);
+        order.push(light);
+        await new Promise((r) => setTimeout(r, 30));
+        running--;
+        if (fail) throw new Error('did not answer');
+      },
+    };
+    const p = platform as unknown as { panelClients: unknown[]; panelNames: string[]; tellPanels: (n: string, s: { on: boolean; level?: number }) => void };
+    p.panelClients.push(client);
+    p.panelNames.push('Hall');
+    for (const n of ['A', 'B', 'C']) p.tellPanels(n, { on: true, level: 50 });
+    await new Promise((r) => setTimeout(r, 700));
+    assert.deepEqual(order, ['A', 'B', 'C']);
+    assert.equal(overlap, 1, 'never two updates in flight for one panel');
+    fail = true;
+    order.length = 0;
+    for (const n of ['A', 'B', 'C']) p.tellPanels(n, { on: true });
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(order.length, 3, 'three failures');
+    p.tellPanels('D', { on: true });
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(order.length, 3, 'the panel is paused: nothing more is sent');
+  });
+
   test('platform: a missing keys file is an error in the log, and the mesh stays off', () => {
     const { lines, calls, platform } = homebridge({ mesh: MESH }, { real: true });
     assert.match(lines.join('\n'), /^error: Mesh: the keys file \/not\/used\/in\/tests\.json doesn't exist\. The switches show as not responding/m);
@@ -548,7 +661,7 @@ function definePlatformTests(hap: Hap): void {
     const { calls, api } = homebridge({ mesh: MESH }, { cached: [cachedLight, gone] });
     assert.ok(calls.updated.includes(cachedLight));
     assert.ok(!calls.registered.includes(cachedLight), 'not registered twice');
-    assert.deepEqual(cachedLight.context, { kind: 'light', address: 31, name: 'Main Hallway' });
+    assert.deepEqual(cachedLight.context, { kind: 'light', address: 31, name: 'Main Hallway', givenName: 'Main Hallway' });
     assert.deepEqual(calls.unregistered, [gone]);
     api.emit('shutdown');
   });

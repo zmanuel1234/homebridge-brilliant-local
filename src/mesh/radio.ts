@@ -114,7 +114,15 @@ export class HelperRadio extends EventEmitter<RadioEvents> implements Radio {
     const socket = createConnection(this.path);
     this.socket = socket;
     socket.setEncoding('utf8');
-    socket.on('data', (chunk: string) => this.receive(chunk));
+    socket.on('data', (chunk: string) => {
+      try {
+        this.receive(chunk);
+      } catch (err) {
+        // A listener that threw must not become an uncaught exception: drop the link and reconnect.
+        this.lastError = `an error handling the radio helper's message: ${(err as Error).message}`;
+        socket.destroy();
+      }
+    });
     socket.on('error', (err: NodeJS.ErrnoException) => {
       // Reported once per outage through "down"; the reason helps the first message.
       this.lastError = err.code === 'ENOENT' || err.code === 'ECONNREFUSED' ? `no radio helper at ${this.path}` : err.message;

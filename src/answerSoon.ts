@@ -25,6 +25,6 @@ export function answerSoon(work: Promise<void>, onLate: (err: unknown) => void, 
         clearTimeout(timer);
         reject(err);
       },
-    );
+    ).catch(() => {}); // onLate itself threw: nothing more to tell
   });
 }

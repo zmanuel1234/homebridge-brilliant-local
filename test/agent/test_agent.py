@@ -49,6 +49,42 @@ class Snapshot(unittest.TestCase):
         self.assertEqual((s['loads'][2]['kind'], s['loads'][2]['on'], s['loads'][2]['level']), ('always_on', None, None))
 
 
+# Shaped like the owner's panel (probe of firmware v26.11.18.1): the faceplate's own motion sensor and temperatures.
+PROBED = NS(id='own', peripherals={
+    'faceplate_peripheral': periph(5, movement_detected='0', pir_motion_detection_low_threshold='14', pir_motion_detection_high_threshold='25',
+                                   pir_motion_score='42', enable_pir_motion_score='0', enable_screen_motion_detection='1', enable_light_motion_detection='0',
+                                   coldest_internal_temperature='34.40', hottest_internal_temperature='41.90'),
+    'hardware_peripheral': periph(22, cpu_temperature='39', wifi_diagnostics_result='secret'),
+    'gangbox_peripheral_0': periph(27, display_name='Dining Wall Light', temperature='44.30'),
+    'gangbox_peripheral_1': periph(27, temperature=''),
+    'wifi_peripheral': periph(29, preferred_network='secret'),
+})
+
+
+class Details(unittest.TestCase):
+    def test_the_panels_own_sensor_and_temperatures(self):
+        d = a.details_of(PROBED)
+        self.assertEqual(d['sensor'], {'low': 14.0, 'high': 25.0, 'level': 42.0, 'levelOn': False, 'screen': True, 'lights': False})
+        self.assertEqual(d['temps']['cpu'], 39.0)
+        self.assertEqual((d['temps']['faceplateMin'], d['temps']['faceplateMax']), (34.4, 41.9))
+        # A module with no reading is still listed, by its id when it has no name, with no number.
+        self.assertEqual(d['temps']['modules'], [{'name': 'Dining Wall Light', 'c': 44.3}, {'name': 'gangbox_peripheral_1', 'c': None}])
+
+    def test_nothing_else_leaves_the_panel(self):
+        text = json.dumps(a.details_of(PROBED))
+        self.assertNotIn('secret', text)
+
+    def test_a_panel_without_them(self):
+        d = a.details_of(NS(id='own', peripherals={}))
+        self.assertEqual(d['sensor'], {'low': None, 'high': None, 'level': None, 'levelOn': None, 'screen': None, 'lights': None})
+        self.assertEqual(d['temps'], {'cpu': None, 'faceplateMin': None, 'faceplateMax': None, 'modules': []})
+
+    def test_silly_values_are_dropped(self):
+        weird = NS(id='own', peripherals={'faceplate_peripheral': periph(5, pir_motion_detection_low_threshold='nan', pir_motion_detection_high_threshold='1e99', pir_motion_score='abc')})
+        d = a.details_of(weird)
+        self.assertEqual((d['sensor']['low'], d['sensor']['high'], d['sensor']['level']), (None, None, None))
+
+
 class Rules(unittest.TestCase):
     snap = a.snapshot_from_device(DEVICE)
 
@@ -71,6 +107,304 @@ class Rules(unittest.TestCase):
             values, error = a.check_set(self.snap, load, **kw)
             self.assertIsNone(values, (load, kw))
             self.assertTrue(error)
+
+def mesh_light(name, settable=True, **extra):
+    variables = {'display_name': var(name, True), 'on': var('0', settable), 'intensity': var('500', settable)}
+    variables.update({k: var(v, settable) for k, v in extra.items()})
+    return NS(peripheral_type=27, status=1, variables=variables)
+
+
+MESH = NS(id='ble_mesh', peripherals={
+    'e2af': mesh_light('Hallway Living'),
+    'sw1': NS(peripheral_type=0, status=1, variables={'display_name': var('Hallway Living', True), 'motion_low_threshold': var('20', True)}),
+    'cd68': mesh_light('Stairs Light', settable=False),
+    'x1': mesh_light('Twin'), 'x2': mesh_light('Twin'),
+})
+
+
+class MeshThresholds(unittest.TestCase):
+    def test_lists_only_peripherals_that_have_thresholds_with_numbers_and_the_settable_flags(self):
+        dev = NS(id='ble_mesh', peripherals={
+            'e2af': mesh_light('Hallway Living'),
+            'sw1': NS(peripheral_type=0, status=1, variables={'display_name': var('Hallway Living', True), 'motion_low_threshold': var('20', True), 'motion_high_threshold': var('70', False), 'wifi_password': var('secret')}),
+            'sw2': NS(peripheral_type=0, status=1, variables={'motion_low_threshold': var('abc', True)}),
+        })
+        got = a.mesh_thresholds_of(dev)
+        self.assertEqual(got[0], {'name': 'Hallway Living', 'low': 20, 'high': 70, 'lowSet': True, 'highSet': False})
+        self.assertEqual((got[1]['name'], got[1]['low'], got[1]['high']), ('sw2', None, None))
+        self.assertEqual(len(got), 2)
+        self.assertNotIn('secret', json.dumps(got))
+
+    def test_an_odd_device_gives_an_empty_list(self):
+        self.assertEqual(a.mesh_thresholds_of(NS(id='ble_mesh', peripherals={})), [])
+        self.assertEqual(a.mesh_thresholds_of(NS(id='ble_mesh')), [])
+
+
+class MeshAll(unittest.TestCase):
+    def test_everything_but_keys_passwords_and_long_hex(self):
+        dev = NS(id='mesh', peripherals={'switch_config:ab': NS(peripheral_type=0, status=1, variables={
+            'display_name': var('Den', True), 'status_light_max_brightness': var('500', True),
+            'captouch_btn00_tuning_param': var('x' * 200), 'app_key': var('1' * 32), 'wifi_ssid': var('home'),
+            'seed': var('ab' * 20), 'net_key_index': var('0')})})
+        got = a.mesh_all_of(dev, 'mesh')
+        self.assertEqual(got[0]['device'], 'mesh')
+        names = [r['k'] for r in got[0]['vars']]
+        self.assertEqual(names, ['captouch_btn00_tuning_param', 'display_name', 'status_light_max_brightness'])
+        self.assertEqual(len(got[0]['vars'][0]['v']), 80)
+        text = json.dumps(got)
+        for bad in ('home', '1' * 32, 'ab' * 20):
+            self.assertNotIn(bad, text)
+
+    def test_odd_devices(self):
+        self.assertEqual(a.mesh_all_of(NS(id='mesh'), 'mesh'), [])
+        self.assertEqual(a.mesh_all_of(NS(id='mesh', peripherals={'p': NS(variables={})}), 'mesh'), [])
+
+
+def panel_with_switches():
+    """Shaped like the owner's panel: each switch has a switch_config entry and a light entry whose id starts the same."""
+    def sw(name, ident, led='500'):
+        return NS(peripheral_type=0, status=1, variables={'display_name': var(name, True), 'status_light_max_brightness': var(led, True), 'mac_address': var('7c:10:15:04:92:cf')})
+
+    def light(name, dimmable=False, **extra):
+        v = {'display_name': var(name, True), 'motion_low_threshold': var('20', True), 'motion_high_threshold': var('70', True)}
+        if dimmable:
+            v.update({'dimmable': var('1', True), 'minimum_dim_level': var('200', True), 'maximum_dim_level': var('1000', True), 'on': var('0', True), 'intensity': var('500', True)})
+        v.update({k: var(x, True) for k, x in extra.items()})
+        return NS(peripheral_type=27, status=1, variables=v)
+
+    base_a = '0186c48e60dc000773968e95acda4ef9'
+    base_b = '017d97754e5100078fef2da8fbd7e4a4'
+    return NS(id='ble_mesh', peripherals={
+        base_a: light('Stairway Light', True),
+        base_b: light('Hallway Light'),
+        'switch_config:' + base_a[:26]: sw('Stairs Light Downstairs', base_a, '500'),
+        'switch_config:' + base_b[:26]: sw('Hallway Bedroom', base_b, '300'),
+    })
+
+
+class MeshEntries(unittest.TestCase):
+    def test_finds_the_light_by_the_start_of_the_id(self):
+        sid, lid, why = a.find_switch_entries(panel_with_switches(), 'Stairs Light Downstairs')
+        self.assertEqual((sid, lid, why), ('switch_config:0186c48e60dc000773968e95ac', '0186c48e60dc000773968e95acda4ef9', None))
+
+    def test_unknown_or_ambiguous_switch_lists_names_only(self):
+        sid, lid, why = a.find_switch_entries(panel_with_switches(), 'Nope')
+        self.assertIsNone(sid)
+        self.assertIn('Hallway Bedroom', why)
+        dev = panel_with_switches()
+        dev.peripherals['switch_config:0186c48e60dc000773968e95acx'] = NS(variables={'display_name': var('Hallway Bedroom')})
+        self.assertIn('several', a.find_switch_entries(dev, 'Hallway Bedroom')[2])
+
+    def test_no_light_or_too_short_an_id_is_refused(self):
+        dev = panel_with_switches()
+        del dev.peripherals['0186c48e60dc000773968e95acda4ef9']
+        sid, lid, why = a.find_switch_entries(dev, 'Stairs Light Downstairs')
+        self.assertEqual((sid is not None, lid, why), (True, None, None))  # only the switch's own settings reachable then
+        dev.peripherals['switch_config:abc'] = NS(variables={'display_name': var('Tiny')})
+        self.assertIn('too short', a.find_switch_entries(dev, 'Tiny')[2])
+
+    def test_a_similar_id_that_is_not_a_light_is_not_taken_for_one(self):
+        dev = panel_with_switches()
+        dev.peripherals['0186c48e60dc000773968e95acFFFFFF'] = NS(variables={'display_name': var('Other')})
+        self.assertEqual(a.find_switch_entries(dev, 'Stairs Light Downstairs')[1], '0186c48e60dc000773968e95acda4ef9')
+        dev.peripherals['0186c48e60dc000773968e95acFFFFFF'] = NS(variables={'motion_low_threshold': var('1', True)})
+        self.assertIn('2 light entries', a.find_switch_entries(dev, 'Stairs Light Downstairs')[2])
+
+    def test_only_listed_settings_and_ranges(self):
+        ok, why = a.check_mesh_config('X', 'motionLow', 30)
+        self.assertEqual(ok[1], 'motion_low_threshold')
+        for key, value in (('reboot', 1), ('motionLow', 101), ('motionLow', -1), ('motionLow', True), ('motionLow', '5'), ('led', 1001),
+                           ('dimMin', 501), ('dimMax', 499), ('dimMax', 1001), (None, 1), ('motionLow', 5.5)):
+            self.assertIsNone(a.check_mesh_config('X', key, value)[0], (key, value))
+        self.assertIsNone(a.check_mesh_config('', 'led', 5)[0])
+        self.assertIsNone(a.check_mesh_config('x' * 100, 'led', 5)[0])
+
+
+class MeshConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        bus_stub.STATE.__init__()
+        self.bus = a.RealBus()
+        await self.bus.start()
+        self.dev = panel_with_switches()
+        real = self.bus._obs.get_device
+        real_set = self.bus._obs.request_set_variables_in_peripheral
+
+        async def get_device(device_id):
+            return self.dev if device_id == 'ble_mesh' else await real(device_id)
+
+        async def set_vars(pid, values, device_id=None):
+            r = await real_set(pid, values, device_id=device_id)
+            for k, v in values.items():
+                self.dev.peripherals[pid].variables[k] = var(v, True)
+            return r
+        self.bus._obs.get_device = get_device
+        self.bus._obs.request_set_variables_in_peripheral = set_vars
+
+    async def test_mesh_set_remembers_the_light_and_reports_its_timing(self):
+        calls = {'reads': 0}
+        real_get = self.bus._obs.get_device
+
+        async def counting(device_id):
+            calls['reads'] += int(device_id == 'ble_mesh')
+            return await real_get(device_id)
+        self.bus._obs.get_device = counting
+        first = await self.bus.mesh_set('Stairway Light', {'on': '1', 'intensity': '400'}, 'Stairs Light Downstairs')
+        second = await self.bus.mesh_set('Stairway Light', {'on': '1', 'intensity': '500'}, 'Stairs Light Downstairs')
+        self.assertEqual(calls['reads'], 1, 'the second update did not read the bus again')
+        self.assertTrue(set(first) == set(second) == {'read', 'write'})
+        # A failed write forgets it; an old entry is looked up again.
+        real_write = self.bus._write
+
+        async def failing(*args, **kwargs):
+            raise RuntimeError('the panel did not confirm in time')
+        self.bus._write = failing
+        with self.assertRaises(RuntimeError):
+            await self.bus.mesh_set('Stairway Light', {'on': '1'}, 'Stairs Light Downstairs')
+        self.bus._write = real_write
+        await self.bus.mesh_set('Stairway Light', {'on': '1'}, 'Stairs Light Downstairs')
+        self.assertEqual(calls['reads'], 2, 'read again after the failure')
+        key = ('Stairway Light', 'Stairs Light Downstairs')
+        self.bus._mesh_light_ids[key] = (self.bus._mesh_light_ids[key][0], -1000.0)
+        await self.bus.mesh_set('Stairway Light', {'on': '1'}, 'Stairs Light Downstairs')
+        self.assertEqual(calls['reads'], 3, 'read again when the remembered light is old')
+
+    async def test_led_works_for_a_switch_without_a_light_entry_but_thresholds_do_not(self):
+        del self.dev.peripherals['0186c48e60dc000773968e95acda4ef9']
+        r = await self.bus.mesh_config('Stairs Light Downstairs', 'led', 400)
+        self.assertEqual(r['now'], 400)
+        with self.assertRaises(RuntimeError):
+            await self.bus.mesh_config('Stairs Light Downstairs', 'motionLow', 25)
+
+    async def test_thresholds_go_to_the_light_entry_and_the_led_to_the_switch_entry(self):
+        r = await self.bus.mesh_config('Stairs Light Downstairs', 'motionLow', 25)
+        self.assertEqual(r, {'before': 20, 'now': 25})
+        r = await self.bus.mesh_config('Stairs Light Downstairs', 'led', 200)
+        self.assertEqual(r, {'before': 500, 'now': 200})
+        self.assertEqual([(w[0], w[1]) for w in bus_stub.STATE.writes],
+                         [('0186c48e60dc000773968e95acda4ef9', {'motion_low_threshold': '25'}), ('switch_config:0186c48e60dc000773968e95ac', {'status_light_max_brightness': '200'})])
+
+    async def test_dim_range_keeps_min_below_max_and_only_on_dimmable_lights(self):
+        await self.bus.mesh_config('Stairs Light Downstairs', 'dimMin', 300)
+        self.dev.peripherals['0186c48e60dc000773968e95acda4ef9'].variables['maximum_dim_level'] = var('400', True)
+        with self.assertRaisesRegex(RuntimeError, 'minimum must stay below'):
+            await self.bus.mesh_config('Stairs Light Downstairs', 'dimMin', 450)
+        with self.assertRaisesRegex(RuntimeError, 'not a dimmable'):
+            await self.bus.mesh_config('Hallway Bedroom', 'dimMin', 100)
+
+    async def test_refused_when_the_panel_does_not_allow_it_or_keeps_the_old_value(self):
+        self.dev.peripherals['0186c48e60dc000773968e95acda4ef9'].variables['motion_high_threshold'] = var('70', False)
+        before = len(bus_stub.STATE.writes)
+        with self.assertRaisesRegex(RuntimeError, 'does not let'):
+            await self.bus.mesh_config('Stairs Light Downstairs', 'motionHigh', 60)
+        self.assertEqual(len(bus_stub.STATE.writes), before)
+
+        async def stuck(pid, values, device_id=None):
+            return None
+        self.bus._obs.request_set_variables_in_peripheral = stuck
+        with self.assertRaisesRegex(RuntimeError, 'kept 20'):
+            await self.bus.mesh_config('Stairs Light Downstairs', 'motionLow', 25)
+
+    async def test_dimming_by_switch_name_finds_the_light_by_id(self):
+        await self.bus.mesh_set('Anything', {'on': '1', 'intensity': '300'}, 'Stairs Light Downstairs')
+        self.assertEqual(bus_stub.STATE.writes[-1][:2], ('0186c48e60dc000773968e95acda4ef9', {'on': '1', 'intensity': '300'}))
+        with self.assertRaisesRegex(RuntimeError, 'no switch called'):
+            await self.bus.mesh_set('Anything', {'on': '1'}, 'Nope')
+        with self.assertRaisesRegex(RuntimeError, 'no settable on and intensity'):
+            await self.bus.mesh_set('Anything', {'on': '1'}, 'Hallway Bedroom')
+
+
+class MeshUpdate(unittest.TestCase):
+    def test_only_on_and_intensity_with_sane_values(self):
+        self.assertEqual(a.check_mesh_set('Hallway Living', True, None), ({'on': '1'}, None))
+        self.assertEqual(a.check_mesh_set('Hallway Living', None, 600), ({'intensity': '600'}, None))
+        self.assertEqual(a.check_mesh_set('Hallway Living', False, 0), ({'on': '0', 'intensity': '0'}, None))
+        for name, on, level in [('', True, None), ('x' * 61, True, None), (5, True, None), ('A', None, None), ('A', 1, None),
+                                ('A', None, 1001), ('A', None, -1), ('A', None, True), ('A', None, '5'), ('A', None, 5.5)]:
+            values, error = a.check_mesh_set(name, on, level)
+            self.assertIsNone(values, (name, on, level))
+            self.assertTrue(error)
+
+    def test_finds_the_one_light_with_settable_variables(self):
+        # The switch listed under the same name has no light variables: the light is the one.
+        self.assertEqual(a.find_mesh_light(MESH, 'hallway living '), ('e2af', None))
+
+    def test_says_why_when_there_is_none(self):
+        pid, why = a.find_mesh_light(MESH, 'Nothing Here')
+        self.assertIsNone(pid)
+        self.assertIn('no mesh light called', why)
+        pid, why = a.find_mesh_light(MESH, 'Stairs Light')
+        self.assertIsNone(pid)
+        self.assertIn('no settable', why)
+        self.assertIn('intensity', why, 'names only, to find the right ones')
+        pid, why = a.find_mesh_light(MESH, 'Twin')
+        self.assertIsNone(pid)
+        self.assertIn('2 mesh entries', why)
+
+    def test_variable_values_never_appear_in_a_reason(self):
+        dev = NS(id='ble_mesh', peripherals={'z': NS(peripheral_type=27, status=1, variables={
+            'display_name': var('Odd', True), 'net_key_on': var('SECRETVALUE', False), 'intensity_level': var('SECRETVALUE', False)})})
+        pid, why = a.find_mesh_light(dev, 'Odd')
+        self.assertNotIn('SECRETVALUE', why)
+        self.assertNotIn('net_key', why)
+
+
+class MeshNames(unittest.TestCase):
+    def test_a_switch_entry_with_only_on_settable_is_never_the_light(self):
+        dev = NS(id='ble_mesh', peripherals={
+            'sw': NS(peripheral_type=0, status=1, variables={'display_name': var('Den', True), 'on': var('0', True)}),
+            'li': mesh_light('Den', settable=False)})
+        pid, why = a.find_mesh_light(dev, 'Den')
+        self.assertIsNone(pid)
+        self.assertIn('no settable', why)
+
+    def test_an_exact_name_wins_and_a_loose_one_only_when_unambiguous(self):
+        dev = NS(id='ble_mesh', peripherals={'a': mesh_light('Den', settable=False), 'b': mesh_light('den')})
+        self.assertEqual(a.find_mesh_light(dev, 'Den')[0], None, 'the exact one is not settable: the other is not taken instead')
+        self.assertEqual(a.find_mesh_light(dev, 'den')[0], 'b')
+        only = NS(id='ble_mesh', peripherals={'b': mesh_light('den')})
+        self.assertEqual(a.find_mesh_light(only, ' DEN ')[0], 'b', 'a lone loose match is fine')
+        both = NS(id='ble_mesh', peripherals={'a': mesh_light('Den'), 'b': mesh_light('DEN')})
+        pid, why = a.find_mesh_light(both, 'dEn')
+        self.assertIsNone(pid)
+        self.assertIn('several differently written', why)
+
+
+class MeshUpdateOnStandIns(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        bus_stub.STATE.__init__()
+        self.bus = a.RealBus()
+        await self.bus.start()
+        real = self.bus._obs.get_device
+
+        async def get_device(device_id):
+            return MESH if device_id == 'ble_mesh' else await real(device_id)
+        self.bus._obs.get_device = get_device
+
+    async def test_writes_on_and_intensity_to_the_mesh_light_only(self):
+        await self.bus.mesh_set('Hallway Living', {'on': '1', 'intensity': '300'})
+        self.assertEqual(bus_stub.STATE.writes, [('e2af', {'on': '1', 'intensity': '300'}, 'ble_mesh')])
+
+    async def test_mesh_writes_that_never_confirm_never_restart_the_agent(self):
+        exits = []
+        self.bus.exit = lambda code: exits.append(code)
+        bus_stub.STATE.write_delay = 0.3
+        old = a.WRITE_TIMEOUT_S
+        a.WRITE_TIMEOUT_S = 0.05
+        try:
+            for _ in range(4):
+                with self.assertRaises(RuntimeError):
+                    await self.bus.mesh_set('Hallway Living', {'on': '1'})
+            self.assertEqual(exits, [], 'only the panel\'s own lights count towards a restart')
+            self.assertEqual(self.bus.write_timeouts, 0)
+        finally:
+            a.WRITE_TIMEOUT_S = old
+            await asyncio.sleep(0.5)
+
+    async def test_nothing_is_written_when_the_light_is_not_settable_or_unknown(self):
+        for name in ('Stairs Light', 'Nope', 'Twin'):
+            with self.assertRaises(RuntimeError):
+                await self.bus.mesh_set(name, {'on': '1'})
+        self.assertEqual(bus_stub.STATE.writes, [])
 
 
 def m(key, text):

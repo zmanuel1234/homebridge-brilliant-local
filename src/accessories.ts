@@ -6,6 +6,7 @@ import type { API, CharacteristicValue, Logging, PlatformAccessory, Service } fr
 import { answerSoon } from './answerSoon.js';
 import type { NamedAddress } from './config.js';
 import { SupersededError } from './mesh/client.js';
+import { nameService } from './names.js';
 import { levelToPercent, percentToLevel } from './mesh/messages.js';
 import type { MeshLink } from './meshLink.js';
 import { ToHome } from './toHome.js';
@@ -45,7 +46,7 @@ export class MeshLight {
     const { Service, Characteristic } = api.hap;
     information(api, accessory, 'Smart Switch (light)', light.address);
     this.service = accessory.getService(Service.Lightbulb) ?? accessory.addService(Service.Lightbulb, light.name);
-    this.service.setCharacteristic(Characteristic.Name, light.name);
+    nameService(api, accessory, this.service, light.name);
     this.service.getCharacteristic(Characteristic.On).onGet(() => this.getOn()).onSet((v) => this.setOn(v));
     this.service.getCharacteristic(Characteristic.Brightness).onGet(() => this.getBrightness()).onSet((v) => this.setBrightness(v));
 
@@ -102,6 +103,7 @@ export class MeshLight {
       (on) => {
         this.on = on;
         this.log.debug(`[${this.light.name}] ${on ? 'On' : 'Off'}, ${Date.now() - asked} ms after Home asked.`);
+        this.link.onHomeChange?.(this.light.name, { on }, this.light.address);
       },
       (err: Error) => {
         if (err instanceof SupersededError) {
@@ -145,9 +147,11 @@ export class MeshLight {
     try {
       if (pending.value === 0) {
         this.on = await this.link.client.setOnOff(this.light.address, false);
+        this.link.onHomeChange?.(this.light.name, { on: false }, this.light.address);
       } else {
         const level = await this.link.client.setLevel(this.light.address, percentToLevel(pending.value));
         this.brightness = Math.max(1, levelToPercent(level));
+        this.link.onHomeChange?.(this.light.name, { on: true, level }, this.light.address);
       }
       this.log.debug(`[${this.light.name}] ${pending.value} % confirmed, ${Date.now() - pending.asked} ms after Home first asked.`);
     } catch (err) {
@@ -180,7 +184,7 @@ export class MeshMotionSensor {
     const { Service, Characteristic } = api.hap;
     information(api, accessory, 'Smart Switch (motion)', sensor.address);
     this.service = accessory.getService(Service.MotionSensor) ?? accessory.addService(Service.MotionSensor, sensor.name);
-    this.service.setCharacteristic(Characteristic.Name, sensor.name);
+    nameService(api, accessory, this.service, sensor.name);
     this.service.getCharacteristic(Characteristic.MotionDetected).onGet(() => this.getDetected());
     this.service.getCharacteristic(Characteristic.StatusActive).onGet(() => this.link.isUp);
     link.radio.on('up', () => this.service.updateCharacteristic(Characteristic.StatusActive, true));
@@ -199,7 +203,15 @@ export class MeshMotionSensor {
 
   private set(detected: boolean): void {
     if (this.safetyTimer) clearTimeout(this.safetyTimer);
-    this.safetyTimer = detected ? setTimeout(() => this.set(false), this.safetyClearMs) : null;
+    this.safetyTimer = detected
+      ? setTimeout(() => {
+          try {
+            this.set(false);
+          } catch {
+            // Home couldn't be told: the next report will
+          }
+        }, this.safetyClearMs)
+      : null;
     this.detected = detected;
     this.service.updateCharacteristic(this.api.hap.Characteristic.MotionDetected, detected);
   }

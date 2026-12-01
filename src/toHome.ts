@@ -46,6 +46,10 @@ export class ToHome<T extends boolean | number> {
     if (this.latest === undefined || this.latest === this.told) return;
     this.told = this.latest;
     this.lastAt = this.now();
-    this.push(this.latest);
+    try {
+      this.push(this.latest);
+    } catch {
+      this.told = undefined; // Home wasn't told: the next report goes out whatever its value
+    }
   }
 }

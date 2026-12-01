@@ -15,7 +15,7 @@
 // 0–100 and the one for no motion below the one for motion; a change is read back from the switch, and put back if it didn't take.
 import type { Logging } from 'homebridge';
 import { randomBytes } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { MeshClient } from './mesh/client.js';
@@ -27,6 +27,42 @@ export const REQUEST_FILE = 'limits-request.json';
 export const MIN_LIMIT = 0;
 export const MAX_LIMIT = 100;
 /** How old a request may be when the plugin takes it. */
+/**
+ * The text of a request file the page left, or null (none, or not a small plain file, in which
+ * case it's removed). The file is opened without following a link and checked on the open handle,
+ * so a swap between the check and the read can't redirect the read.
+ */
+export function takeRequestText(file: string): string | null {
+  let fd: number;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    try {
+      rmSync(file, { force: true }); // a link or something else that can't be opened plainly
+    } catch {
+      // leave it
+    }
+    return null;
+  }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > 4096) {
+      try {
+        rmSync(file, { force: true });
+      } catch {
+        // a folder or something else that can't be removed plainly: leave it
+      }
+      return null;
+    }
+    const buf = Buffer.alloc(st.size);
+    const n = readSync(fd, buf, 0, st.size, 0);
+    return buf.subarray(0, n).toString('utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export const REQUEST_MAX_AGE_MS = 60_000;
 
 export interface Limits {
@@ -103,14 +139,25 @@ export function parseRequest(text: string, now: number): LimitsRequest | null {
 export function writePrivate(file: string, text: string): void {
   mkdirSync(join(file, '..'), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
-  writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
-  renameSync(tmp, file);
+  try {
+    writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
+    renameSync(tmp, file);
+  } catch (err) {
+    try {
+      unlinkSync(tmp); // no half-written copy left behind
+    } catch {
+      // not there
+    }
+    throw err;
+  }
 }
 
 export interface LimitsSensor {
   address: number;
   name: string;
   companion: boolean;
+  /** Its name in the Brilliant app (from the keys file), if known. */
+  brilliant?: string | null;
 }
 
 export interface SensorLimitsOptions {
@@ -124,6 +171,8 @@ export interface SensorLimitsOptions {
   pollMs?: number;
   /** How long after the radio comes up the thresholds are first read (default 15 s). */
   startDelayMs?: number;
+  /** After a change went through on the switch: also change the panels' copy; returns what happened (never throws). */
+  copies?: (address: number, low: number, high: number) => Promise<{ ok: boolean; message: string }>;
   now?: () => number;
 }
 
@@ -198,7 +247,13 @@ export class SensorLimits {
   }
 
   start(): void {
-    this.timer = setInterval(() => this.check(), this.o.pollMs ?? 2000);
+    this.timer = setInterval(() => {
+      try {
+        this.check();
+      } catch (err) {
+        this.o.log.debug(`Mesh: checking the settings page's request failed: ${(err as Error).message}`);
+      }
+    }, this.o.pollMs ?? 2000);
     this.timer.unref();
   }
 
@@ -228,19 +283,9 @@ export class SensorLimits {
   /** Takes the page's request, if there is one and nothing else is being done. */
   private check(): void {
     if (this.stopped || this.queued > 0) return;
-    let text: string;
-    try {
-      // A plain small file the plugin's user wrote: not a link, a pipe or something huge.
-      const st = lstatSync(this.requestFile);
-      if (!st.isFile() || st.size > 4096) {
-        rmSync(this.requestFile, { force: true });
-        this.o.log.debug('Mesh: dropped a request file for the sensor thresholds that was not a small plain file.');
-        return;
-      }
-      text = readFileSync(this.requestFile, 'utf8');
-    } catch {
-      return; // none
-    }
+    // A plain small file the plugin's user wrote: not a link, a pipe or something huge.
+    const text = takeRequestText(this.requestFile);
+    if (text === null) return;
     const req = parseRequest(text, this.now());
     try {
       rmSync(this.requestFile, { force: true });
@@ -377,6 +422,9 @@ export class SensorLimits {
     entry.high = target.high;
     entry.read = this.iso();
     this.o.log.info(`Mesh: "${entry.name}" motion thresholds changed from ${current.low}/${current.high} to ${target.low}/${target.high} (from the settings page).`);
-    return { ok: true, message: `"${entry.name}": ${current.low} / ${current.high} → ${target.low} / ${target.high}.` };
+    const base = `"${entry.name}": ${current.low} / ${current.high} → ${target.low} / ${target.high}.`;
+    if (!this.o.copies) return { ok: true, message: base };
+    const copy = await this.o.copies(entry.address, target.low, target.high);
+    return { ok: copy.ok, message: `${base} ${copy.ok ? '' : 'The switch was changed. '}${copy.message}`.trim() };
   }
 }

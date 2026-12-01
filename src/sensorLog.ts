@@ -176,7 +176,7 @@ export class SensorLog {
         const detected = s.value !== 0;
         // A repeat of a message already taken (a relay's) changes nothing: it can't restart a burst or move its end.
         if (this.heard(st, detected ? 'motion' : 'cleared', e.rssi)) {
-          if (detected) void this.burst(st);
+          if (detected) this.burst(st).catch(() => undefined);
           else st.clearedAt = this.now();
         }
       } else if (!ours && s.property === PROP_MOTION_LEVEL) {
@@ -229,13 +229,13 @@ export class SensorLog {
     for (const st of this.states.values()) {
       if (st.limitsDue <= t) {
         st.limitsDue = t + this.limitsEveryMs;
-        void this.readLimits(st, st.low === null ? 'start' : 'hourly');
+        this.readLimits(st, st.low === null ? 'start' : 'hourly').catch(() => undefined);
       }
       if (st.restDue <= t) {
         // Not while motion is being read: that isn't the level at rest. Try again shortly.
         const busy = st.burst || (st.clearedAt !== null && t - st.clearedAt <= this.afterClearMs);
         st.restDue = t + (busy ? Math.min(10_000, this.restEveryMs) : this.restEveryMs);
-        if (!busy) void this.readLevel(st, 'rest');
+        if (!busy) this.readLevel(st, 'rest').catch(() => undefined);
       }
     }
   }

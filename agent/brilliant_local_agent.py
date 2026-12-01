@@ -7,7 +7,13 @@ way Brilliant's own services do (the connection recipe brilliant-mqtt verified, 
 author's read-only probe confirmed on firmware v26.11.18.1), and to the plugin over TCP.
 
 Safety: it only ever sets "on" and "intensity" on this panel's own LIGHT loads
-(gangbox_peripheral_N). Every other peripheral and variable is refused.
+(gangbox_peripheral_N). Every other peripheral and variable is refused. It also answers
+"details" (the panel's own motion thresholds and level, and its temperatures): a read. And, only
+when the plugin's "update the panels" option is on, "mesh_set": it tells the panel a switch light's
+new on/intensity, on the one mesh light ("ble_mesh") with that name whose variables the panel marks
+settable from outside; and "mesh_config": one setting of the panel's stored copy of a mesh switch (its
+motion thresholds, status light brightness, or a light's dim range), found by the switch's name and the
+start of its id, only within the ranges in MESH_CONFIG_KEYS; again nothing else is ever written.
 
 Security: the plugin and the agent share a secret token (64 hex characters, in the token file).
 It never crosses the network: each connection starts with a challenge-response in both
@@ -28,6 +34,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import sys
 import time
@@ -38,6 +45,7 @@ LIGHT, ALWAYS_ON, MOTION_SENSOR = 27, 46, 5
 ONLINE = 1
 POLL_S = 2.0
 WRITE_TIMEOUT_S = 5.0
+MESH_ID_TTL_S = 120.0    # how long a found mesh light is remembered (then the bus is read again, so renames and re-pairing are noticed)
 # The bus is read every POLL_S anyway; pushes only make changes show sooner. A quiet house sends no
 # pushes, so silence proves nothing: only a change found by a read with no push for it does.
 MISSED_PUSH_S = 10.0     # a change a read found, with no push this long before or after it, is a missed push
@@ -122,6 +130,213 @@ def snapshot_from_device(device):
     return {'loads': loads, 'motion': motion}
 
 
+def _number(x, low=-1000.0, high=100000.0):
+    """A bus value as a number, or None (a missing, empty or silly one)."""
+    try:
+        v = float(x.value)
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return v if low <= v <= high and v == v else None
+
+
+MESH_NAME_MAX = 60
+
+
+def check_mesh_set(name, on, level):
+    """The values for telling the panel about a switch light's new state: (values, error). Only the
+    two variables a light has, nothing else, and only sane values."""
+    if not isinstance(name, str) or not name.strip() or len(name) > MESH_NAME_MAX:
+        return None, 'bad light name'
+    values = {}
+    if on is not None:
+        if not isinstance(on, bool):
+            return None, 'bad on'
+        values['on'] = '1' if on else '0'
+    if level is not None:
+        if isinstance(level, bool) or not isinstance(level, int) or level < 0 or level > 1000:
+            return None, 'bad level'
+        values['intensity'] = str(level)
+    if not values:
+        return None, 'nothing to set'
+    return values, None
+
+
+def _display_name(peripheral):
+    variables = getattr(peripheral, 'variables', None) or {}
+    v = variables.get('display_name')
+    return str(getattr(v, 'value', v)) if v is not None else ''
+
+
+MESH_LIGHT_KEYS = ('intensity', 'on')
+
+
+def find_mesh_light(device, name):
+    """(peripheral id, None) for the one mesh light called `name` whose "on" and "intensity" are both
+    marked settable from outside; otherwise (None, why), with variable names (only) that help find the
+    right ones. An exact name is tried first; a name that differs only in case or spacing counts only
+    when it can't be another light's name."""
+    entries = [(pid, p, _display_name(p)) for pid, p in (getattr(device, 'peripherals', None) or {}).items()]
+    lights = [e for e in entries if e[2].strip() == name.strip()]
+    if not lights:
+        loose = [e for e in entries if e[2].strip().casefold() == name.strip().casefold()]
+        if len({e[2].strip() for e in loose}) > 1:
+            return None, 'the name "%s" matches several differently written mesh names' % name
+        lights = loose
+    if not lights:
+        have = sorted({n.strip() for _pid, p, n in entries if n.strip() and all(
+            k in (getattr(p, 'variables', None) or {}) for k in MESH_LIGHT_KEYS)})[:12]
+        return None, 'the panel has no mesh light called "%s" (its mesh lights: %s)' % (name, ', '.join(have) or 'none')
+    # A switch can be listed next to its light under one name: the light is the one with the light variables.
+    ok = []
+    for pid, p, _n in lights:
+        variables = getattr(p, 'variables', None) or {}
+        if all(k in variables and getattr(variables[k], 'externally_settable', False) for k in MESH_LIGHT_KEYS):
+            ok.append(pid)
+    if len(ok) == 1:
+        return ok[0], None
+    if len(ok) > 1:
+        return None, '%d mesh entries called "%s" have those variables' % (len(ok), name)
+    names = sorted({str(k) for _, p, _n in lights for k in (getattr(p, 'variables', None) or {})
+                    if re.search(r'on|intens|level|bright|dim', str(k), re.I) and not re.search(r'key|token|secret|pass|wifi|ssid', str(k), re.I)})[:12]
+    return None, 'no settable on and intensity on "%s" (its variables with on/intensity/level/bright/dim in the name: %s)' % (
+        name, ', '.join(names) or 'none')
+
+
+def details_of(device):
+    """Read-only extras for the settings page, from a full device: the panel's own motion sensor
+    (its two thresholds and its level) and the temperatures it reports. Numbers and the lights'
+    display names only; nothing is ever set."""
+    peripherals = device.peripherals or {}
+
+    def variables(pid):
+        p = peripherals.get(pid)
+        return (p.variables or {}) if p is not None else {}
+
+    fp = variables('faceplate_peripheral')
+    flag = lambda name: None if fp.get(name) is None else fp[name].value == '1'
+    sensor = {
+        'low': _number(fp.get('pir_motion_detection_low_threshold'), 0, 255),
+        'high': _number(fp.get('pir_motion_detection_high_threshold'), 0, 255),
+        'level': _number(fp.get('pir_motion_score'), 0, 100000),
+        'levelOn': flag('enable_pir_motion_score'),
+        'screen': flag('enable_screen_motion_detection'),
+        'lights': flag('enable_light_motion_detection'),
+    }
+    modules = []
+    for pid in sorted(peripherals):
+        if pid.startswith('gangbox_peripheral_'):
+            v = variables(pid)
+            name = v.get('display_name')
+            modules.append({'name': str(name.value)[:60] if name is not None and name.value else pid, 'c': _number(v.get('temperature'), -50, 200)})
+    temps = {
+        'cpu': _number(variables('hardware_peripheral').get('cpu_temperature'), -50, 200),
+        'faceplateMin': _number(fp.get('coldest_internal_temperature'), -50, 200),
+        'faceplateMax': _number(fp.get('hottest_internal_temperature'), -50, 200),
+        'modules': modules[:8],
+    }
+    return {'sensor': sensor, 'temps': temps}
+
+
+def mesh_thresholds_of(device):
+    """The panel's stored copy of each mesh light's motion thresholds (a read): light name, the two
+    numbers, and whether the panel marks each settable from outside. Names and numbers only."""
+    out = []
+    for pid in sorted(getattr(device, 'peripherals', None) or {}):
+        variables = getattr(device.peripherals[pid], 'variables', None) or {}
+        low, high = variables.get('motion_low_threshold'), variables.get('motion_high_threshold')
+        if low is None and high is None:
+            continue
+        name = _display_name(device.peripherals[pid]).strip()
+        out.append({
+            'name': name[:60] or pid[:12],
+            'low': _number(low, 0, 255), 'high': _number(high, 0, 255),
+            'lowSet': bool(getattr(low, 'externally_settable', False)),
+            'highSet': bool(getattr(high, 'externally_settable', False)),
+        })
+    return out[:40]
+
+
+# Never reported, whatever the panel stores under them.
+_SECRET_NAME = re.compile(r'key|token|secret|pass|wifi|ssid|credential|cert|auth|psk|iv_index|network|net_', re.I)
+_LONG_HEX = re.compile(r'^[0-9a-fA-F]{24,}$')
+
+
+def mesh_all_of(device, label):
+    """Everything the panel stores for the mesh switches and lights, read only: every variable's
+    name and value (cut short) and whether it can be changed from outside. Anything that looks like
+    a key, a password or Wi-Fi data is left out, and so is a value that is just a long hex string."""
+    out = []
+    used = 0
+    peripherals = getattr(device, 'peripherals', None) or {}
+    for pid in sorted(peripherals)[:80]:
+        if used > 200000:  # keeps the reply well under the plugin's limit
+            break
+        variables = getattr(peripherals[pid], 'variables', None) or {}
+        rows = []
+        for k in sorted(variables)[:60]:
+            k = str(k)
+            if _SECRET_NAME.search(k):
+                continue
+            v = variables[k]
+            value = str(getattr(v, 'value', v))
+            if _LONG_HEX.match(value):
+                continue
+            rows.append({'k': k[:60], 'v': value[:80], 's': bool(getattr(v, 'externally_settable', False))})
+            used += len(k) + len(value) + 30
+        if rows:
+            out.append({'device': label, 'id': str(pid)[:64], 'name': _display_name(peripherals[pid]).strip()[:60], 'vars': rows})
+    return out
+
+
+SWITCH_PREFIX = 'switch_config:'
+
+# The only settings that can be written to the panel's stored copy of a mesh switch: which entry
+# holds them (the light's own, or the switch's), the variable, and the allowed range.
+MESH_CONFIG_KEYS = {
+    'motionLow': ('light', 'motion_low_threshold', 0, 100),
+    'motionHigh': ('light', 'motion_high_threshold', 0, 100),
+    'led': ('switch', 'status_light_max_brightness', 0, 1000),
+    'dimMin': ('light', 'minimum_dim_level', 0, 500),
+    'dimMax': ('light', 'maximum_dim_level', 500, 1000),
+}
+
+
+def find_switch_entries(device, name):
+    """(switch entry id, light entry id, None) for the switch called `name` in the Brilliant app, or
+    (None, None, why). The switch's own entry ("switch_config:<id>") and its light's entry share the
+    start of their ids, so no name of a light is needed."""
+    peripherals = getattr(device, 'peripherals', None) or {}
+    wanted = name.strip()
+    switches = [pid for pid, p in peripherals.items() if str(pid).startswith(SWITCH_PREFIX) and _display_name(p).strip() == wanted]
+    if not switches:
+        have = sorted({_display_name(p).strip() for pid, p in peripherals.items() if str(pid).startswith(SWITCH_PREFIX) and _display_name(p).strip()})[:12]
+        return None, None, 'the panel has no switch called "%s" (its switches: %s)' % (name, ', '.join(have) or 'none')
+    if len(switches) > 1:
+        return None, None, 'the panel has several switches called "%s"' % name
+    prefix = str(switches[0])[len(SWITCH_PREFIX):]
+    if len(prefix) < 16:
+        return None, None, 'the switch\'s id is too short to match its light'
+    # Its light entry shares the start of the id and looks like a light entry (it holds the motion thresholds).
+    lights = [pid for pid, p in peripherals.items() if not str(pid).startswith(SWITCH_PREFIX) and str(pid).startswith(prefix)
+              and 'motion_low_threshold' in (getattr(p, 'variables', None) or {})]
+    if len(lights) > 1:
+        return None, None, 'the panel has %d light entries for "%s", not one' % (len(lights), name)
+    # No light entry at all is possible (a switch with nothing of its own): only the switch's own settings can be reached then.
+    return switches[0], (lights[0] if lights else None), None
+
+
+def check_mesh_config(name, key, value):
+    """(spec, None) for a stored-copy setting the agent may write, or (None, why)."""
+    if not isinstance(name, str) or not name.strip() or len(name) > MESH_NAME_MAX:
+        return None, 'bad switch name'
+    spec = MESH_CONFIG_KEYS.get(key) if isinstance(key, str) else None
+    if spec is None:
+        return None, 'not a setting this agent changes'
+    if isinstance(value, bool) or not isinstance(value, int) or value < spec[2] or value > spec[3]:
+        return None, 'bad value (%d to %d)' % (spec[2], spec[3])
+    return spec, None
+
+
 def check_set(snapshot, load_id, on=None, level=None):
     """The bus variables to set for a request, or an error message. Only "on" and "intensity",
     only on this panel's own LIGHT loads."""
@@ -180,6 +395,7 @@ class RealBus:
         self.write_timeouts = 0
         self.write_lock = None
         self.read_lock = None
+        self._mesh_light_ids = {}  # (light name, switch name) -> (the panel's id of that mesh light, when found)
         self._obs = None
         self._proc = None
         self._own = None
@@ -253,6 +469,26 @@ class RealBus:
         async with self.read_lock:
             device = await asyncio.wait_for(self._obs.get_device(self._own), 5)
             self._update(snapshot_from_device(device))
+
+    async def details(self):
+        """The panel's extras (see details_of): one read, never a write."""
+        async with self.read_lock:
+            # Short: a light command arriving meanwhile waits behind this read.
+            device = await asyncio.wait_for(self._obs.get_device(self._own), 2)
+        data = details_of(device)
+        data['meshLights'] = None
+        data['meshAll'] = None
+        for label in ('ble_mesh', 'mesh'):
+            try:
+                async with self.read_lock:
+                    mesh = await asyncio.wait_for(self._obs.get_device(label), 2)
+            except Exception as e:  # the rest of the details are still good
+                log.debug('%s not read: %r', label, e)
+                continue
+            data['meshAll'] = (data['meshAll'] or []) + mesh_all_of(mesh, label)
+            if label == 'ble_mesh':
+                data['meshLights'] = mesh_thresholds_of(mesh)
+        return data
 
     def refresh_soon(self, delay):
         """One full read shortly, however many pushes arrive meanwhile."""
@@ -329,21 +565,128 @@ class RealBus:
                 self.exit(3)
 
     async def set(self, load_id, values):
+        await self._write(load_id, values, self._own)
+
+    async def mesh_set(self, name, values, switch=None):
+        """Tells the panel a switch light's new state: only on/intensity, only on the one mesh light
+        with that name whose "on" and "intensity" the panel marks settable. The panel's own mesh
+        control then follows, so the panel screens and the Brilliant app agree with the switch.
+        Returns how long the lookup and the write took (milliseconds), for the plugin's timing log."""
+        key = (name, switch)
+        t0 = time.monotonic()
+        found = self._mesh_light_ids.get(key)  # found and checked a short while ago: skips a read of the whole bus
+        pid = found[0] if found and t0 - found[1] < MESH_ID_TTL_S else None
+        if pid is None:
+            try:
+                async with self.read_lock:
+                    device = await asyncio.wait_for(self._obs.get_device('ble_mesh'), 3)
+            except asyncio.TimeoutError:
+                raise RuntimeError('the panel did not answer in time')
+            if switch:
+                # By the switch's name in the Brilliant app, through the start of its id: no mesh light name.
+                _sid, pid, why = find_switch_entries(device, switch)
+                if pid is not None:
+                    variables = getattr(device.peripherals[pid], 'variables', None) or {}
+                    if not all(k in variables and getattr(variables[k], 'externally_settable', False) for k in MESH_LIGHT_KEYS):
+                        pid, why = None, 'the light of "%s" has no settable on and intensity' % switch
+                if pid is None:
+                    # Not found by id: the older way, by the light's name, before giving up.
+                    by_name, why_name = find_mesh_light(device, name)
+                    if by_name is not None:
+                        pid = by_name
+                    else:
+                        why = '%s; and by its name: %s' % (why, why_name)
+            else:
+                pid, why = find_mesh_light(device, name)
+            if pid is None:
+                raise RuntimeError(why)
+            self._mesh_light_ids[key] = (pid, t0)
+        t1 = time.monotonic()
+        try:
+            await self._write(pid, values, 'ble_mesh', own=False)
+        except Exception:
+            self._mesh_light_ids.pop(key, None)  # look it up afresh next time
+            raise
+        t2 = time.monotonic()
+        return {'read': int((t1 - t0) * 1000), 'write': int((t2 - t1) * 1000)}
+
+    async def mesh_config(self, name, key, value):
+        """Changes one setting of the panel's stored copy of a mesh switch, found by the switch's
+        name in the Brilliant app and the start of its id. Only the settings in MESH_CONFIG_KEYS, only
+        within their ranges, only where the panel marks the variable settable; read back after."""
+        spec, why = check_mesh_config(name, key, value)
+        if spec is None:
+            raise RuntimeError(why)
+        entry, variable, low, high = spec
+
+        async def read():
+            try:
+                async with self.read_lock:
+                    return await asyncio.wait_for(self._obs.get_device('ble_mesh'), 3)
+            except asyncio.TimeoutError:
+                raise RuntimeError('the panel did not answer in time')
+
+        device = await read()
+        switch_id, light_id, why = find_switch_entries(device, name)
+        if switch_id is None:
+            raise RuntimeError(why)
+        pid = light_id if entry == 'light' else switch_id
+        if pid is None:
+            raise RuntimeError('the panel has no light entry for "%s"' % name)
+        variables = getattr(device.peripherals[pid], 'variables', None) or {}
+        if key in ('dimMin', 'dimMax'):
+            if str(getattr(variables.get('dimmable'), 'value', '0')) != '1':
+                raise RuntimeError('"%s" is not a dimmable light' % name)
+            other = variables.get('maximum_dim_level' if key == 'dimMin' else 'minimum_dim_level')
+            try:
+                other_value = int(str(getattr(other, 'value', '')))
+            except ValueError:
+                raise RuntimeError('the other end of the dim range is not readable')
+            if (key == 'dimMin' and value >= other_value) or (key == 'dimMax' and value <= other_value):
+                raise RuntimeError('the minimum must stay below the maximum (now %d)' % other_value)
+        var = variables.get(variable)
+        if var is None or not getattr(var, 'externally_settable', False):
+            raise RuntimeError('the panel does not let "%s" be changed' % variable)
+        try:
+            before = int(str(getattr(var, 'value', '')))
+        except ValueError:
+            before = None
+        await self._write(pid, {variable: str(value)}, 'ble_mesh', own=False)
+        now_value = None
+        for attempt in range(3):  # the panel may take a moment to show its own change
+            after = await read()
+            now = getattr(after.peripherals.get(pid), 'variables', {}).get(variable)
+            try:
+                now_value = int(str(getattr(now, 'value', '')))
+            except ValueError:
+                now_value = None
+            if now_value == value:
+                break
+            await asyncio.sleep(0.4)
+        if now_value != value:
+            raise RuntimeError('the panel kept %s' % ('its old value' if now_value is None else now_value))
+        return {'before': before, 'now': now_value}
+
+    async def _write(self, load_id, values, device_id, own=True):
         # One write at a time, as brilliant-mqtt does. Never cancel the panel library's call (it may
         # hold internal locks): wait for it with a deadline and let a late one finish on its own.
+        # Only this panel's own lights count towards restarting the agent: a mesh update that is
+        # never confirmed must not restart the agent the panel's own lights depend on.
         async with self.write_lock:
-            call = asyncio.ensure_future(self._obs.request_set_variables_in_peripheral(load_id, values, device_id=self._own))
+            call = asyncio.ensure_future(self._obs.request_set_variables_in_peripheral(load_id, values, device_id=device_id))
             call.set_name('write')
             call.add_done_callback(report)
             try:
                 response = await asyncio.wait_for(asyncio.shield(call), WRITE_TIMEOUT_S)
-                self.write_timeouts = 0
+                if own:
+                    self.write_timeouts = 0
                 log.debug('write %s %s: %r', load_id, values, response)
             except asyncio.TimeoutError:
-                self.write_timeouts += 1
-                if self.write_timeouts >= 3:
-                    log.error('three bus writes in a row timed out: restarting')
-                    self.exit(4)
+                if own:
+                    self.write_timeouts += 1
+                    if self.write_timeouts >= 3:
+                        log.error('three bus writes in a row timed out: restarting')
+                        self.exit(4)
                 raise RuntimeError('the panel did not confirm in time')
         self.refresh_soon(0.3)
 
@@ -364,6 +707,8 @@ class FakeBus:
             'motion': False,
         }
         self.writes = []
+        self.mesh_writes = []
+        self.mesh_config_writes = []
 
     async def start(self):
         pass
@@ -371,6 +716,31 @@ class FakeBus:
     async def poll(self):
         while True:
             await asyncio.sleep(3600)
+
+    async def details(self):
+        return {
+            'sensor': {'low': 14.0, 'high': 25.0, 'level': 7.0, 'levelOn': False, 'screen': True, 'lights': False},
+            'temps': {'cpu': 39.0, 'faceplateMin': 34.4, 'faceplateMax': 41.9, 'modules': [{'name': 'Test Light', 'c': 44.3}, {'name': 'Test Lamp', 'c': 37.9}]},
+            'meshLights': [{'name': 'Test Mesh', 'low': 20, 'high': 70, 'lowSet': True, 'highSet': True}],
+            'meshAll': [{'device': 'ble_mesh', 'id': 'x1', 'name': 'Test Mesh', 'vars': [{'k': 'motion_low_threshold', 'v': '20', 's': True}]}],
+        }
+
+    async def mesh_set(self, name, values, switch=None):
+        if switch is not None and switch != 'Test Switch':
+            raise RuntimeError('the panel has no switch called "%s"' % switch)
+        if switch is None and name != 'Test Mesh':
+            raise RuntimeError('the panel has no mesh light called "%s"' % name)
+        self.mesh_writes.append((name, dict(values)))
+        return {'read': 1, 'write': 2}
+
+    async def mesh_config(self, name, key, value):
+        spec, why = check_mesh_config(name, key, value)
+        if spec is None:
+            raise RuntimeError(why)
+        if name != 'Test Switch':
+            raise RuntimeError('the panel has no switch called "%s"' % name)
+        self.mesh_config_writes.append((name, key, value))
+        return {'before': 20, 'now': value}
 
     async def set(self, load_id, values):
         self.writes.append((load_id, dict(values)))
@@ -484,6 +854,7 @@ class Agent:
         # Addresses allowed to connect (the Homebridge computer, set at install); empty: any.
         self.allow = {same_address(a) for a in allow or []}
         self.sessions = set()
+        self.tasks = set()  # background mesh requests, kept so they aren't dropped
         self.handshakes = 0
         self.handshakes_by_ip = {}
         bus.on_change = self.changed
@@ -546,6 +917,38 @@ class Agent:
             except Exception:
                 pass
 
+    async def mesh_op(self, s, op, body):
+        req_id = body.get('id')
+        error = None
+        done = None
+        timing = None
+        try:
+            if op == 'mesh_set':
+                values, error = check_mesh_set(body.get('name'), body.get('on'), body.get('level'))
+                if error is None:
+                    switch = body.get('switch')
+                    if switch is not None and (not isinstance(switch, str) or not switch.strip() or len(switch) > MESH_NAME_MAX):
+                        raise RuntimeError('bad switch name')
+                    timing = await self.bus.mesh_set(body['name'].strip(), values, switch.strip() if isinstance(switch, str) else None)
+            else:
+                spec, error = check_mesh_config(body.get('name'), body.get('key'), body.get('value'))
+                if error is None:
+                    done = await self.bus.mesh_config(body['name'].strip(), body['key'], body['value'])
+        except Exception as e:
+            error = str(e) or 'failed'
+        reply = {'ev': 'result', 'id': req_id, 'ok': error is None}
+        if error is None and timing:
+            reply['ms'] = timing
+        if error:
+            reply['error'] = error
+        elif done:
+            reply['value'] = done['now']
+            reply['before'] = done['before']
+        try:
+            s.send(reply)
+        except Exception:
+            pass  # the connection went away meanwhile
+
     async def request(self, s, body):
         op = body.get('op')
         if op == 'ping':
@@ -559,6 +962,18 @@ class Agent:
                 except Exception as e:
                     error = str(e) or 'failed'
             s.send({'ev': 'result', 'id': req_id, 'ok': error is None, **({'error': error} if error else {})})
+        elif op in ('mesh_set', 'mesh_config'):
+            # Slow (a read, a write, a read): run alongside, so the panel's own lights on this connection aren't held up.
+            task = asyncio.ensure_future(self.mesh_op(s, op, body))
+            self.tasks.add(task)
+            task.add_done_callback(self.tasks.discard)
+        elif op == 'details':
+            req_id = body.get('id')
+            try:
+                data = await self.bus.details()
+                s.send({'ev': 'details', 'id': req_id, 'ok': True, 'data': data})
+            except Exception as e:
+                s.send({'ev': 'details', 'id': req_id, 'ok': False, 'error': str(e) or 'failed'})
         elif op == 'fake' and self.fake:
             self.bus.external(body.get('change') or {})
         else:

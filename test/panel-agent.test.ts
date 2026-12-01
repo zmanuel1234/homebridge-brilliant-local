@@ -91,6 +91,67 @@ test('agent: the plugin\'s client logs in, reads, switches and dims, and follows
   }
 });
 
+test('agent: details are a read: the panel\'s own sensor and temperatures, nothing else', { skip, timeout: 30_000 }, async () => {
+  const port = await freePort();
+  const agent = await startAgent(port);
+  const client = new PanelClient({ host: '127.0.0.1', port, token: TOKEN });
+  try {
+    const first = once(client, 'state') as Promise<[PanelState]>;
+    client.start();
+    await first;
+    const d = await client.details();
+    assert.deepEqual(d.sensor, { low: 14, high: 25, level: 7, levelOn: false, screen: true, lights: false });
+    assert.equal(d.temps.cpu, 39);
+    assert.deepEqual(d.temps.modules.map((m) => m.name), ['Test Light', 'Test Lamp']);
+    assert.deepEqual(d.meshLights, [{ name: 'Test Mesh', low: 20, high: 70, lowSet: true, highSet: true }]);
+    assert.equal(d.meshAll?.[0].vars[0].k, 'motion_low_threshold');
+  } finally {
+    client.close();
+    agent.kill();
+  }
+});
+
+test('agent: the panels\' copy of a switch: only the allowed settings, by the switch\'s name', { skip, timeout: 30_000 }, async () => {
+  const port = await freePort();
+  const agent = await startAgent(port);
+  const client = new PanelClient({ host: '127.0.0.1', port, token: TOKEN });
+  try {
+    const first = once(client, 'state') as Promise<[PanelState]>;
+    client.start();
+    await first;
+    assert.deepEqual(await client.meshConfig('Test Switch', 'motionLow', 30), { before: 20, now: 30 });
+    await assert.rejects(client.meshConfig('Nope', 'led', 100), /no switch called/);
+    await assert.rejects(client.meshConfig('Test Switch', 'reboot', 1), /not a setting/);
+    await assert.rejects(client.meshConfig('Test Switch', 'motionLow', 101), /bad value/);
+    await assert.rejects(client.meshConfig('Test Switch', 'dimMax', 100), /bad value/);
+    // Dimming by the switch's name takes the other path.
+    await client.meshSet('Anything', { on: true, level: 300 }, 'Test Switch');
+    await assert.rejects(client.meshSet('Anything', { on: true }, 'Nope'), /no switch called/);
+  } finally {
+    client.close();
+    agent.kill();
+  }
+});
+
+test('agent: a panel is told a mesh light\'s state only for a light it knows, with sane values', { skip, timeout: 30_000 }, async () => {
+  const port = await freePort();
+  const agent = await startAgent(port);
+  const client = new PanelClient({ host: '127.0.0.1', port, token: TOKEN });
+  try {
+    const first = once(client, 'state') as Promise<[PanelState]>;
+    client.start();
+    await first;
+    assert.deepEqual(await client.meshSet('Test Mesh', { on: true, level: 300 }), { readMs: 1, writeMs: 2 }, 'the agent says how long it took');
+    await assert.rejects(client.meshSet('Not A Light', { on: true }), /no mesh light called/);
+    await assert.rejects(client.meshSet('Test Mesh', { level: 5000 }), /bad level/);
+    await assert.rejects(client.meshSet('Test Mesh', {}), /nothing to set/);
+    await assert.rejects(client.meshSet('x'.repeat(100), { on: true }), /bad light name/);
+  } finally {
+    client.close();
+    agent.kill();
+  }
+});
+
 test('client: an agent that closes before greeting (not the allowed address) is explained', { timeout: 10_000 }, async () => {
   const server = createServer((socket) => socket.destroy());
   server.listen(0, '127.0.0.1');

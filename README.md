@@ -126,7 +126,12 @@ panel, installing nothing (for the switches alone). Once a panel's agent runs, i
 listed under it, each with a tick to show or hide it in Home, plus a tick for the panel's own
 motion sensor.
 
-Passwords are used once, for that step, and never kept or logged. Everything the card fills in is
+A panel's password is never logged or shown again. By default it is **remembered** after a login that
+worked (untick *Remember the password on this computer* to avoid that), in a private file
+(`panel-passwords.json`, readable only by Homebridge's user) in the plugin's folder in Homebridge's
+storage, so a later reinstall needs no retyping; the page only says that one is saved, and *Forget the
+saved password* deletes it. It is used only for a panel whose identity is already known and unchanged.
+Note that Homebridge's own backups include that storage folder (the keys file too). Everything the card fills in is
 on the **Settings** tab, where you can change it. **Nothing is saved until you press
 Save**; then go on with section 5's last step (the child bridge). Sections 2 to 4 below are the
 same thing by hand.
