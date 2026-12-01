@@ -172,7 +172,13 @@ export class DeviceDetails {
   }
 
   start(): void {
-    this.timer = setInterval(() => this.check(), this.o.pollMs ?? 2000);
+    this.timer = setInterval(() => {
+      try {
+        this.check();
+      } catch (err) {
+        this.o.log.debug(`Mesh: checking the settings page's request failed: ${(err as Error).message}`);
+      }
+    }, this.o.pollMs ?? 2000);
     this.timer.unref();
     this.panelTimer = setInterval(() => void this.run(async () => void (await this.readPanels())), this.o.panelEveryMs ?? 600_000);
     this.panelTimer.unref();

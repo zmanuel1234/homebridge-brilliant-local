@@ -169,7 +169,13 @@ export class DeviceTuning {
 
   start(): void {
     this.save();
-    this.timer = setInterval(() => this.check(), this.o.pollMs ?? 2000);
+    this.timer = setInterval(() => {
+      try {
+        this.check();
+      } catch (err) {
+        this.o.log.debug(`Mesh: checking the settings page's request failed: ${(err as Error).message}`);
+      }
+    }, this.o.pollMs ?? 2000);
     this.timer.unref();
   }
 

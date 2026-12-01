@@ -58,7 +58,13 @@ export function connectPanel(
       shell.hostKey = seen;
       resolve(shell);
     });
-    conn.once('error', (err) => {
+    // `on`, not `once`: a second error after the first (a socket error after a refused login) must
+    // not become an uncaught exception. Only the first one counts.
+    let failed = false;
+    conn.on('error', (err) => {
+      if (failed) return;
+      failed = true;
+      conn.end();
       if (options.hostKey && seen && seen !== options.hostKey) return reject(new HostKeyChangedError(seen));
       reject(new PanelLoginError(loginMessage(err as Error & { code?: string; level?: string })));
     });
@@ -95,10 +101,15 @@ class SshShell implements PanelShell {
         const out: Buffer[] = [];
         let errText = '';
         const timer = setTimeout(() => {
-          stream.signal('KILL');
-          stream.close();
+          try {
+            stream.signal('KILL');
+            stream.close();
+          } catch {
+            // already closed
+          }
           reject(new Error(`the panel didn't finish within ${Math.round(timeoutMs / 1000)} s`));
         }, timeoutMs);
+        stream.on('error', () => {}); // the close below ends the command
         stream.on('data', (d: Buffer) => out.push(d));
         stream.stderr.on('data', (d: Buffer) => {
           if (errText.length < 64 * 1024) errText += d.toString();

@@ -15,7 +15,7 @@
 // 0–100 and the one for no motion below the one for motion; a change is read back from the switch, and put back if it didn't take.
 import type { Logging } from 'homebridge';
 import { randomBytes } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { MeshClient } from './mesh/client.js';
@@ -48,7 +48,11 @@ export function takeRequestText(file: string): string | null {
   try {
     const st = fstatSync(fd);
     if (!st.isFile() || st.size > 4096) {
-      rmSync(file, { force: true });
+      try {
+        rmSync(file, { force: true });
+      } catch {
+        // a folder or something else that can't be removed plainly: leave it
+      }
       return null;
     }
     const buf = Buffer.alloc(st.size);
@@ -243,7 +247,13 @@ export class SensorLimits {
   }
 
   start(): void {
-    this.timer = setInterval(() => this.check(), this.o.pollMs ?? 2000);
+    this.timer = setInterval(() => {
+      try {
+        this.check();
+      } catch (err) {
+        this.o.log.debug(`Mesh: checking the settings page's request failed: ${(err as Error).message}`);
+      }
+    }, this.o.pollMs ?? 2000);
     this.timer.unref();
   }
 

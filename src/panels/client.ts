@@ -251,7 +251,12 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
     let heard = false;
     socket.on('data', (chunk: string) => {
       heard = true;
-      this.receive(chunk);
+      try {
+        this.receive(chunk);
+      } catch (err) {
+        // A listener (or anything else) that threw must not become an uncaught exception.
+        this.fail(`an error handling the panel's message: ${(err as Error).message}`);
+      }
     });
     socket.on('error', (err: NodeJS.ErrnoException) => {
       this.lastReason = err.code === 'ECONNREFUSED' ? 'nothing is listening (is the agent installed and running?)' : err.message;

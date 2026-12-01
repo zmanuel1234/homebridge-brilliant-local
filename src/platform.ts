@@ -67,7 +67,14 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     this.settings = settings;
     for (const error of errors) this.log.error(`Settings: ${error}`);
 
-    this.api.on('didFinishLaunching', () => this.start());
+    this.api.on('didFinishLaunching', () => {
+      try {
+        this.start();
+      } catch (err) {
+        // Never let a start-up problem take Homebridge (or its child bridge) down with it.
+        this.log.error(`Couldn't finish starting: ${(err as Error).message ?? String(err)}`);
+      }
+    });
     this.api.on('shutdown', () => this.stop());
   }
 
@@ -236,7 +243,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         const queue = this.meshQueues[i] ?? (this.meshQueues[i] = { pending: new Map(), busy: false, failures: 0, pausedUntil: 0 });
         if (Date.now() < queue.pausedUntil) return;
         queue.pending.set(name, { state, ...target, changedAt, queuedAt: Date.now() }); // only the latest state of each light is kept
-        void this.drainMeshQueue(client, i, queue);
+        this.drainMeshQueue(client, i, queue).catch((err) => this.log.debug(`[${this.panelNames[i]}] Telling the panel failed: ${(err as Error).message}`));
       });
     }, state.level === undefined ? 100 : 400); // a slider sends many values: wait a little; a plain on/off needs no wait
     timer.unref();
