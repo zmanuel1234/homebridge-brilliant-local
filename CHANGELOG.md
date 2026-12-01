@@ -12,6 +12,7 @@ The Sensors tab also reads the switches and panels, writes the status light, and
 - **Setup:** the panel's root password can be remembered on the computer running Homebridge (a private file in the storage folder, only used for a panel whose SSH identity is unchanged); **Forget the saved password** removes it.
 - **Faster panel updates:** the panel agent finds a light once and reuses it for two minutes; timing of each update is logged ("Timing for …", the first few at info level). Reinstall the agent from the Setup tab on each panel to get this.
 - **Names in Home:** a tile you rename in the Home app keeps its name; a tile still named by the plugin follows a rename in the Brilliant app (or on the panel). Same rule as the author's other plugins.
+- Development only: the settings page's script is its own file (`page.js`) instead of being inside `index.html`, and is now linted.
 - **No unhandled errors:** timers, the agent and radio-helper sockets, the SSH setup, start-up and shutdown now catch and log their own errors instead of ever ending Homebridge's process.
 
 The two motion thresholds are named as in the Brilliant app.

@@ -387,7 +387,11 @@ test('settings page: wired up in the schema and the package; builds its text wit
   const schema = JSON.parse(readFileSync(join(root, 'config.schema.json'), 'utf8')) as { customUi?: boolean; customUiPath?: string };
   assert.equal(schema.customUi, true);
   assert.equal(schema.customUiPath, './dist/homebridge-ui');
-  const page = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8');
+  const html = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8');
+  const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
+  const page = `${html}\n${script}`; // the markup and the script it loads
+  assert.doesNotMatch(html, /<script>/, 'the page script is its own file, not inline');
+  assert.match(html, /<script src="page\.js"><\/script>/);
   // Names come from the panel and the user: never parsed as HTML.
   assert.doesNotMatch(page, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
   assert.doesNotMatch(page, /localStorage|sessionStorage|document\.cookie/);
@@ -418,6 +422,7 @@ test('settings page: wired up in the schema and the package; builds its text wit
     assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'server.js')));
     assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'public', 'index.html')));
     assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'public', 'edits.js')));
+    assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'public', 'page.js')));
   }
 });
 
