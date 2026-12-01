@@ -747,6 +747,7 @@
   let details = null;
   let detailsBusy = false;
   const detailsOpen = new Map(); // panel name -> its section is open
+  const innerOpen = new Map(); // 'panel name:own' / ':switches' -> that inner section is open (kept apart so no panel name can collide)
   const detailsSay = (ok, text, kind) => message($('bl-details-result'), ok, text, kind);
   const SWITCH_COLUMNS = [
     ['motionLow', 'No motion below'], ['motionHigh', 'Motion above'], ['motionScore', 'Level now'], ['motionDetected', 'Motion now'],
@@ -958,6 +959,11 @@
     return box;
   }
 
+  // A folded section that was opened stays open when the tab redraws (it does every few seconds while open).
+  function keepOpen(section, key) {
+    section.open = innerOpen.get(key) === true;
+    section.addEventListener('toggle', () => innerOpen.set(key, section.open));
+  }
   function renderDetails() {
     const box = $('bl-details-box');
     box.textContent = '';
@@ -1011,6 +1017,7 @@
           more.append(el('div', { class: 'small mt-2' }, el('strong', { text: (m.name || m.id) + ' ' }), el('span', { class: 'bl-muted', text: '(' + m.device + ' / ' + m.id + ')' })));
           more.append(table(['Setting', 'Value', 'Can be changed'], m.vars.map((r) => [r.k, r.v, r.s ? 'yes' : 'no'])));
         }
+        keepOpen(more, p.name + ':switches');
         section.append(more);
       }
       if (Array.isArray(d.panelAll) && d.panelAll.length) {
@@ -1019,6 +1026,7 @@
           own.append(el('div', { class: 'small mt-2' }, el('strong', { text: (m.name || m.id) + ' ' }), el('span', { class: 'bl-muted', text: '(' + m.id + ')' })));
           own.append(table(['Setting', 'Value', 'Can be changed'], m.vars.map((r) => [r.k, r.v, r.s ? 'yes' : 'no'])));
         }
+        keepOpen(own, p.name + ':own');
         section.append(own);
       }
     }
