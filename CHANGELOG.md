@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.23 - 2026-12-01
+
+The Sensors tab also reads the switches and panels, writes the status light, and keeps the panels' copies in step. Experimental parts are marked on the page.
+
+- **One table, "Sensors & tuning":** each switch's *No motion below*, *Motion above* and *Status light brightness* (0–100, as in the Brilliant app), one **Apply** per switch (two writes go one after the other, a short pause between them). One **Read from the switches and panels** button. No Undo; the switch is read back after each change.
+- **The panels' copy:** a threshold or status-light change is also written to both panels' copy of the switch (read back), so the Brilliant app shows it. A read-only "Panels:" line per switch shows what each panel holds, with **Copy the switch's values** when they differ.
+- **Details tab data:** the panels' own motion sensor and temperatures, and each switch's details, are read (read-only) and shown.
+- **The panels' dim levels (Experimental):** the lowest and highest brightness the panels hold for a light, one **Apply** per light. Their effect hasn't been confirmed.
+- **Samples between updates and Median filter size** are no longer on the page.
+- **Setup:** the panel's root password can be remembered on the computer running Homebridge (a private file in the storage folder, only used for a panel whose SSH identity is unchanged); **Forget the saved password** removes it.
+- **Faster panel updates:** the panel agent finds a light once and reuses it for two minutes; timing of each update is logged ("Timing for …", the first few at info level). Reinstall the agent from the Setup tab on each panel to get this.
+- **No unhandled errors:** timers, the agent and radio-helper sockets, the SSH setup, start-up and shutdown now catch and log their own errors instead of ever ending Homebridge's process.
 
 The two motion thresholds are named as in the Brilliant app.
 
