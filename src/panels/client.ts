@@ -230,6 +230,28 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
     });
   }
 
+  /** Changes one setting of the panel itself (its motion thresholds, screen brightness, volumes, mute); resolves with what it was and what it is. */
+  ownConfig(key: string, value: number): Promise<{ before: number | null; now: number }> {
+    if (!this.up) return Promise.reject(new Error('the panel agent is not connected'));
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiting.delete(id);
+        reject(new Error('the panel did not answer'));
+      }, Math.max(this.commandTimeoutMs, 20000));
+      this.waiting.set(id, {
+        resolve: (body) => {
+          const b = (body ?? {}) as { value?: unknown; before?: unknown };
+          if (typeof b.value !== 'number') return reject(new Error('the panel sent an answer this plugin cannot read (an older agent needs installing again)'));
+          resolve({ before: typeof b.before === 'number' ? b.before : null, now: b.value });
+        },
+        reject,
+        timer,
+      });
+      this.send({ op: 'own_config', id, key, value });
+    });
+  }
+
   /** Asks for the panel's own motion sensor and temperatures: a read, the agent changes nothing. */
   details(): Promise<PanelDetails> {
     if (!this.up) return Promise.reject(new Error('the panel agent is not connected'));

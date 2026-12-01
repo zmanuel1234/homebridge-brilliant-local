@@ -12,6 +12,7 @@ import { DEFAULT_ADAPTER, DEFAULT_PANEL_PORT, isAdapter } from '../config.js';
 import type { BluetoothAdapter } from '../config.js';
 import { DETAILS_FILE, DETAILS_REQUEST_FILE, type DetailsState } from '../details.js';
 import { isPanelKey, panelValueProblem } from '../panelCopies.js';
+import { PANEL_SELF_FILE, PANEL_SELF_REQUEST_FILE, panelSelfProblem, type PanelSelfState } from '../panelSelf.js';
 import { TUNING_FILE, TUNING_REQUEST_FILE, tuningProblem, type TuningState } from '../tuning.js';
 import { LIMITS_FOLDER, REQUEST_FILE, REQUEST_MAX_AGE_MS, STATE_FILE, limitsProblem, writePrivate, type LimitsState } from '../limits.js';
 import { PLATFORM_NAME } from '../settings.js';
@@ -526,6 +527,39 @@ export class SetupRoutes {
         }
       }
       const file = join(this.d.storagePath, LIMITS_FOLDER, TUNING_REQUEST_FILE);
+      try {
+        if (Date.now() - statSync(file).mtimeMs < REQUEST_MAX_AGE_MS) throw new Error('Another request is still waiting for the plugin: try again in a moment.');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      }
+      writePrivate(file, JSON.stringify(request));
+      return { ok: true, message: '', id: request.id };
+    } catch (err) {
+      return fail(err);
+    }
+  }
+
+  /** The answer to the last change of a panel's own setting (null: none yet). */
+  panelSelf(): Answer {
+    let state: PanelSelfState | null = null;
+    try {
+      const parsed = JSON.parse(readFileSync(join(this.d.storagePath, LIMITS_FOLDER, PANEL_SELF_FILE), 'utf8')) as PanelSelfState;
+      if (parsed && typeof parsed === 'object') state = parsed;
+    } catch {
+      // not written yet
+    }
+    return { ok: true, message: '', state };
+  }
+
+  /** Asks the plugin to change one setting of a panel itself (checked again by the plugin and by the panel's agent). */
+  panelSelfRequest(body: Body): Answer {
+    try {
+      const panel = body?.panel;
+      if (typeof panel !== 'string' || !panel.trim() || panel.length > 64) throw new Error('which panel?');
+      const problem = panelSelfProblem(body?.key, body?.value);
+      if (problem) throw new Error(problem);
+      const request = { id: randomUUID(), at: Date.now(), action: 'set', panel, key: body?.key, value: body?.value };
+      const file = join(this.d.storagePath, LIMITS_FOLDER, PANEL_SELF_REQUEST_FILE);
       try {
         if (Date.now() - statSync(file).mtimeMs < REQUEST_MAX_AGE_MS) throw new Error('Another request is still waiting for the plugin: try again in a moment.');
       } catch (err) {

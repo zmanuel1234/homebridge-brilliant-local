@@ -261,7 +261,7 @@ _SECRET_NAME = re.compile(r'key|token|secret|pass|wifi|ssid|credential|cert|auth
 _LONG_HEX = re.compile(r'^[0-9a-fA-F]{24,}$')
 # The panel's own device also holds network, account and hardware entries: only the entries about its
 # screen, lights and motion sensor are listed, and names/values that look like addresses or ids are left out.
-_OWN_ENTRY = re.compile(r'faceplate|display|screen|backlight|motion|pir|light|gangbox|lock|audio|speaker|volume|sound', re.I)
+_OWN_ENTRY = re.compile(r'faceplate|display|screen|backlight|motion|pir|light|gangbox|lock|audio|speaker|volume|sound|hardware', re.I)
 _OWN_SECRET_NAME = re.compile(r'(^|_)(ip|mac|serial|email|phone|uuid|salt|nonce|pin|user|home|house|lat|lon|zip|address|jwt|bearer|private)(_|$)', re.I)
 _OWN_ODD_VALUE = re.compile(r'^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$|^\d{1,3}(\.\d{1,3}){3}$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-|^[A-Za-z0-9+/=_-]{20,}$')
 
@@ -337,6 +337,28 @@ def check_mesh_config(name, key, value):
     if not isinstance(name, str) or not name.strip() or len(name) > MESH_NAME_MAX:
         return None, 'bad switch name'
     spec = MESH_CONFIG_KEYS.get(key) if isinstance(key, str) else None
+    if spec is None:
+        return None, 'not a setting this agent changes'
+    if isinstance(value, bool) or not isinstance(value, int) or value < spec[2] or value > spec[3]:
+        return None, 'bad value (%d to %d)' % (spec[2], spec[3])
+    return spec, None
+
+
+# The only settings of the panel itself that can be written: which entry holds them, the variable and
+# the allowed range (the Brilliant app's own scales). Everything else on the panel is refused here.
+OWN_CONFIG_KEYS = {
+    'motionLow': ('faceplate_peripheral', 'pir_motion_detection_low_threshold', 0, 100),
+    'motionHigh': ('faceplate_peripheral', 'pir_motion_detection_high_threshold', 0, 100),
+    'brightness': ('hardware_peripheral', 'screen_brightness', 1, 15),
+    'mediaVolume': ('hardware_peripheral', 'output_volume', 0, 100),
+    'alertVolume': ('hardware_peripheral', 'alert_volume', 0, 100),
+    'muted': ('hardware_peripheral', 'muted', 0, 1),
+}
+
+
+def check_own_config(key, value):
+    """(spec, None) for a setting of the panel itself the agent may write, or (None, why)."""
+    spec = OWN_CONFIG_KEYS.get(key) if isinstance(key, str) else None
     if spec is None:
         return None, 'not a setting this agent changes'
     if isinstance(value, bool) or not isinstance(value, int) or value < spec[2] or value > spec[3]:
@@ -680,6 +702,56 @@ class RealBus:
             raise RuntimeError('the panel kept %s' % ('its old value' if now_value is None else now_value))
         return {'before': before, 'now': now_value}
 
+    async def own_config(self, key, value):
+        """Changes one setting of the panel itself (see OWN_CONFIG_KEYS): only within its range, only where
+        the panel marks the variable settable; read back after, and put back if it did not take."""
+        spec, why = check_own_config(key, value)
+        if spec is None:
+            raise RuntimeError(why)
+        entry, variable, low, high = spec
+
+        async def read():
+            try:
+                async with self.read_lock:
+                    return await asyncio.wait_for(self._obs.get_device(self._own), 3)
+            except asyncio.TimeoutError:
+                raise RuntimeError('the panel did not answer in time')
+
+        def number(device, name):
+            peripheral = (getattr(device, 'peripherals', None) or {}).get(entry)
+            var = (getattr(peripheral, 'variables', None) or {}).get(name)
+            try:
+                return var, int(float(str(getattr(var, 'value', ''))))
+            except ValueError:
+                return var, None
+
+        device = await read()
+        var, before = number(device, variable)
+        if var is None or not getattr(var, 'externally_settable', False):
+            raise RuntimeError('the panel does not let "%s" be changed' % variable)
+        if before is None:
+            raise RuntimeError('the panel did not show "%s"' % variable)
+        if key in ('motionLow', 'motionHigh'):
+            _, other = number(device, 'pir_motion_detection_high_threshold' if key == 'motionLow' else 'pir_motion_detection_low_threshold')
+            if other is None:
+                raise RuntimeError('the other motion threshold is not readable')
+            if (key == 'motionLow' and value >= other) or (key == 'motionHigh' and value <= other):
+                raise RuntimeError('"no motion below" must stay below "motion above" (the other is now %d)' % other)
+        await self._write(entry, {variable: str(value)}, self._own, own=False)
+        now_value = None
+        for attempt in range(4):  # the panel may take a moment to show its own change
+            await asyncio.sleep(0.4)
+            _, now_value = number(await read(), variable)
+            if now_value == value:
+                break
+        if now_value != value:
+            try:
+                await self._write(entry, {variable: str(before)}, self._own, own=False)
+            except Exception as e:
+                log.warning('could not put %s back to %s: %s', variable, before, e)
+            raise RuntimeError('the panel kept %s' % ('its old value' if now_value is None else now_value))
+        return {'before': before, 'now': now_value}
+
     async def _write(self, load_id, values, device_id, own=True):
         # One write at a time, as brilliant-mqtt does. Never cancel the panel library's call (it may
         # hold internal locks): wait for it with a deadline and let a late one finish on its own.
@@ -722,6 +794,7 @@ class FakeBus:
         self.writes = []
         self.mesh_writes = []
         self.mesh_config_writes = []
+        self.own_config_writes = []
 
     async def start(self):
         pass
@@ -755,6 +828,13 @@ class FakeBus:
             raise RuntimeError('the panel has no switch called "%s"' % name)
         self.mesh_config_writes.append((name, key, value))
         return {'before': 20, 'now': value}
+
+    async def own_config(self, key, value):
+        spec, why = check_own_config(key, value)
+        if spec is None:
+            raise RuntimeError(why)
+        self.own_config_writes.append((key, value))
+        return {'before': 16, 'now': value}
 
     async def set(self, load_id, values):
         self.writes.append((load_id, dict(values)))
@@ -944,6 +1024,10 @@ class Agent:
                     if switch is not None and (not isinstance(switch, str) or not switch.strip() or len(switch) > MESH_NAME_MAX):
                         raise RuntimeError('bad switch name')
                     timing = await self.bus.mesh_set(body['name'].strip(), values, switch.strip() if isinstance(switch, str) else None)
+            elif op == 'own_config':
+                spec, error = check_own_config(body.get('key'), body.get('value'))
+                if error is None:
+                    done = await self.bus.own_config(body['key'], body['value'])
             else:
                 spec, error = check_mesh_config(body.get('name'), body.get('key'), body.get('value'))
                 if error is None:
@@ -976,7 +1060,7 @@ class Agent:
                 except Exception as e:
                     error = str(e) or 'failed'
             s.send({'ev': 'result', 'id': req_id, 'ok': error is None, **({'error': error} if error else {})})
-        elif op in ('mesh_set', 'mesh_config'):
+        elif op in ('mesh_set', 'mesh_config', 'own_config'):
             # Slow (a read, a write, a read): run alongside, so the panel's own lights on this connection aren't held up.
             task = asyncio.ensure_future(self.mesh_op(s, op, body))
             self.tasks.add(task)

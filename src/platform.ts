@@ -9,6 +9,7 @@ import { PanelLight, PanelMotion, type PanelAccessoryContext } from './panels/ac
 import { PanelClient, type PanelLoad, type PanelState } from './panels/client.js';
 import { DeviceDetails } from './details.js';
 import { DeviceTuning } from './tuning.js';
+import { PanelSelf } from './panelSelf.js';
 import { PanelCopies } from './panelCopies.js';
 import { LIMITS_FOLDER } from './limits.js';
 import type { PanelSettings } from './config.js';
@@ -56,6 +57,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private readonly panelNames: string[] = [];
   private details: DeviceDetails | null = null;
   private tuning: DeviceTuning | null = null;
+  private panelSelf: PanelSelf | null = null;
   /** Lights whose new state is about to be told to the panels (the last state for a light wins), by mesh address (by name when there is none). */
   private meshTimingShown = 0;
   private readonly meshTell = new Map<string, { timer: NodeJS.Timeout; state: { on: boolean; level?: number } }>();
@@ -189,6 +191,13 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         isUp: () => !!link?.isUp,
         log: this.log,
       });
+      this.panelSelf = new PanelSelf({
+        dir: join(this.api.user.storagePath(), LIMITS_FOLDER),
+        panels: () => this.panelClients.map((client, i) => ({ name: this.panelNames[i], client })),
+        log: this.log,
+        onChanged: () => this.details?.onPanelUp(),
+      });
+      this.panelSelf.start();
       link?.onRadioUp(() => this.details?.onRadioUp());
       if (link?.isUp) this.details.onRadioUp();
       this.details.start();
@@ -463,6 +472,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     if (this.refreshTimer) clearInterval(this.refreshTimer);
     each(() => this.details?.stop());
     each(() => this.tuning?.stop());
+    each(() => this.panelSelf?.stop());
     for (const client of this.panelClients) each(() => client.close());
     for (const sensor of this.motionSensors) each(() => sensor.stop());
     each(() => this.mesh?.stop());

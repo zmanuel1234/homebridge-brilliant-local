@@ -125,6 +125,10 @@ test('agent: the panels\' copy of a switch: only the allowed settings, by the sw
     await assert.rejects(client.meshConfig('Test Switch', 'reboot', 1), /not a setting/);
     await assert.rejects(client.meshConfig('Test Switch', 'motionLow', 101), /bad value/);
     await assert.rejects(client.meshConfig('Test Switch', 'dimMax', 100), /bad value/);
+    // The panel itself: only the listed settings, within their ranges.
+    assert.deepEqual(await client.ownConfig('motionLow', 30), { before: 16, now: 30 });
+    await assert.rejects(client.ownConfig('reboot', 1), /not a setting/);
+    await assert.rejects(client.ownConfig('brightness', 0), /bad value/);
     // Dimming by the switch's name takes the other path.
     await client.meshSet('Anything', { on: true, level: 300 }, 'Test Switch');
     await assert.rejects(client.meshSet('Anything', { on: true }, 'Nope'), /no switch called/);
