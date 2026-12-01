@@ -723,6 +723,9 @@ test('settings page: a change that took stays shown until the panel was read wel
   assert.equal(edits.selfShownCurrent(kept, '2026-12-01T11:59:00.000Z'), true, 'the same old reading');
   assert.equal(edits.selfShownCurrent(kept, '2026-12-01T12:00:03.000Z'), true, 'a reading that finished just after the change may show a half-done state');
   assert.equal(edits.selfShownCurrent(kept, '2026-12-01T12:00:06.000Z'), false, 'read well after: what the panel says counts');
+  assert.equal(edits.selfShownCurrent(kept, '2026-12-01T12:00:05.000Z'), true, 'exactly at the limit is still too early');
+  assert.equal(edits.selfShownCurrent({ ...kept, read: null }, '2026-12-01T12:00:05.001Z'), false);
+  assert.equal(edits.selfShownCurrent(kept, 'not a date'), false, 'an unreadable time never keeps a value forever');
   // Without a time for the change (older plugin): any newer reading counts.
   assert.equal(edits.selfShownCurrent({ value: 3, read: 'a', until: 0 }, 'a'), true);
   assert.equal(edits.selfShownCurrent({ value: 3, read: 'a', until: 0 }, 'b'), false);

@@ -242,7 +242,7 @@
   // (a reading already under way during the change can finish later and show a half-done state). `kept`: { read, until }.
   function selfShownCurrent(kept, read) {
     if (!kept) return false;
-    if (kept.until) return !(read && Date.parse(read) > kept.until);
+    if (kept.until) return !(read && Number.isFinite(Date.parse(read)) ? Date.parse(read) > kept.until : !!read);
     return (read || null) === kept.read;
   }
   function panelSelfValues(d) {
