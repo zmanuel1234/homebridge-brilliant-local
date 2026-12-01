@@ -97,12 +97,14 @@
     var sensors = list(m.motionSensors);
     var name = String(value || '').trim();
     var sensor = sensors.find(function (s) { return s && s.address === address; });
+    var custom = !!name && name !== fallback;
     if (!sensor) {
+      if (!custom) return; // the default name for a sensor that isn't listed: nothing to store
       sensor = { address: address };
       sensors.push(sensor);
     }
-    // Only a name that isn't the default is stored
-    if (name && name !== fallback) sensor.name = name;
+    // Only a name that isn't the default is stored.
+    if (custom) sensor.name = name;
     else delete sensor.name;
     m.motionSensors = sensors;
   }

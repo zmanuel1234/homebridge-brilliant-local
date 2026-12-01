@@ -354,12 +354,12 @@ test('page edits: a motion sensor (a companion\'s too) is renamed or added by ad
   edits.renameMotion(c, 31, ' Hallway Motion ', 'Hall Motion');
   edits.renameMotion(c, 35, 'Upstairs Motion', 'Stairs Pendant Upstairs Motion');
   edits.renameMotion(c, 37, '  ', 'Stairs Light Top Motion');
+  edits.renameMotion(c, 39, 'Stairs Light Top Motion', 'Stairs Light Top Motion');
   // (objects made inside edits.js come from another realm: compare their JSON)
   assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'mesh.motionSensors'))), [
     { address: 31, name: 'Hallway Motion' },
     { address: 35, name: 'Upstairs Motion' },
-    { address: 37 },
-  ], 'an empty name (or the default) stores no name');
+  ], 'an empty name or the default for a sensor that isn\'t listed adds no entry');
   assert.deepEqual(clean(c).errors.filter((e) => !e.includes('keysFile')), []);
 });
 

@@ -60,6 +60,9 @@ test('resolve: a motion sensor without a name is named after its light (or the c
     { address: 50, name: 'Brilliant switch 50 Motion' },
     { address: 77, name: 'Brilliant switch 77 Motion' },
   ]);
+  // The switches aren't added (discover off): the keys file's names still name the sensors, as the Setup tab shows
+  const off = resolveMesh(mesh({ discover: false, motionSensors: [{ address: 35 }, { address: 31 }] }), FOUND);
+  assert.deepEqual(off.motionSensors, [{ address: 31, name: 'Hall Motion' }, { address: 35, name: 'Upstairs Motion' }]);
 });
 
 test('resolve: the settings rename by address, hide, and add motion sensors', () => {
