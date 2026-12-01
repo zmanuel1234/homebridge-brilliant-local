@@ -215,7 +215,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     wanted.add(uuid);
     const cached = this.accessories.get(uuid) as PlatformAccessory<MeshAccessoryContext> | undefined;
     if (cached) {
-      cached.context = context;
+      cached.context = { ...context, givenName: (cached.context as { givenName?: string }).givenName } as MeshAccessoryContext;
       if (cached.displayName !== context.name) cached.updateDisplayName(context.name);
       this.api.updatePlatformAccessories([cached]);
       return cached;

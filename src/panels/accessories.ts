@@ -3,6 +3,7 @@
 import type { API, CharacteristicValue, Logging, PlatformAccessory, Service } from 'homebridge';
 
 import { answerSoon } from '../answerSoon.js';
+import { nameService } from '../names.js';
 import { ToHome } from '../toHome.js';
 import type { PanelClient, PanelLoad } from './client.js';
 
@@ -52,7 +53,7 @@ export class PanelLight {
     });
     information(api, accessory, 'Control panel light', `${accessory.context.panel}-${load.id}`);
     this.service = accessory.getService(Service.Lightbulb) ?? accessory.addService(Service.Lightbulb, load.name);
-    this.service.setCharacteristic(Characteristic.Name, load.name);
+    nameService(api, accessory, this.service, load.name);
     this.service.getCharacteristic(Characteristic.On).onGet(() => this.get(() => this.load.on === true)).onSet((v) => this.setOn(v));
     if (load.dimmable) {
       this.service
@@ -80,6 +81,7 @@ export class PanelLight {
       const level = load.dimmable && load.level !== null ? `, level ${load.level} of ${load.max}` : '';
       this.log.debug(`[${load.name}] The panel reports ${load.on ? 'on' : 'off'}${level}.`);
     }
+    if (load.name !== this.load.name) nameService(this.api, this.accessory, this.service, load.name);
     this.load = load;
     if (load.on !== null) this.homeOn.set(load.on);
     if (load.dimmable && load.level !== null && load.level > 0) this.homeBrightness.set(this.percent());
@@ -177,7 +179,7 @@ export class PanelMotion {
     const { Service, Characteristic } = api.hap;
     information(api, accessory, 'Control panel motion', `${accessory.context.panel}-motion`);
     this.service = accessory.getService(Service.MotionSensor) ?? accessory.addService(Service.MotionSensor, name);
-    this.service.setCharacteristic(Characteristic.Name, name);
+    nameService(api, accessory, this.service, name);
     this.service.getCharacteristic(Characteristic.MotionDetected).onGet(() => {
       if (!this.client.isUp || this.missing) throw new api.hap.HapStatusError(api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
       return this.detected;

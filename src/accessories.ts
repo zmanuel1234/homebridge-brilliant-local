@@ -6,6 +6,7 @@ import type { API, CharacteristicValue, Logging, PlatformAccessory, Service } fr
 import { answerSoon } from './answerSoon.js';
 import type { NamedAddress } from './config.js';
 import { SupersededError } from './mesh/client.js';
+import { nameService } from './names.js';
 import { levelToPercent, percentToLevel } from './mesh/messages.js';
 import type { MeshLink } from './meshLink.js';
 import { ToHome } from './toHome.js';
@@ -45,7 +46,7 @@ export class MeshLight {
     const { Service, Characteristic } = api.hap;
     information(api, accessory, 'Smart Switch (light)', light.address);
     this.service = accessory.getService(Service.Lightbulb) ?? accessory.addService(Service.Lightbulb, light.name);
-    this.service.setCharacteristic(Characteristic.Name, light.name);
+    nameService(api, accessory, this.service, light.name);
     this.service.getCharacteristic(Characteristic.On).onGet(() => this.getOn()).onSet((v) => this.setOn(v));
     this.service.getCharacteristic(Characteristic.Brightness).onGet(() => this.getBrightness()).onSet((v) => this.setBrightness(v));
 
@@ -183,7 +184,7 @@ export class MeshMotionSensor {
     const { Service, Characteristic } = api.hap;
     information(api, accessory, 'Smart Switch (motion)', sensor.address);
     this.service = accessory.getService(Service.MotionSensor) ?? accessory.addService(Service.MotionSensor, sensor.name);
-    this.service.setCharacteristic(Characteristic.Name, sensor.name);
+    nameService(api, accessory, this.service, sensor.name);
     this.service.getCharacteristic(Characteristic.MotionDetected).onGet(() => this.getDetected());
     this.service.getCharacteristic(Characteristic.StatusActive).onGet(() => this.link.isUp);
     link.radio.on('up', () => this.service.updateCharacteristic(Characteristic.StatusActive, true));

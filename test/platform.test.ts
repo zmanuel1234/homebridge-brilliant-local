@@ -661,7 +661,7 @@ function definePlatformTests(hap: Hap): void {
     const { calls, api } = homebridge({ mesh: MESH }, { cached: [cachedLight, gone] });
     assert.ok(calls.updated.includes(cachedLight));
     assert.ok(!calls.registered.includes(cachedLight), 'not registered twice');
-    assert.deepEqual(cachedLight.context, { kind: 'light', address: 31, name: 'Main Hallway' });
+    assert.deepEqual(cachedLight.context, { kind: 'light', address: 31, name: 'Main Hallway', givenName: 'Main Hallway' });
     assert.deepEqual(calls.unregistered, [gone]);
     api.emit('shutdown');
   });
