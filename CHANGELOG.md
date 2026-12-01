@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0-beta.29 - 2026-12-01
+
+The Setup and Sensors & tuning texts are shorter.
+
+- Setup: the steps for a panel are a short numbered list instead of a paragraph.
+- Sensors & tuning: the introduction is three sentences; the rest is under "How it works".
+
 ## 0.2.0-beta.28 - 2026-12-01
 
 Panels' passwords are no longer kept unless you ask, each panel on the Details tab folds, and "Copy a report" includes the details.
