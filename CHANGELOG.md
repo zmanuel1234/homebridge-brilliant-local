@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+No change to how the plugin works.
+
+- Development only: the settings page's script is its own file (`page.js`) instead of being inside `index.html`, and is now linted.
+
 ## 0.2.0-beta.23 - 2026-12-01
 
 The Sensors tab also reads the switches and panels, writes the status light, and keeps the panels' copies in step. Experimental parts are marked on the page.
