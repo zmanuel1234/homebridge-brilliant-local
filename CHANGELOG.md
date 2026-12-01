@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.31 - 2026-12-01
+
+Each panel's row on the Setup tab is shorter.
+
+- Setup: a panel shows its name, password and the Set up (or Reinstall agent) button; Remove agent, Forget the saved password and the three ticks (Remember the password, Read my switches, Install the agent) are in an "Options" fold. When one of the ticks differs from its usual setting, the fold's title says so. The defaults are unchanged.
+
 ## 0.2.0-beta.30 - 2026-12-01
 
 A panel's lights and motion sensor are laid out clearly.
