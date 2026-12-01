@@ -399,7 +399,7 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.match(page, /id="tabDetails"/);
   assert.doesNotMatch(page, /Samples between|Median filter|motionMinSamples|motionFilter/, 'the motion filter numbers are not on the page');
   assert.match(page, /value: st\.v \* 10/, 'the status light is typed on the app\'s 0-100 scale and sent as 0-1000');
-  assert.doesNotMatch(page, /Undo \(' \+ s\.previous/, 'no Undo in the merged table');
+  assert.doesNotMatch(page, /text: 'Undo|<strong>Undo<\/strong>/, 'no Undo buttons on the Sensors & tuning tab');
   assert.doesNotMatch(page, /id="tabTuning"/, 'tuning lives on the Sensors tab');
   assert.match(page, /ask\('\/tuning'\)/);
   assert.match(page, /ask\('\/tuning-request', body\)/);

@@ -163,7 +163,7 @@
     <h5 class="card-title mb-1">The panels' dim levels <span class="badge bg-warning text-dark">Experimental</span></h5>
     <p class="small bl-muted mb-2">The panels keep a dim range for each dimmable light: the lowest and highest level it dims to. It exists
       only on the panels (the Brilliant app doesn't show it) and what it does isn't confirmed, so try one light at a time. Needs
-      <strong>Keep the panels in step with the switches</strong> on (Settings tab). <strong>Undo</strong> goes back to the value before the last change.</p>
+      <strong>Keep the panels in step with the switches</strong> on (Settings tab). To go back, type the old value again.</p>
     <div id="bl-dim-result" class="small" style="display: none"></div>
     <div id="bl-panelcopy-box"></div>
   </div>
@@ -1003,12 +1003,10 @@
         box.append(el('p', { class: 'small', text: 'Nothing from the panels yet. Press "Read from the switches and panels" above (the panel agent must be installed again on the Setup tab if it was installed with an older version).' }));
         return;
       }
-      const tuningOf = (address) => (tuning && Array.isArray(tuning.switches) ? tuning.switches.find((t) => t.address === address) : null);
       const tbody = el('tbody');
       for (const s of switches) {
         const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, s.brilliant) })).filter((c) => c.copy);
         if (!known.length || !known.every((c) => c.copy.dimmable)) continue; // only lights that dim
-        const t = tuningOf(s.address);
         const cells = [el('td', {}, el('div', { text: s.name }))];
         for (const [key, label, min, max] of DIM_ROWS) {
           const theirs = known.map((c) => c.copy[key]);
@@ -1027,12 +1025,6 @@
           sync();
           const row = el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, input, apply);
           if (!same) row.append(el('span', { class: 'small text-warning fw-bold', text: known.map((c) => c.name + ': ' + show(c.copy[key])).join(', ') }));
-          const p = t && t.panelPrevious ? t.panelPrevious[key] : null;
-          if (p) {
-            const undo = el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Undo (' + p.value + ')', disabled: tuningBusy });
-            undo.addEventListener('click', async () => { if (await tuningRequest({ action: 'panel-undo', address: s.address, key }, 'bl-dim-result')) await refreshPanelsAfterChange(); });
-            row.append(undo);
-          }
           cells.push(el('td', {}, row));
         }
         tbody.append(el('tr', {}, ...cells));
