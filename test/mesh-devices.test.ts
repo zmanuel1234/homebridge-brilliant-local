@@ -52,6 +52,16 @@ test('resolve: lights from the keys file, companions never lights, default names
   assert.deepEqual(r.problems, []);
 });
 
+test('resolve: a motion sensor without a name is named after its light (or the companion\'s Brilliant name) and follows a rename', () => {
+  const r = resolveMesh(mesh({ lights: [{ address: 31, name: 'Hallway' }], motionSensors: [{ address: 31 }, { address: 35 }, { address: 50 }, { address: 77 }] }), FOUND);
+  assert.deepEqual(r.motionSensors, [
+    { address: 31, name: 'Hallway Motion' },
+    { address: 35, name: 'Upstairs Motion' },
+    { address: 50, name: 'Brilliant switch 50 Motion' },
+    { address: 77, name: 'Brilliant switch 77 Motion' },
+  ]);
+});
+
 test('resolve: the settings rename by address, hide, and add motion sensors', () => {
   const r = resolveMesh(mesh({ lights: [{ address: 50, name: 'Family' }, { address: 60, name: 'By hand' }], motionSensors: [{ address: 35, name: 'Stairs' }], hide: [31], motionAll: true }), FOUND);
   assert.deepEqual(r.lights, [{ address: 50, name: 'Family' }, { address: 60, name: 'By hand' }]);

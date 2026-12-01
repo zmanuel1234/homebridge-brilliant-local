@@ -10,12 +10,18 @@ export interface NamedAddress {
   name: string;
 }
 
+/** A motion sensor from the settings: its name is only kept when it isn't the default, "<the switch's light name> Motion". */
+export interface MotionSensorSetting {
+  address: MeshAddress;
+  name?: string;
+}
+
 export interface MeshSettings {
   enabled: boolean;
   /** The private JSON file with the mesh keys, extracted from a panel. Never part of the plugin. */
   keysFile: string;
   lights: NamedAddress[];
-  motionSensors: NamedAddress[];
+  motionSensors: MotionSensorSetting[];
   /** Switches that only forward their touches to another switch: never sent a command. */
   companions: MeshAddress[];
   /** Add the switches listed in the keys file (the panel extractor writes that list). */
@@ -90,13 +96,15 @@ function text(v: unknown): string | undefined {
   return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
 }
 
-function namedAddresses(raw: unknown, where: string, errors: string[]): NamedAddress[] {
+function namedAddresses(raw: unknown, where: string, errors: string[], nameOptional: true): MotionSensorSetting[];
+function namedAddresses(raw: unknown, where: string, errors: string[]): NamedAddress[];
+function namedAddresses(raw: unknown, where: string, errors: string[], nameOptional = false): MotionSensorSetting[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
     errors.push(`${where} must be a list`);
     return [];
   }
-  const out: NamedAddress[] = [];
+  const out: MotionSensorSetting[] = [];
   const seen = new Set<number>();
   raw.forEach((item: unknown, i) => {
     const at = `${where}[${i}]`;
@@ -111,7 +119,7 @@ function namedAddresses(raw: unknown, where: string, errors: string[]): NamedAdd
       errors.push(`${at}: address must be a whole number from 1 to 32767`);
       return;
     }
-    if (!name) {
+    if (!name && !nameOptional) {
       errors.push(`${at}: name is missing`);
       return;
     }
@@ -120,7 +128,7 @@ function namedAddresses(raw: unknown, where: string, errors: string[]): NamedAdd
       return;
     }
     seen.add(item.address);
-    out.push({ address: item.address, name });
+    out.push(name ? { address: item.address, name } : { address: item.address });
   });
   return out;
 }
@@ -247,7 +255,7 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
       enabled: m.enabled === true,
       keysFile,
       lights: namedAddresses(m.lights, 'mesh.lights', errors),
-      motionSensors: namedAddresses(m.motionSensors, 'mesh.motionSensors', errors),
+      motionSensors: namedAddresses(m.motionSensors, 'mesh.motionSensors', errors, true),
       companions: addresses(m.companions, 'mesh.companions', errors),
       discover: m.discover !== false,
       hide: addresses(m.hide, 'mesh.hide', errors),

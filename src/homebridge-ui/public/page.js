@@ -457,7 +457,7 @@
     badge(3, m.enabled === true && m.keysFile ? 'ok' : 'todo', list.length + ' found' + (visible < list.length ? ', ' + (list.length - visible) + ' hidden' : ''));
     if (m.enabled !== true || !m.keysFile) box.append(el('div', { class: 'alert alert-warning mb-2', text: 'The switches are found but not turned on yet: set up a panel with "Read my switches" ticked, or turn on "Enable the mesh switches" on the Settings tab and set the keys file.' }));
     if (m.discover === false) box.append(el('div', { class: 'alert alert-warning mb-2', text: '"Add the switches listed in the keys file" is off on the Settings tab: only the lights listed there by hand are added.' }));
-    box.append(el('p', { class: 'bl-muted mb-1', text: 'Each switch with a light becomes a dimmable light in Home. Companions (extra switches for a light on another switch) never get a light of their own, but their motion sensor can be shown.' }));
+    box.append(el('p', { class: 'bl-muted mb-1', text: 'Each switch with a light becomes a dimmable light in Home. Companions (extra switches for a light on another switch) never get a light of their own, but their motion sensor can be shown. These are the starting names; a name you change in the Home app is kept there.' }));
 
     const table = el('table', { class: 'table table-sm align-middle mb-0' });
     const scroll = el('div', { class: 'table-responsive' }, table);
@@ -475,7 +475,7 @@
       const silent = s.motion === false;
       const motionOn = (m.motionAll === true && !silent) || motion.has(s.address);
       const motionBox = el('input', { type: 'checkbox', class: 'form-check-input', checked: motionOn, disabled: m.motionAll === true || (silent && !motionOn), 'aria-label': 'Motion sensor for ' + appName });
-      motionBox.addEventListener('change', () => save((c) => edits.setMotion(c, s.address, motionBox.checked, lightName)));
+      motionBox.addEventListener('change', () => save((c) => edits.setMotion(c, s.address, motionBox.checked)));
       // Its name, companions included, once it's shown
       const motionName = motionOn
         ? el('input', { type: 'text', class: 'form-control form-control-sm mt-1', value: motion.get(s.address) || lightName + ' Motion', placeholder: lightName + ' Motion', 'aria-label': 'Motion sensor name for ' + appName })

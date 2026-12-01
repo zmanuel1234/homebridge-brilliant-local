@@ -63,7 +63,7 @@
           },
           "lights": {
             "title": "Light names",
-            "description": "Rename a light by its address, or add a switch the keys file doesn't list. The Setup tab fills this in.",
+            "description": "Rename a light by its address, or add a switch the keys file doesn't list. The Setup tab edits this same list: a light you haven't renamed has no entry and is called what the Brilliant app calls it.",
             "type": "array",
             "items": {
               "type": "object",
@@ -85,7 +85,7 @@
           },
           "motionSensors": {
             "title": "Motion sensors",
-            "description": "Shown in Home, by switch address, with their names. The Setup tab fills this in.",
+            "description": "Motion sensors shown in Home, by switch address. The Setup tab edits this same list. Without a name a sensor is called the light's name with \"Motion\" after it.",
             "type": "array",
             "items": {
               "type": "object",
@@ -98,7 +98,7 @@
                   "maximum": 32767
                 },
                 "name": {
-                  "title": "Name",
+                  "title": "Name (optional)",
                   "type": "string"
                 }
               }
@@ -273,56 +273,66 @@
           "listItems": 0
         },
         {
-          "key": "mesh.lights",
-          "type": "array",
-          "buttonText": "Add or rename a light",
+          "type": "fieldset",
+          "title": "Names by address (the Setup tab edits the same lists)",
+          "expandable": true,
           "condition": {
             "functionBody": "return !!(model.mesh && model.mesh.enabled);"
           },
           "items": [
-            {
-              "type": "flex",
-              "flex-flow": "row wrap",
-              "items": [
-                {
-                  "key": "mesh.lights[].address",
-                  "type": "number",
-                  "flex": "0 0 7rem"
-                },
-                {
-                  "key": "mesh.lights[].name",
-                  "flex": "1 1 12rem"
-                }
-              ]
-            }
-          ],
-          "listItems": 0
-        },
-        {
-          "key": "mesh.motionSensors",
-          "type": "array",
-          "buttonText": "Add or rename a motion sensor",
-          "condition": {
-            "functionBody": "return !!(model.mesh && model.mesh.enabled);"
+          {
+            "key": "mesh.lights",
+            "type": "array",
+            "buttonText": "Add or rename a light",
+            "condition": {
+              "functionBody": "return !!(model.mesh && model.mesh.enabled);"
+            },
+            "items": [
+              {
+                "type": "flex",
+                "flex-flow": "row wrap",
+                "items": [
+                  {
+                    "key": "mesh.lights[].address",
+                    "type": "number",
+                    "flex": "0 0 7rem"
+                  },
+                  {
+                    "key": "mesh.lights[].name",
+                    "flex": "1 1 12rem"
+                  }
+                ]
+              }
+            ],
+            "listItems": 0
           },
-          "items": [
-            {
-              "type": "flex",
-              "flex-flow": "row wrap",
-              "items": [
-                {
-                  "key": "mesh.motionSensors[].address",
-                  "type": "number",
-                  "flex": "0 0 7rem"
-                },
-                {
-                  "key": "mesh.motionSensors[].name",
-                  "flex": "1 1 12rem"
-                }
-              ]
-            }
-          ],
-          "listItems": 0
+          {
+            "key": "mesh.motionSensors",
+            "type": "array",
+            "buttonText": "Add or rename a motion sensor",
+            "condition": {
+              "functionBody": "return !!(model.mesh && model.mesh.enabled);"
+            },
+            "items": [
+              {
+                "type": "flex",
+                "flex-flow": "row wrap",
+                "items": [
+                  {
+                    "key": "mesh.motionSensors[].address",
+                    "type": "number",
+                    "flex": "0 0 7rem"
+                  },
+                  {
+                    "key": "mesh.motionSensors[].name",
+                    "flex": "1 1 12rem"
+                  }
+                ]
+              }
+            ],
+            "listItems": 0
+          }
+          ]
         },
         {
           "key": "mesh.companions",
