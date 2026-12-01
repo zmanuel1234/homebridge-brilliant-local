@@ -180,7 +180,9 @@ def find_mesh_light(device, name):
             return None, 'the name "%s" matches several differently written mesh names' % name
         lights = loose
     if not lights:
-        return None, 'the panel has no mesh light called "%s"' % name
+        have = sorted({n.strip() for _pid, p, n in entries if n.strip() and all(
+            k in (getattr(p, 'variables', None) or {}) for k in MESH_LIGHT_KEYS)})[:12]
+        return None, 'the panel has no mesh light called "%s" (its mesh lights: %s)' % (name, ', '.join(have) or 'none')
     # A switch can be listed next to its light under one name: the light is the one with the light variables.
     ok = []
     for pid, p, _n in lights:
