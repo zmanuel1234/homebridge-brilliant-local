@@ -55,9 +55,26 @@
     // Changed on the Settings tab: the command and the check follow it.
     if (((config.mesh && config.mesh.adapter) || 'builtin') !== adapterBefore) refresh();
   });
+  // Redraws a box and puts the keyboard back on the same control (by its place in the box), with
+  // the caret: a change saved from one field redraws the box just as the next field is clicked or
+  // tabbed to, and without this that field would lose the keyboard.
+  const focusables = (box) => [...box.querySelectorAll('input, select, textarea, button')];
+  function keepFocus(box, draw) {
+    const a = document.activeElement;
+    const i = a && box.contains(a) ? focusables(box).indexOf(a) : -1;
+    const caret = i >= 0 && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null;
+    draw();
+    const n = i >= 0 ? focusables(box)[i] : null;
+    if (n) {
+      n.focus();
+      if (caret) { try { n.setSelectionRange(caret[0], caret[1]); } catch { /* a type with no caret */ } }
+    }
+  }
   async function save(change) {
     change(config);
     await homebridge.updatePluginConfig([config]);
+    // Homebridge keeps these in the form until its Save button is pressed (it has no "unsaved" marker of its own).
+    $('bl-unsaved').style.display = 'block';
     renderPanels();
     renderSwitches();
   }
@@ -179,7 +196,8 @@
   };
 
   let searched = []; // the addresses the last search found, for its message
-  function renderPanels() {
+  const renderPanels = () => keepFocus($('bl-panels'), drawPanels);
+  function drawPanels() {
     if (searched.length) {
       const notSet = searched.filter((h) => !devices().some((d) => d && d.host === h)).length;
       message($('bl-find-result'), true, 'Found ' + searched.length + ' panel(s)' + (notSet ? ', ' + notSet + ' not set up yet.' : ', all set up.'));
@@ -204,11 +222,8 @@
     const r = row(host);
     const state = live.get(host);
     const other = found.find((f) => f.host === host && f.home > 1);
-    const facts = [];
-    if (device) facts.push(state ? (state.agent ? 'agent running' : 'agent not answering') : 'checking…');
-    else facts.push('not set up');
-    if (state && state.rootSsh) facts.push('Root SSH is ON: turn it off in the Brilliant app when you\'re done');
-    if (other) facts.push('belongs to another Brilliant home');
+    // The badges say the rest; this is what to do about Root SSH.
+    const todo = state && state.rootSsh ? 'turn it off in the Brilliant app when you\'re done' : '';
 
     // The name follows the settings (it may be changed on the Settings tab) until typed here.
     if (!r.typed) {
@@ -289,7 +304,15 @@
     });
 
     if (remove) {
+      // Two clicks: the first asks, the second removes (the row is redrawn, and so reset, by almost anything).
+      let armed = false;
       remove.addEventListener('click', async () => {
+        if (!armed) {
+          armed = true;
+          remove.textContent = 'Really remove? Click again';
+          setTimeout(() => { armed = false; remove.textContent = 'Remove agent'; }, 6000);
+          return;
+        }
         if (!r.password && !saved) {
           say(false, 'Enter the panel\'s root password first.');
           return;
@@ -312,8 +335,8 @@
       el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-1' },
         el('strong', { text: host }), el('span', { class: 'badge ' + state1[0], text: state1[1] }),
         state && state.rootSsh ? el('span', { class: 'badge bg-warning text-dark', text: 'Root SSH on' }) : null,
-        other ? el('span', { class: 'badge bg-secondary', text: 'Another home' }) : null,
-        el('span', { class: 'small bl-muted', text: facts.slice(1).join(' · ') })),
+        other ? el('span', { class: 'badge bg-secondary', title: 'This panel belongs to another Brilliant home', text: 'Another home' }) : null,
+        el('span', { class: 'small bl-muted', text: todo })),
       el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, name, pw, go, remove, forget),
       el('div', { class: 'form-check small mt-1' }, rememberBox, el('label', { class: 'form-check-label', for: 'bl-remember-' + host, text: 'Remember the password on this computer (a private file in Homebridge\'s storage; the page never shows it)' })),
       el('div', { class: 'form-check small mt-1' }, read, el('label', { class: 'form-check-label', for: 'bl-read-' + host, text: 'Read my switches from this panel (needed once; again after adding or renaming switches in the Brilliant app)' })),
@@ -372,14 +395,15 @@
   $('bl-add').addEventListener('click', () => {
     const host = $('bl-add-host').value.trim();
     if (!host) return;
-    if (!found.some((f) => f.host === host) && !devices().some((d) => d.host === host)) found.push({ host, home: 0 });
+    if (!found.some((f) => f.host === host) && !devices().some((d) => d && d.host === host)) found.push({ host, home: 0 });
     $('bl-add-host').value = '';
     renderPanels();
   });
 
   // ---------------------------------------------------------------- switches
 
-  function renderSwitches() {
+  const renderSwitches = () => keepFocus($('bl-switches'), drawSwitches);
+  function drawSwitches() {
     const box = $('bl-switches');
     box.replaceChildren();
     const list = status.switches;
@@ -471,7 +495,13 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // When one Apply has two changes to make, they go one after the other with a pause between (not as one command).
   const PAUSE_BETWEEN_WRITES_MS = 2500;
-  const limitsSay = (ok, text) => message($('bl-limits-result'), ok, text);
+  const limitsSay = (ok, text, kind) => message($('bl-limits-result'), ok, text, kind);
+  // The long waits for the plugin show a line with the seconds so far and a Cancel button, not Homebridge's blocking spinner.
+  let cancelWait = false;
+  const waitText = (since) => 'Waiting for the plugin… ' + Math.round((Date.now() - since) / 1000) + ' s';
+  const CANCELLED = "Stopped waiting. The plugin may still finish it: press the read button again to see.";
+  for (const b of document.querySelectorAll('.bl-cancel')) b.addEventListener('click', () => { cancelWait = true; });
+  const showCancel = () => { for (const b of document.querySelectorAll('.bl-cancel')) b.style.display = limitsBusy || tuningBusy || detailsBusy ? '' : 'none'; };
   const whole = (v) => (v === '' || v === null || v === undefined ? NaN : Number(v));
   const limitsOk = (low, high) => Number.isInteger(low) && Number.isInteger(high) && low >= 0 && high <= 100 && low < high;
 
@@ -485,15 +515,18 @@
   async function limitsRequest(body) {
     if (limitsBusy) return;
     limitsBusy = true;
+    cancelWait = false;
     limitsSay(true, '', 'info');
     renderLimits();
-    homebridge.showSpinner();
     try {
       const sent = await ask('/limits-request', body);
       if (!sent.ok) return limitsSay(false, sent.message);
-      const end = Date.now() + 90000;
+      const since = Date.now();
+      const end = since + 90000;
       while (Date.now() < end) {
+        limitsSay(true, waitText(since), 'info');
         await sleep(1000);
+        if (cancelWait) return limitsSay(false, CANCELLED);
         const answer = await ask('/limits');
         if (!answer.ok || !answer.state) continue;
         limits = answer.state;
@@ -506,7 +539,6 @@
       }
       limitsSay(false, "The plugin didn't answer. It has to be running with the mesh switches turned on (Setup tab), and the Bluetooth radio service up.");
     } finally {
-      homebridge.hideSpinner();
       limitsBusy = false;
       renderLimits();
     }
@@ -516,10 +548,12 @@
   const appLevel = (raw) => (raw === null || raw === undefined ? null : Math.round(raw) / 10);
 
   // One table for the motion thresholds and the status light, with one Apply per switch; under each switch, what the panels hold.
-  function renderLimits() {
+  const renderLimits = () => keepFocus($('bl-limits'), drawLimits);
+  function drawLimits() {
     const box = $('bl-limits');
     box.textContent = '';
     const busy = limitsBusy || tuningBusy || detailsBusy;
+    showCancel();
     $('bl-limits-read').disabled = busy;
     $('bl-limits-when').textContent = limits && limits.updated ? 'Updated ' + new Date(limits.updated).toLocaleString() : '';
     const sensors = limits && Array.isArray(limits.sensors) ? limits.sensors : [];
@@ -538,6 +572,7 @@
       const low = field(typed.low, 'No motion below');
       const high = field(typed.high, 'Motion above');
       const apply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
+      const hint = el('div', { class: 'small text-danger' });
 
       // ---- the status light (the app's 0-100 scale)
       const t = tuningOf(s.address);
@@ -556,7 +591,7 @@
         const ledChanged = led.value !== '' && Math.round(v * 10) !== rawNow;
         const limitsFine = !limitsChanged || limitsOk(l, h);
         const ledFine = led.value === '' || (Number.isInteger(v) && v >= 0 && v <= 100);
-        return { l, h, v, limitsChanged, ledChanged, ok: (limitsChanged || ledChanged) && limitsFine && ledFine };
+        return { l, h, v, limitsChanged, ledChanged, limitsFine, ledFine, ok: (limitsChanged || ledChanged) && limitsFine && ledFine };
       };
       const sync = () => {
         const st = state();
@@ -564,6 +599,7 @@
         else limitEdits.delete(s.address);
         if (st.ledChanged) tuningEdits.set(ledId, st.v); else tuningEdits.delete(ledId);
         apply.disabled = busy || !st.ok;
+        hint.textContent = !st.limitsFine ? 'No motion below must be a whole number below Motion above (0 to 100).' : !st.ledFine ? 'The status light is a whole number from 0 to 100.' : '';
       };
       low.addEventListener('input', sync);
       high.addEventListener('input', sync);
@@ -578,7 +614,7 @@
       });
       sync();
 
-      const name = el('td', {}, el('div', { text: s.name }));
+      const name = el('td', {}, el('div', { text: s.name }), hint);
       if (s.companion) name.append(el('div', { class: 'small bl-muted', text: 'companion switch' }));
       if (s.error) name.append(el('div', { class: 'small text-danger', text: "Didn't answer the last time it was asked" + (s.read ? ' (last read ' + new Date(s.read).toLocaleString() + ')' : '') + '.' }));
       tbody.append(el('tr', { class: 'border-bottom-0' }, name,
@@ -605,7 +641,7 @@
           const text = same ? shown(theirs[0]) : known.map((c) => c.name + ' ' + shown(c.copy[key])).join(', ');
           const differs = mine !== null && mine !== undefined && (!same || theirs[0] !== mine);
           if (differs) differing.push([key, mine]);
-          line.append(el('span', { class: differs ? 'text-warning fw-bold' : 'bl-muted', text: (i ? ' · ' : '') + label + ' ' + text }));
+          line.append(el('span', { class: differs ? 'bl-differs' : 'bl-muted', text: (i ? ' · ' : '') + label + ' ' + text }));
         });
         if (differing.length) {
           const fix = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0 ms-2', text: "Copy the switch's values", disabled: busy });
@@ -626,7 +662,9 @@
   // One button reads the switches' thresholds, their status lights and the panels' copies.
   $('bl-limits-read').addEventListener('click', async () => {
     await limitsRequest({ action: 'read' });
+    if (cancelWait) return; // Cancel stops the whole read, not just the step it was clicked in
     await tuningRequest({ action: 'read' });
+    if (cancelWait) return;
     await detailsRequest();
     renderLimits();
   });
@@ -637,7 +675,7 @@
   // { updated, panels: [{ name, read, error, details: { sensor, temps } }], switches: [{ address, name, companion, values, read, error }], result }
   let details = null;
   let detailsBusy = false;
-  const detailsSay = (ok, text) => message($('bl-details-result'), ok, text);
+  const detailsSay = (ok, text, kind) => message($('bl-details-result'), ok, text, kind);
   const SWITCH_COLUMNS = [
     ['motionLow', 'No motion below'], ['motionHigh', 'Motion above'], ['motionScore', 'Level now'], ['motionDetected', 'Motion now'],
     ['temperature', 'Internal temperature (raw)'], ['led', 'Status light'],
@@ -661,25 +699,25 @@
     renderDetails();
     // Not while someone is typing in one of the tables: a redraw would take their cursor away.
     const a = document.activeElement;
-    if (!(a && a.tagName === 'INPUT' && (($('bl-limits') && $('bl-limits').contains(a)) || ($('bl-panelcopy-box') && $('bl-panelcopy-box').contains(a))))) {
-      renderLimits();
-      renderDimLevels();
-    }
+    if (!(a && a.tagName === 'INPUT' && ($('bl-limits').contains(a) || $('bl-panelcopy-box').contains(a)))) renderSensors();
   }
 
   async function detailsRequest() {
     if (detailsBusy) return;
     detailsBusy = true;
+    cancelWait = false;
     detailsSay(true, '');
     renderDetails();
     renderLimits();
-    homebridge.showSpinner();
     try {
       const sent = await ask('/details-request');
       if (!sent.ok) return detailsSay(false, sent.message);
-      const end = Date.now() + 180000;
+      const since = Date.now();
+      const end = since + 180000;
       while (Date.now() < end) {
+        detailsSay(true, waitText(since), 'info');
         await sleep(1500);
+        if (cancelWait) return detailsSay(false, CANCELLED);
         const answer = await ask('/details');
         if (!answer.ok || !answer.state) continue;
         details = answer.state;
@@ -689,7 +727,6 @@
       }
       detailsSay(false, "The plugin didn't answer. It has to be running, with the mesh switches or a panel turned on (Setup tab).");
     } finally {
-      homebridge.hideSpinner();
       detailsBusy = false;
       renderDetails();
       renderLimits();
@@ -763,46 +800,48 @@
   let tuning = null;
   let tuningBusy = false;
   const tuningEdits = new Map(); // address:key -> typed
-  const tuningSay = (ok, text, target) => message($(target || 'bl-tuning-result'), ok, text);
+  const tuningSay = (ok, text, target, kind) => message($(target || 'bl-tuning-result'), ok, text, kind);
 
   async function loadTuning() {
     const answer = await ask('/tuning');
     if (answer.ok) tuning = answer.state;
-    renderTuning();
+    renderSensors();
   }
 
   async function tuningRequest(body, target) {
     if (tuningBusy) return;
     tuningBusy = true;
+    cancelWait = false;
     tuningSay(true, '', target);
-    renderTuning();
-    homebridge.showSpinner();
+    renderSensors();
     try {
       const sent = await ask('/tuning-request', body);
       if (!sent.ok) return tuningSay(false, sent.message, target);
-      const end = Date.now() + 120000;
+      const since = Date.now();
+      const end = since + 120000;
       while (Date.now() < end) {
+        tuningSay(true, waitText(since), target, 'info');
         await sleep(1000);
+        if (cancelWait) return tuningSay(false, CANCELLED, target);
         const answer = await ask('/tuning');
         if (!answer.ok || !answer.state) continue;
         tuning = answer.state;
         const r = tuning.result;
         if (r && r.id === sent.id) {
-          if (r.ok && body.address !== undefined && (body.action === 'set' || body.action === 'undo')) tuningEdits.delete(body.address + ':' + body.key);
-          if (r.ok && (body.action === 'panel-set' || body.action === 'panel-undo')) tuningEdits.delete('panel:' + body.address + ':' + body.key);
+          if (r.ok && body.address !== undefined && body.action === 'set') tuningEdits.delete(body.address + ':' + body.key);
+          if (r.ok && body.action === 'panel-set') tuningEdits.delete('panel:' + body.address + ':' + body.key);
           tuningSay(r.ok, r.message, target);
           return r.ok;
         }
       }
       tuningSay(false, "The plugin didn't answer. It has to be running with the mesh switches turned on (Setup tab), and the Bluetooth radio service up.", target);
     } finally {
-      homebridge.hideSpinner();
       tuningBusy = false;
-      renderTuning();
+      renderSensors();
     }
   }
 
-  function renderTuning() {
+  function renderSensors() {
     renderLimits();
     renderDimLevels();
   }
@@ -810,8 +849,7 @@
   // After a change the plugin re-reads the panels itself: wait for that, then redraw.
   async function refreshPanelsAfterChange() {
     await loadDetailsAfterChange();
-    renderLimits();
-    renderDimLevels();
+    renderSensors();
   }
 
   // ---------------------------------------------------------------- the panels' copy of each switch (experimental writes)
@@ -839,11 +877,12 @@
       dimMin: dimmable ? num(light, 'minimum_dim_level') : null, dimMax: dimmable ? num(light, 'maximum_dim_level') : null, dimmable };
   }
 
-  const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest dim level', 500, 1000]];
+  // The panels' own units (0-1000), not the app's 0-100 used for the thresholds and the status light.
+const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest dim level', 500, 1000]];
 
-  function renderDimLevels() {
+  const renderDimLevels = () => keepFocus($('bl-panelcopy-box'), drawDimLevels);
+  function drawDimLevels() {
     const box = $('bl-panelcopy-box');
-    if (!box) return;
     box.textContent = '';
     const switches = details && Array.isArray(details.switches) ? details.switches : [];
     const panels = details && Array.isArray(details.panels) ? details.panels : [];
@@ -855,7 +894,8 @@
     for (const s of switches) {
       const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, s.brilliant) })).filter((c) => c.copy);
       if (!known.length || !known.every((c) => c.copy.dimmable)) continue; // only lights that dim
-      const cells = [el('td', {}, el('div', { text: s.name }))];
+      const hint = el('div', { class: 'small text-danger' });
+      const cells = [el('td', {}, el('div', { text: s.name }), hint)];
       const fields = [];
       for (const [key, label, min, max] of DIM_ROWS) {
         const theirs = known.map((c) => c.copy[key]);
@@ -865,7 +905,7 @@
         const typed = tuningEdits.has(id) ? tuningEdits.get(id) : current;
         const input = el('input', { type: 'number', min, max, step: 1, class: 'form-control form-control-sm', style: 'width: 6rem', value: typed === null || typed === undefined ? '' : String(typed), placeholder: same ? 'not read' : 'differs', 'aria-label': label + ' of ' + s.name, disabled: tuningBusy });
         const cell = el('td', {}, input);
-        if (!same) cell.append(el('div', { class: 'small text-warning fw-bold', text: known.map((c) => c.name + ': ' + show(c.copy[key])).join(', ') }));
+        if (!same) cell.append(el('div', { class: 'small bl-differs', text: known.map((c) => c.name + ': ' + show(c.copy[key])).join(', ') }));
         fields.push({ key, min, max, id, input, current, same });
         cells.push(cell);
       }
@@ -879,6 +919,7 @@
         }
         const todo = changes();
         apply.disabled = tuningBusy || !todo.length || !todo.every(valid);
+        hint.textContent = todo.every(valid) ? '' : 'Whole numbers: lowest 0 to 500, highest 500 to 1000.';
       };
       for (const f of fields) f.input.addEventListener('input', sync);
       apply.addEventListener('click', async () => {
@@ -899,18 +940,22 @@
       return;
     }
     box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
-      el('thead', {}, el('tr', {}, el('th', { text: 'Light' }), ...DIM_ROWS.map((r) => el('th', { text: r[1] })), el('th', {}))), tbody)));
+      el('thead', {}, el('tr', {}, el('th', { text: 'Light' }), ...DIM_ROWS.map((r) => el('th', { text: r[1] + ' (' + r[2] + '–' + r[3] + ')' })), el('th', {}))), tbody)));
   }
 
   // Tabs: Setup and Sensors (each a card alone, so the page stays short) and Settings (the settings form alone).
   // The form shows the settings as the card left them, saved or not.
   let tab = 'setup';
+  const TABS = ['setup', 'sensors', 'details', 'settings'];
+  const tabButton = (name) => $('tab' + name[0].toUpperCase() + name.slice(1));
   function showTab(which) {
     tab = which;
-    $('tabSetup').classList.toggle('active', which === 'setup');
-    $('tabSensors').classList.toggle('active', which === 'sensors');
-    $('tabDetails').classList.toggle('active', which === 'details');
-    $('tabSettings').classList.toggle('active', which === 'settings');
+    for (const name of TABS) {
+      const b = tabButton(name);
+      b.classList.toggle('active', which === name);
+      b.setAttribute('aria-selected', String(which === name));
+      b.tabIndex = which === name ? 0 : -1; // arrow keys move between the tabs
+    }
     $('bl-setup').classList.toggle('d-none', which !== 'setup');
     $('bl-sensors').classList.toggle('d-none', which !== 'sensors');
     $('bl-details').classList.toggle('d-none', which !== 'details');
@@ -920,6 +965,14 @@
     if (which === 'settings') homebridge.showSchemaForm();
     else homebridge.hideSchemaForm();
   }
+  $('bl-tabs').addEventListener('keydown', (e) => {
+    const i = TABS.indexOf(tab);
+    const to = { ArrowRight: (i + 1) % TABS.length, ArrowLeft: (i + TABS.length - 1) % TABS.length, Home: 0, End: TABS.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    showTab(TABS[to]);
+    tabButton(TABS[to]).focus();
+  });
   $('tabSetup').addEventListener('click', () => showTab('setup'));
   $('tabSensors').addEventListener('click', () => showTab('sensors'));
   $('tabDetails').addEventListener('click', () => showTab('details'));
