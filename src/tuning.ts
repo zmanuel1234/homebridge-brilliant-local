@@ -1,5 +1,5 @@
-// The Tuning tab's side of the plugin: three experimental per-switch settings (the status light's
-// brightness and the two motion filter numbers). One switch and one setting at a time; the
+// The Tuning tab's side of the plugin: an experimental per-switch setting (the status light's
+// brightness). One switch and one setting at a time; the
 // switch's present value is read first (nothing is written if it doesn't answer), the change is
 // read back and put back if it didn't take, and the value before it is kept for an undo.
 //
@@ -13,15 +13,13 @@ import { join } from 'node:path';
 import { REQUEST_MAX_AGE_MS, takeRequestText, writePrivate, type LimitsSensor } from './limits.js';
 import type { MeshClient } from './mesh/client.js';
 import { isPanelKey, panelValueProblem, type CopyResult, type PanelKey } from './panelCopies.js';
-import { PROP_MOTION_MEDIAN_FILTER, PROP_MOTION_MIN_SAMPLES, PROP_STATUS_LIGHT_MAX_BRIGHTNESS, WRITABLE_RANGES } from './mesh/messages.js';
+import { PROP_STATUS_LIGHT_MAX_BRIGHTNESS, WRITABLE_RANGES } from './mesh/messages.js';
 
 export const TUNING_FILE = 'device-tuning.json';
 export const TUNING_REQUEST_FILE = 'tuning-request.json';
 
 export const TUNABLES = [
   { key: 'led', id: PROP_STATUS_LIGHT_MAX_BRIGHTNESS, label: 'Status light brightness' },
-  { key: 'motionMinSamples', id: PROP_MOTION_MIN_SAMPLES, label: 'Motion: samples between updates' },
-  { key: 'motionFilter', id: PROP_MOTION_MEDIAN_FILTER, label: 'Motion: median filter size' },
 ] as const;
 export type TunableKey = (typeof TUNABLES)[number]['key'];
 const KEYS = new Set<string>(TUNABLES.map((t) => t.key));

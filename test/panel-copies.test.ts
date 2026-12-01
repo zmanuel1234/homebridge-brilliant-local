@@ -126,10 +126,6 @@ test('tuning: the status light also goes to the panels\' copy; a copy that fails
     assert.equal(bad.ok, false);
     assert.match(bad.message, /The switch was changed\. The panels' copy was not changed/);
     assert.equal(t.mesh.switches.get(52)!.properties![0x07], 200);
-    // The motion filter has no copy on the panels.
-    t.writes.length = 0;
-    await t.send({ action: 'set', address: 52, key: 'motionFilter', value: 3 });
-    assert.deepEqual(t.writes, []);
   } finally {
     t.tuning.stop();
   }

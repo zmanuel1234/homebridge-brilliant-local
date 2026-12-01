@@ -46,17 +46,16 @@ function setup() {
   return { mesh, tuning, dir, state, send };
 }
 
-test('tuning: only the three settings, each within its range', () => {
+test('tuning: only the status light, within its range (the motion filter numbers are not changed any more)', () => {
   assert.equal(tuningProblem('led', 500), null);
-  assert.equal(tuningProblem('motionFilter', 9), null);
-  for (const [k, v] of [['led', 1001], ['led', -1], ['motionMinSamples', 0], ['motionFilter', 10], ['motionFilter', 1.5], ['led', 'x'], ['doubleTap', 1], ['reboot', 1]]) assert.ok(tuningProblem(k, v), `${k}=${v}`);
+  for (const [k, v] of [['led', 1001], ['led', -1], ['motionMinSamples', 5], ['motionFilter', 3], ['led', 'x'], ['doubleTap', 1], ['reboot', 1]]) assert.ok(tuningProblem(k, v), `${k}=${v}`);
 });
 
 test('tuning request: only a valid, recent one is taken', () => {
   const now = 1_000_000;
   const ok = { id: 'a-1', at: now, action: 'set', address: 52, key: 'led', value: 300 };
   assert.deepEqual(parseTuningRequest(JSON.stringify(ok), now), ok);
-  const bad: unknown[] = ['nope', null, { ...ok, at: now - 61_000 }, { ...ok, id: '../x' }, { ...ok, key: 'doubleTap' }, { ...ok, value: 5000 }, { ...ok, address: 0 }, { ...ok, action: 'write' }, { id: 'a', at: now, action: 'undo', address: 52, key: 'led' }];
+  const bad: unknown[] = ['nope', null, { ...ok, at: now - 61_000 }, { ...ok, id: '../x' }, { ...ok, key: 'doubleTap' }, { ...ok, key: 'motionFilter', value: 3 }, { ...ok, key: 'motionMinSamples', value: 5 }, { ...ok, value: 5000 }, { ...ok, address: 0 }, { ...ok, action: 'write' }, { id: 'a', at: now, action: 'undo', address: 52, key: 'led' }];
   for (const r of bad) assert.equal(parseTuningRequest(typeof r === 'string' ? r : JSON.stringify(r), now), null, JSON.stringify(r));
 });
 
@@ -65,7 +64,7 @@ test('tuning: read, set (read back), and undo to the value before', async () => 
   mesh.addSwitch(52, { properties: { 0x07: 500, 0x20: 50, 0x50: 1 } });
   tuning.start();
   assert.equal((await send({ action: 'read' })).ok, true);
-  assert.deepEqual([state().switches[0].values.led, state().switches[0].values.motionMinSamples, state().switches[0].values.motionFilter], [500, 50, 1]);
+  assert.deepEqual(state().switches[0].values, { led: 500 });
   const set = await send({ action: 'set', address: 52, key: 'led', value: 200 });
   assert.equal(set.ok, true, set.message);
   assert.equal(mesh.switches.get(52)!.properties![0x07], 200);
@@ -87,11 +86,11 @@ test('tuning: a switch that does not answer is left alone; one that ignores the 
   mesh.switches.get(52)!.silent = false;
   mesh.switches.get(52)!.properties = { 0x07: 500, 0x20: 50, 0x50: 1 };
   mesh.switches.get(52)!.ignoreSets = true;
-  const ignored = await send({ action: 'set', address: 52, key: 'motionFilter', value: 3 });
+  const ignored = await send({ action: 'set', address: 52, key: 'led', value: 300 });
   assert.equal(ignored.ok, false);
-  assert.match(ignored.message, /kept 1|put back/);
-  assert.equal(mesh.switches.get(52)!.properties![0x50], 1, 'the switch still has what it had');
-  assert.equal(state().switches[0].previous.motionFilter, undefined, 'a change that did not take is not recorded for undo');
+  assert.match(ignored.message, /kept 500|put back/);
+  assert.equal(mesh.switches.get(52)!.properties![0x07], 500, 'the switch still has what it had');
+  assert.equal(state().switches[0].previous.led, undefined, 'a change that did not take is not recorded for undo');
   tuning.stop();
 });
 
