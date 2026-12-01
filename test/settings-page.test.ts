@@ -194,6 +194,30 @@ test('report: versions, radio, settings and switches; never tokens, keys, passwo
   assert.match(text, /panel 1: agent answers on port 38765, Root SSH off; token set; motion on/);
   assert.match(text, /panel 2: address not valid; token missing or not valid/);
   for (const secret of [token, '192.0.2.10', '1111111111', '2222222222', storagePath]) assert.ok(!text.includes(secret), `no ${secret}`);
+  assert.match(text, /\nDetails: not read yet$/, 'before the plugin has read anything');
+});
+
+test('report: the Details tab\'s readings are in it as numbers, with any address taken out of an error', async () => {
+  const { routes, storagePath } = setup();
+  mkdirSync(join(storagePath, 'brilliant-local'));
+  writeFileSync(join(storagePath, 'brilliant-local', 'device-details.json'), JSON.stringify({
+    updated: '2026-12-01T10:00:00.000Z',
+    panels: [
+      { name: 'Hall panel', read: '2026-12-01T10:00:00.000Z', details: { sensor: { low: 14, high: 25, level: 7, levelOn: true, screen: true, lights: false }, temps: { cpu: 51.2, faceplateMin: 30.1, faceplateMax: 36.4, modules: [{ name: 'wifi', c: 44 }] }, meshLights: [], meshAll: [{ name: 'x', id: 'switch_config:abcdef0123456789', device: 'ble_mesh', vars: [{ k: 'secret', v: 'do-not-copy', s: false }] }] } },
+      { name: 'Kitchen', read: null, error: 'connect ECONNREFUSED 192.0.2.77:38765' },
+    ],
+    switches: [
+      { address: 31, name: 'Hall', companion: false, brilliant: null, values: { motionLow: 14, motionHigh: 25, motionScore: 7, motionDetected: false, temperature: 312, led: 500 }, read: null },
+      { address: 33, name: 'Side', companion: true, brilliant: null, values: { motionLow: null }, read: null, error: 'no answer from fe80::1:2:3' },
+    ],
+  }));
+  const text = String((await routes.report({ config: {} })).report);
+  assert.match(text, /Details \(read 2026-12-01T10:00:00\.000Z\):/);
+  assert.match(text, /panel Hall panel: motion 14\/25, level 7, reporting yes; cpu 51\.2 C, faceplate 30\.1 to 36\.4 C, 1 module\(s\); 0 light\(s\) with stored thresholds/);
+  assert.match(text, /panel Kitchen: nothing read; error: connect ECONNREFUSED <address>:38765/);
+  assert.match(text, /switch 31 Hall: motionLow 14, motionHigh 25, motionScore 7, motionDetected no, temperature 312, led 500/);
+  assert.match(text, /switch 33 Side \(companion\): motionLow -, .*error: no answer from <address>/);
+  for (const secret of ['192.0.2.77', 'fe80::1:2:3', 'do-not-copy', 'abcdef0123456789']) assert.ok(!text.includes(secret), `no ${secret}`);
 });
 
 test('set up a panel: when the agent fails after the switches were read, the keys file is still returned to be saved', async () => {
@@ -449,6 +473,11 @@ test('settings page: tabs are real tabs, the long waits show no blocking spinner
   // The page is tabs now: no text sends people to a "Setup card" or a "Tuning tab" that isn't there.
   const schemaText = readFileSync(join(root, 'config.schema.json'), 'utf8');
   for (const text of [html, script, schemaText]) assert.doesNotMatch(text, /Setup card|Tuning tab/);
+  assert.match(script, /remember: false, rememberTouched: false/, 'a panel\'s password is not kept unless asked (or one is already kept)');
+  assert.match(script, /el\('details', \{ class: 'mt-2' \}\);\n\s+const gist/, 'each panel on the Details tab is a fold');
+  assert.match(html, /id="bl-problem"/);
+  const schema = JSON.parse(schemaText) as { schema: { properties: { mesh: { properties: { pollSeconds: Record<string, unknown> } } } } };
+  assert.deepEqual(schema.schema.properties.mesh.properties.pollSeconds.not, { minimum: 1, maximum: 29 }, 'the form rejects the poll times the plugin ignores');
   assert.match(html, /id="bl-unsaved"/);
   assert.match(script, /\$\('bl-unsaved'\)\.style\.display = 'block'/, 'a change from this page shows the unsaved note');
 });

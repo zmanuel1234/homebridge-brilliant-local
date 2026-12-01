@@ -332,10 +332,34 @@ export class SetupRoutes {
         const hidden = Array.isArray(p?.hide) ? (p.hide as unknown[]).length : 0;
         add(`  panel ${i + 1}: ${reach}; token ${token}; motion ${p?.motion === true ? 'on' : 'off'}; ${hidden} light(s) hidden`);
       }
-      return { ok: true, message: 'Report ready. Tokens, keys, passwords and network addresses are left out; your lights\' names are in it.', report: lines.join('\n') };
+      lines.push(...this.detailsLines());
+      return { ok: true, message: 'Report ready. Tokens, keys, passwords and network addresses are left out; your lights\' and panels\' names are in it.', report: lines.join('\n') };
     } catch (err) {
       return fail(`couldn't make the report: ${(err as Error).message}`);
     }
+  }
+
+  /** What the Details tab holds, as report lines: numbers and on/off only (an error text has any address taken out). */
+  private detailsLines(): string[] {
+    const state = (this.details().state as DetailsState | null) ?? null;
+    if (!state) return ['Details: not read yet'];
+    const n = (v: unknown): string => (typeof v === 'number' && Number.isFinite(v) ? String(v) : '-');
+    const b = (v: unknown): string => (v === true ? 'yes' : v === false ? 'no' : '-');
+    const err = (e: unknown): string => String(e).replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '<address>').replace(/[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}/gi, '<address>').slice(0, 120);
+    const lines = [`Details (read ${typeof state.updated === 'string' ? state.updated : 'never'}):`];
+    for (const p of state.panels.slice(0, 16)) {
+      const d = p.details;
+      const one = d
+        ? `motion ${n(d.sensor.low)}/${n(d.sensor.high)}, level ${n(d.sensor.level)}, reporting ${b(d.sensor.levelOn)}; cpu ${n(d.temps.cpu)} C, faceplate ${n(d.temps.faceplateMin)} to ${n(d.temps.faceplateMax)} C, ${d.temps.modules.length} module(s); ${Array.isArray(d.meshLights) ? d.meshLights.length : '-'} light(s) with stored thresholds`
+        : 'nothing read';
+      lines.push(`  panel ${String(p.name).slice(0, 60)}: ${one}${p.error ? `; error: ${err(p.error)}` : ''}`);
+    }
+    for (const w of state.switches.slice(0, 200)) {
+      const v = w.values ?? {};
+      const values = ['motionLow', 'motionHigh', 'motionScore', 'motionDetected', 'temperature', 'led'].map((k) => `${k} ${typeof v[k] === 'boolean' ? b(v[k]) : n(v[k])}`).join(', ');
+      lines.push(`  switch ${n(w.address)} ${String(w.name).slice(0, 60)}${w.companion ? ' (companion)' : ''}: ${values}${w.error ? `; error: ${err(w.error)}` : ''}`);
+    }
+    return lines;
   }
 
   /** A set-up panel's own lights, from its agent (with the token in the settings), for Hide. */
