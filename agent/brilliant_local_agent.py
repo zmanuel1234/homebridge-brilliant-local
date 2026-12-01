@@ -234,6 +234,25 @@ def details_of(device):
     return {'sensor': sensor, 'temps': temps}
 
 
+def mesh_thresholds_of(device):
+    """The panel's stored copy of each mesh light's motion thresholds (a read): light name, the two
+    numbers, and whether the panel marks each settable from outside. Names and numbers only."""
+    out = []
+    for pid in sorted(getattr(device, 'peripherals', None) or {}):
+        variables = getattr(device.peripherals[pid], 'variables', None) or {}
+        low, high = variables.get('motion_low_threshold'), variables.get('motion_high_threshold')
+        if low is None and high is None:
+            continue
+        name = _display_name(device.peripherals[pid]).strip()
+        out.append({
+            'name': name[:60] or pid[:12],
+            'low': _number(low, 0, 255), 'high': _number(high, 0, 255),
+            'lowSet': bool(getattr(low, 'externally_settable', False)),
+            'highSet': bool(getattr(high, 'externally_settable', False)),
+        })
+    return out[:40]
+
+
 def check_set(snapshot, load_id, on=None, level=None):
     """The bus variables to set for a request, or an error message. Only "on" and "intensity",
     only on this panel's own LIGHT loads."""
@@ -371,7 +390,15 @@ class RealBus:
         async with self.read_lock:
             # Short: a light command arriving meanwhile waits behind this read.
             device = await asyncio.wait_for(self._obs.get_device(self._own), 2)
-        return details_of(device)
+        data = details_of(device)
+        try:
+            async with self.read_lock:
+                mesh = await asyncio.wait_for(self._obs.get_device('ble_mesh'), 2)
+            data['meshLights'] = mesh_thresholds_of(mesh)
+        except Exception as e:  # the rest of the details are still good
+            log.debug('mesh thresholds not read: %r', e)
+            data['meshLights'] = None
+        return data
 
     def refresh_soon(self, delay):
         """One full read shortly, however many pushes arrive meanwhile."""
@@ -517,6 +544,7 @@ class FakeBus:
         return {
             'sensor': {'low': 14.0, 'high': 25.0, 'level': 7.0, 'levelOn': False, 'screen': True, 'lights': False},
             'temps': {'cpu': 39.0, 'faceplateMin': 34.4, 'faceplateMax': 41.9, 'modules': [{'name': 'Test Light', 'c': 44.3}, {'name': 'Test Lamp', 'c': 37.9}]},
+            'meshLights': [{'name': 'Test Mesh', 'low': 20, 'high': 70, 'lowSet': True, 'highSet': True}],
         }
 
     async def mesh_set(self, name, values):

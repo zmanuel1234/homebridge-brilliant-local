@@ -122,6 +122,24 @@ MESH = NS(id='ble_mesh', peripherals={
 })
 
 
+class MeshThresholds(unittest.TestCase):
+    def test_lists_only_peripherals_that_have_thresholds_with_numbers_and_the_settable_flags(self):
+        dev = NS(id='ble_mesh', peripherals={
+            'e2af': mesh_light('Hallway Living'),
+            'sw1': NS(peripheral_type=0, status=1, variables={'display_name': var('Hallway Living', True), 'motion_low_threshold': var('20', True), 'motion_high_threshold': var('70', False), 'wifi_password': var('secret')}),
+            'sw2': NS(peripheral_type=0, status=1, variables={'motion_low_threshold': var('abc', True)}),
+        })
+        got = a.mesh_thresholds_of(dev)
+        self.assertEqual(got[0], {'name': 'Hallway Living', 'low': 20, 'high': 70, 'lowSet': True, 'highSet': False})
+        self.assertEqual((got[1]['name'], got[1]['low'], got[1]['high']), ('sw2', None, None))
+        self.assertEqual(len(got), 2)
+        self.assertNotIn('secret', json.dumps(got))
+
+    def test_an_odd_device_gives_an_empty_list(self):
+        self.assertEqual(a.mesh_thresholds_of(NS(id='ble_mesh', peripherals={})), [])
+        self.assertEqual(a.mesh_thresholds_of(NS(id='ble_mesh')), [])
+
+
 class MeshUpdate(unittest.TestCase):
     def test_only_on_and_intensity_with_sane_values(self):
         self.assertEqual(a.check_mesh_set('Hallway Living', True, None), ({'on': '1'}, None))

@@ -32,6 +32,8 @@ export interface PanelState {
 export interface PanelDetails {
   sensor: { low: number | null; high: number | null; level: number | null; levelOn: boolean | null; screen: boolean | null; lights: boolean | null };
   temps: { cpu: number | null; faceplateMin: number | null; faceplateMax: number | null; modules: { name: string; c: number | null }[] };
+  /** The panel's stored copy of each mesh light's motion thresholds; null if the panel didn't answer that read. */
+  meshLights: { name: string; low: number | null; high: number | null; lowSet: boolean; highSet: boolean }[] | null;
 }
 
 const num = (v: unknown, low: number, high: number): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= low && v <= high ? v : null);
@@ -40,7 +42,7 @@ const flag = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null)
 /** The agent's details, checked: numbers within sane ranges and short names, never anything else. Null if it isn't the right shape. */
 export function parsePanelDetails(data: unknown): PanelDetails | null {
   if (typeof data !== 'object' || data === null) return null;
-  const d = data as { sensor?: Record<string, unknown>; temps?: Record<string, unknown> };
+  const d = data as { sensor?: Record<string, unknown>; temps?: Record<string, unknown>; meshLights?: unknown };
   if (typeof d.sensor !== 'object' || d.sensor === null || typeof d.temps !== 'object' || d.temps === null) return null;
   const s = d.sensor;
   const t = d.temps;
@@ -56,6 +58,12 @@ export function parsePanelDetails(data: unknown): PanelDetails | null {
         return x && typeof x.name === 'string' ? [{ name: x.name.slice(0, 60), c: num(x.c, -50, 200) }] : [];
       }),
     },
+    meshLights: Array.isArray(d.meshLights)
+      ? d.meshLights.slice(0, 40).flatMap((m: unknown) => {
+          const x = m as { name?: unknown; low?: unknown; high?: unknown; lowSet?: unknown; highSet?: unknown } | null;
+          return x && typeof x.name === 'string' ? [{ name: x.name.slice(0, 60), low: num(x.low, 0, 255), high: num(x.high, 0, 255), lowSet: x.lowSet === true, highSet: x.highSet === true }] : [];
+        })
+      : null,
   };
 }
 
