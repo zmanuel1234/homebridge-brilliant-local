@@ -1,7 +1,7 @@
 {
   "name": "homebridge-brilliant-local",
   "displayName": "Brilliant Local",
-  "version": "0.2.0-beta.39",
+  "version": "0.2.0-beta.40",
   "description": "Brilliant smart switches (over Bluetooth mesh) and panels in HomeKit: lights, dimmers and motion sensors. Fully local, without the Brilliant cloud; not made by Brilliant.",
   "author": "Manuel Zamfir",
   "license": "Apache-2.0",
@@ -32,6 +32,7 @@
     "agent/*.service",
     "tools/extract-mesh.py",
     "tools/panel-name.py",
+    "tools/panel-all-settings.py",
     "tools/install-radio-service.sh",
     "tools/brilliant-calibrate.py",
     "config.schema.json",

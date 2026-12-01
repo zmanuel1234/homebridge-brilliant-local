@@ -129,6 +129,8 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
   private inN = 0;
   private nextId = 1;
   private readonly waiting = new Map<number, Waiting>();
+  /** Requests to change the panel itself that are waiting: an older agent answers them all with "unknown request". */
+  private readonly ownWaiting = new Set<number>();
   private retryMs = 2000;
   private retryTimer: NodeJS.Timeout | null = null;
   private pingTimer: NodeJS.Timeout | null = null;
@@ -227,6 +229,35 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
         timer,
       });
       this.send({ op: 'mesh_config', id, name, key, value });
+    });
+  }
+
+  /** Changes one setting of the panel itself (its motion thresholds, screen brightness, volumes, mute); resolves with what it was and what it is. */
+  ownConfig(key: string, value: number): Promise<{ before: number | null; now: number }> {
+    if (!this.up) return Promise.reject(new Error('the panel agent is not connected'));
+    const id = this.nextId++;
+    this.ownWaiting.add(id);
+    return new Promise((resolve, reject) => {
+      // The agent may take up to about 27 s (a read, a write, the read-backs and a put-back): wait longer than that.
+      const timer = setTimeout(() => {
+        this.waiting.delete(id);
+        this.ownWaiting.delete(id);
+        reject(new Error('the panel did not answer'));
+      }, Math.max(this.commandTimeoutMs, 35000));
+      this.waiting.set(id, {
+        resolve: (body) => {
+          this.ownWaiting.delete(id);
+          const b = (body ?? {}) as { value?: unknown; before?: unknown };
+          if (typeof b.value !== 'number') return reject(new Error('the panel sent an answer this plugin cannot read (an older agent needs installing again)'));
+          resolve({ before: typeof b.before === 'number' ? b.before : null, now: b.value });
+        },
+        reject: (err) => {
+          this.ownWaiting.delete(id);
+          reject(err);
+        },
+        timer,
+      });
+      this.send({ op: 'own_config', id, key, value });
     });
   }
 
@@ -391,7 +422,7 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
         this.waiting.delete(body.id as number);
         clearTimeout(w.timer);
         if (body.ok === true) w.resolve(body);
-        else w.reject(new Error(`the panel refused: ${typeof body.error === 'string' ? body.error : 'unknown error'}`));
+        else w.reject(new Error(`the panel refused: ${typeof body.error === 'string' ? body.error.slice(0, 200) : 'unknown error'}`));
         return;
       }
       case 'details': {
@@ -402,6 +433,18 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
         const parsed = body.ok === true ? parsePanelDetails(body.data) : null;
         if (parsed) w.resolve(parsed);
         else w.reject(new Error(body.ok === true ? 'the agent sent details this plugin cannot read' : `the panel refused: ${typeof body.error === 'string' ? body.error.slice(0, 100) : 'unknown error'}`));
+        return;
+      }
+      case 'error': {
+        // An agent from before this request existed answers it with "unknown request" and no id.
+        if (body.message !== 'unknown request') return;
+        for (const id of [...this.ownWaiting]) {
+          const w = this.waiting.get(id);
+          if (!w) continue;
+          this.waiting.delete(id);
+          clearTimeout(w.timer);
+          w.reject(new Error("this panel's agent is too old for this: install it again on the Setup tab"));
+        }
         return;
       }
       default:

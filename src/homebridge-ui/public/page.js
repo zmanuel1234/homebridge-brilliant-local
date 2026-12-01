@@ -766,15 +766,51 @@
     }
   }
 
+  // The panel's own settings (motion thresholds, screen brightness, volumes, mute): typed values kept across redraws, one change at a time.
+  const selfEdits = new Map(); // panel:key -> typed
+  const selfSays = new Map(); // panel:key -> { ok, text }
+  let selfBusy = false;
+  async function selfChange(panel, key, value) {
+    if (selfBusy) return;
+    selfBusy = true;
+    const id = panel + ':' + key;
+    selfSays.set(id, { ok: true, text: 'Changing…' });
+    renderDetails();
+    try {
+      const sent = await ask('/panel-self-request', { panel, key, value });
+      if (!sent.ok) {
+        selfSays.set(id, { ok: false, text: sent.message });
+        return;
+      }
+      const end = Date.now() + 60000;
+      let done = false;
+      while (Date.now() < end && !done) {
+        await sleep(1000);
+        const answer = await ask('/panel-self');
+        const r = answer.ok && answer.state ? answer.state.result : null;
+        if (r && r.id === sent.id) {
+          selfSays.set(id, { ok: r.ok, text: r.message });
+          if (r.ok) selfEdits.delete(id);
+          done = true;
+        }
+      }
+      if (!done) selfSays.set(id, { ok: false, text: PLUGIN_SILENT });
+    } finally {
+      selfBusy = false;
+      renderDetails();
+    }
+    if (selfSays.get(id) && selfSays.get(id).ok) await loadDetailsAfterChange();
+  }
+
   // Is the plugin copying changes to the panels? Only then is a re-read coming (Settings tab: Keep the panels in step with the switches).
   const copiesToPanels = () => !!(config.panels && config.panels.enabled && config.panels.updateMeshLights);
 
   async function loadDetails() {
     const answer = await ask('/details');
     if (answer.ok) details = answer.state;
-    renderDetails();
     // Not while someone is typing in one of the tables: a redraw would take their cursor away.
     const a = document.activeElement;
+    if (!(a && a.tagName === 'INPUT' && $('bl-details-box').contains(a))) renderDetails();
     if (!(a && a.tagName === 'INPUT' && ($('bl-limits').contains(a) || $('bl-panelcopy-box').contains(a)))) renderSensors();
   }
 
@@ -807,6 +843,43 @@
       renderDetails();
       renderLimits();
     }
+  }
+
+  // The panel's own settings that can be changed: its motion thresholds, screen brightness, volumes and mute. One row each,
+  // with what the panel shows now; the plugin checks the range, reads back, and puts the old value back if it did not take.
+  function drawPanelSelf(name, d) {
+    const now = edits.panelSelfValues(d);
+    const shown = edits.PANEL_SELF.filter((r) => now[r.key] !== null);
+    if (!shown.length) return el('p', { class: 'small bl-muted', text: "This panel's own settings weren't shown (install its agent again on the Setup tab to see and change them)." });
+    const box = el('div', { class: 'mb-2' }, el('p', { class: 'small bl-muted mb-1', text: 'Change the panel itself. It is read back after the change, and the old value is put back if it did not take. Changes can take a few seconds to show in the Brilliant app.' }));
+    const body = el('tbody');
+    for (const r of shown) {
+      const id = name + ':' + r.key;
+      const input = el('input', { type: 'number', class: 'form-control form-control-sm', style: 'width: 6rem', min: String(r.min), max: String(r.max), step: '1' });
+      input.value = selfEdits.has(id) ? selfEdits.get(id) : String(now[r.key]);
+      input.disabled = selfBusy;
+      input.addEventListener('input', () => selfEdits.set(id, input.value));
+      const apply = el('button', { type: 'button', class: 'btn btn-sm btn-outline-primary', text: 'Apply' });
+      apply.disabled = selfBusy;
+      apply.addEventListener('click', () => {
+        const v = Number(input.value);
+        if (input.value.trim() === '' || !Number.isInteger(v) || v < r.min || v > r.max) {
+          selfSays.set(id, { ok: false, text: 'Enter a whole number from ' + r.min + ' to ' + r.max + '.' });
+          return renderDetails();
+        }
+        if (v === now[r.key]) {
+          selfSays.set(id, { ok: true, text: 'Already ' + v + '.' });
+          return renderDetails();
+        }
+        void selfChange(name, r.key, v);
+      });
+      const say = selfSays.get(id);
+      body.append(el('tr', {}, el('td', { text: r.label }), el('td', { text: String(now[r.key]) }), el('td', {}, input),
+        el('td', {}, apply, say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null)));
+    }
+    box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
+      el('thead', {}, el('tr', {}, el('th', { text: 'Setting' }), el('th', { text: 'Now' }), el('th', { text: 'New value' }), el('th', {}))), body)));
+    return box;
   }
 
   function renderDetails() {
@@ -848,6 +921,7 @@
         ...(t.modules || []).map((m) => ['Module: ' + m.name, degrees(m.c)]),
       ];
       section.append(table(['', ''], rows));
+      section.append(drawPanelSelf(p.name, d, section));
       if (Array.isArray(d.meshLights) && d.meshLights.length) {
         section.append(el('p', { class: 'small bl-muted mb-1', text: "The panel's own stored copy of each light's motion thresholds and of its switch's status light (read only). Compare with the switches below." }));
         section.append(table(['Light on the panel', 'No motion below', 'Motion above', 'Status light', 'Can be changed'],

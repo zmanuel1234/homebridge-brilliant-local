@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0-beta.40 - 2026-12-01
+
+- **Details tab: change the panel itself.** Under each panel's readings: its motion thresholds, screen brightness (1 to 15), media and alert volume, and mute. Each change is written by the panel's agent, read back, and put back if it did not take; the answer shows under the setting and failures are in the log ("Panel settings: …"). Needs the panel agent installed again (Setup tab). Only these six settings can be written; everything else on the panel is refused in the agent.
+- The panel's own list ("Everything the panel itself stores") now includes the hardware entry (screen brightness, volumes, mute).
+- `tools/panel-all-settings.py`: a read-only diagnostic listing everything a panel's message bus shows, with which settings can be changed.
+- The Details tab no longer redraws while you are typing in one of its tables.
+- If the panel can't be read after a change, the old value is put back and the message says so; if the put-back itself fails it says to check the value in the Brilliant app. Changes to the panel itself go one at a time in the agent, and an older agent now answers "install it again on the Setup tab" instead of timing out.
+
 ## 0.2.0-beta.39 - 2026-12-01
 
 - **Details tab: everything the panel itself stores** (its motion sensor, screen and lights), read only, each with whether it "Can be changed" from outside. This shows which of the panel's own settings could be written; nothing is written. Only the screen, audio, light and motion entries are listed, nothing address-like. Needs the panel agent installed again (Setup tab) to show.

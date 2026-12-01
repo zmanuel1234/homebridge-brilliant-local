@@ -236,6 +236,115 @@ class MeshEntries(unittest.TestCase):
         self.assertIsNone(a.check_mesh_config('x' * 100, 'led', 5)[0])
 
 
+class OwnConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
+    """The panel's own settings (OWN_CONFIG_KEYS): range, settable flag, read-back, put-back."""
+
+    async def asyncSetUp(self):
+        bus_stub.STATE.__init__()
+        self.bus = a.RealBus()
+        await self.bus.start()
+        self.dev = bus_stub.STATE.device
+        self.dev.peripherals['faceplate_peripheral'].variables.update({
+            'pir_motion_detection_low_threshold': var('16', True), 'pir_motion_detection_high_threshold': var('42', True)})
+        self.dev.peripherals['hardware_peripheral'] = NS(peripheral_type=22, status=1, variables={
+            'screen_brightness': var('7', True), 'output_volume': var('49', True), 'alert_volume': var('50', True), 'muted': var('0', True), 'reboot_timeout_seconds': var('-1', True)})
+        self.sets = []
+        self.takes = True
+        real_set = self.bus._obs.request_set_variables_in_peripheral
+
+        async def set_vars(pid, values, device_id=None):
+            self.sets.append((pid, dict(values), device_id))
+            r = await real_set(pid, values, device_id=device_id)
+            if self.takes:
+                for k, v in values.items():
+                    self.dev.peripherals[pid].variables[k] = var(v, True)
+            return r
+        self.bus._obs.request_set_variables_in_peripheral = set_vars
+
+    def test_only_the_allowlist_and_its_ranges(self):
+        for key, value in (('motionLow', 0), ('motionHigh', 100), ('brightness', 1), ('brightness', 15), ('mediaVolume', 0), ('alertVolume', 100), ('muted', 1)):
+            self.assertIsNone(a.check_own_config(key, value)[1], (key, value))
+        for key, value in (('motionLow', 101), ('motionLow', -1), ('brightness', 0), ('brightness', 16), ('muted', 2), ('mediaVolume', True), ('mediaVolume', '5'), ('mediaVolume', 5.5),
+                           ('reboot', 1), ('reboot_timeout_seconds', 1), ('', 1), (None, 1)):
+            self.assertIsNotNone(a.check_own_config(key, value)[1], (key, value))
+
+    async def test_writes_the_right_variable_on_the_panels_own_device_and_reads_back(self):
+        self.assertEqual(await self.bus.own_config('brightness', 9), {'before': 7, 'now': 9})
+        self.assertEqual(await self.bus.own_config('motionLow', 20), {'before': 16, 'now': 20})
+        self.assertEqual(await self.bus.own_config('mediaVolume', 50), {'before': 49, 'now': 50})
+        self.assertEqual(self.sets, [('hardware_peripheral', {'screen_brightness': '9'}, 'own-device'), ('faceplate_peripheral', {'pir_motion_detection_low_threshold': '20'}, 'own-device'),
+                                     ('hardware_peripheral', {'output_volume': '50'}, 'own-device')])
+
+    async def test_low_must_stay_below_high_and_high_above_low(self):
+        with self.assertRaisesRegex(RuntimeError, 'must stay below'):
+            await self.bus.own_config('motionLow', 42)
+        with self.assertRaisesRegex(RuntimeError, 'must stay below'):
+            await self.bus.own_config('motionHigh', 16)
+        self.assertEqual(self.sets, [])
+
+    async def test_refused_when_the_panel_does_not_allow_it_or_does_not_show_it(self):
+        self.dev.peripherals['hardware_peripheral'].variables['alert_volume'] = var('50', False)
+        with self.assertRaisesRegex(RuntimeError, 'does not let'):
+            await self.bus.own_config('alertVolume', 60)
+        del self.dev.peripherals['hardware_peripheral'].variables['muted']
+        with self.assertRaisesRegex(RuntimeError, 'does not let'):
+            await self.bus.own_config('muted', 1)
+        self.dev.peripherals['hardware_peripheral'].variables['output_volume'] = var('', True)
+        with self.assertRaisesRegex(RuntimeError, 'did not show'):
+            await self.bus.own_config('mediaVolume', 60)
+        self.assertEqual(self.sets, [])
+
+    async def test_a_read_that_times_out_after_the_write_is_put_back_and_said_so(self):
+        real_get = self.bus._obs.get_device
+        calls = {'n': 0}
+
+        async def flaky(device_id):
+            calls['n'] += 1
+            if calls['n'] > 1:  # the first read finds the setting; every read after the write fails
+                raise asyncio.TimeoutError()
+            return await real_get(device_id)
+        self.bus._obs.get_device = flaky
+        self.takes = False
+        with self.assertRaisesRegex(RuntimeError, 'did not answer when checking, so the old value \\(7\\) was put back'):
+            await self.bus.own_config('brightness', 12)
+        self.assertEqual([s[1] for s in self.sets], [{'screen_brightness': '12'}, {'screen_brightness': '7'}])
+
+    async def test_a_put_back_that_fails_is_said_so(self):
+        self.takes = False
+        real_set = self.bus._obs.request_set_variables_in_peripheral
+
+        async def second_fails(pid, values, device_id=None):
+            if values == {'screen_brightness': '7'}:
+                raise RuntimeError('boom')
+            return await real_set(pid, values, device_id=device_id)
+        self.bus._obs.request_set_variables_in_peripheral = second_fails
+        with self.assertRaisesRegex(RuntimeError, 'could not be put back: check it in the Brilliant app'):
+            await self.bus.own_config('brightness', 12)
+
+    async def test_changes_of_the_panel_itself_go_one_at_a_time_and_a_float_value_is_not_a_match(self):
+        order = []
+        real_set = self.bus._obs.request_set_variables_in_peripheral
+
+        async def slow(pid, values, device_id=None):
+            order.append(('start', dict(values)))
+            await asyncio.sleep(0.1)
+            r = await real_set(pid, values, device_id=device_id)
+            order.append(('end', dict(values)))
+            return r
+        self.bus._obs.request_set_variables_in_peripheral = slow
+        await asyncio.gather(self.bus.own_config('mediaVolume', 55), self.bus.own_config('alertVolume', 60))
+        self.assertEqual([o[0] for o in order], ['start', 'end', 'start', 'end'])
+        self.dev.peripherals['hardware_peripheral'].variables['output_volume'] = var('37.9', True)
+        with self.assertRaisesRegex(RuntimeError, 'did not show'):
+            await self.bus.own_config('mediaVolume', 37)
+
+    async def test_a_change_that_does_not_take_is_put_back(self):
+        self.takes = False
+        with self.assertRaisesRegex(RuntimeError, 'kept 7'):
+            await self.bus.own_config('brightness', 12)
+        self.assertEqual([(s[1]) for s in self.sets], [{'screen_brightness': '12'}, {'screen_brightness': '7'}])
+
+
 class MeshConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         bus_stub.STATE.__init__()

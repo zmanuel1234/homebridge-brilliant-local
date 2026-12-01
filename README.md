@@ -316,6 +316,24 @@ plugin pass requests through small files in the plugin's folder in Homebridge's 
 `tuning-request.json` for the rest); a request the plugin doesn't pick up within a
 minute is dropped, never done later.
 
+### Details tab: the panel's own settings
+
+Under each panel's readings, the **Details** tab has a short list of settings of the panel itself that
+can be changed from the page: its **motion thresholds** (the app's "Motion Sensitivity" screen, 0 to 100,
+the one for no motion must stay below the one for motion), **screen brightness** (1 to 15, "Display
+Settings"), **media volume** and **alert volume** (0 to 100, "Audio Settings") and **mute** (0 or 1). Type a
+value and press **Apply**: the panel's agent writes it, reads it back, and puts the old value back if it didn't
+take. The agent changes nothing else on the panel (reboot, reset, Wi-Fi, updates and the wiring settings of
+the lights are refused in the agent itself, not just left out of the page). The panel has to run the current
+agent (install it again on the Setup tab). The page and the plugin pass the request through
+`panel-self-request.json` and `panel-self.json` in the plugin's folder; a request the plugin doesn't
+pick up within a minute is dropped.
+
+Changes made here are the panel's own, so they don't touch the switches. The list of everything the
+panel itself stores (read only, with which settings it lets be changed) is on the same tab. `tools/panel-all-settings.py`
+prints everything the panel's message bus shows, read only, for diagnosing: run it on the panel's own Python
+over SSH (`ssh root@<panel> /data/switch-embedded/env/bin/python3 - < panel-all-settings.py`).
+
 ### Tuning the motion sensors
 
 Each switch's motion sensor reports **motion** when its level rises above its **threshold for

@@ -11,6 +11,7 @@ import { runInNewContext } from 'node:vm';
 
 import { parseSettings } from '../src/config.js';
 import { SetupRoutes, type Deps } from '../src/homebridge-ui/routes.js';
+import { PANEL_SELF_KEYS, PANEL_SELF_RANGES } from '../src/panelSelf.js';
 import { HostKeyChangedError, type PanelShell } from '../src/setup/shell.js';
 import { readHostKeys, rememberHostKey } from '../src/setup/files.js';
 import { SavedPasswords, PASSWORDS_FILE } from '../src/setup/passwords.js';
@@ -268,6 +269,8 @@ interface Edits {
   detailsSummary(d: unknown): { text: string; missing: string[] };
   panelReads(d: unknown): Record<string, string | null>;
   panelLedOfLight(meshAll: unknown, lightName: string): number | null;
+  PANEL_SELF: { key: string; min: number; max: number }[];
+  panelSelfValues(d: unknown): Record<string, number | null>;
   panelsReadSince(before: Record<string, string | null>, d: unknown): boolean;
 }
 type Config = Record<string, unknown>;
@@ -410,6 +413,14 @@ test('page edits: the status light the panel stores for a light\'s switch is fou
   assert.equal(edits.panelLedOfLight([...all, light(other, 'Halway Light')], 'Halway Light'), null, 'two lights with one name: not guessed');
   assert.equal(edits.panelLedOfLight(null, 'Halway Light'), null, 'an older agent has no list');
   assert.equal(edits.panelLedOfLight([sw(prefix, 'x'), light(prefix, 'L')], 'L'), null, 'not a number');
+});
+
+test("page edits: the panel's own settings as the panel shows them, and the ranges the page offers match the plugin's", () => {
+  const d = { sensor: { low: 16, high: 42 }, panelAll: [{ id: 'hardware_peripheral', vars: [{ k: 'screen_brightness', v: '7' }, { k: 'output_volume', v: '49' }, { k: 'alert_volume', v: '' }, { k: 'muted', v: '0' }, { k: 'reboot_timeout_seconds', v: '-1' }] }, { id: 'faceplate_peripheral', vars: [{ k: 'screen_brightness', v: '3' }] }] };
+  assert.deepEqual(JSON.parse(JSON.stringify(edits.panelSelfValues(d))), { motionLow: 16, motionHigh: 42, brightness: 7, mediaVolume: 49, alertVolume: null, muted: 0 });
+  assert.deepEqual(JSON.parse(JSON.stringify(edits.panelSelfValues({ sensor: {} }))), { motionLow: null, motionHigh: null, brightness: null, mediaVolume: null, alertVolume: null, muted: null });
+  assert.deepEqual(JSON.parse(JSON.stringify(edits.panelSelfValues(null))), { motionLow: null, motionHigh: null, brightness: null, mediaVolume: null, alertVolume: null, muted: null });
+  assert.deepEqual(JSON.parse(JSON.stringify(edits.PANEL_SELF.map((r) => [r.key, r.min, r.max]))), PANEL_SELF_KEYS.map((k) => [k, PANEL_SELF_RANGES[k].min, PANEL_SELF_RANGES[k].max]));
 });
 
 test('page edits: the Details summary counts what was read and names what was not', () => {

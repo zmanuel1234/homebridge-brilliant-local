@@ -229,7 +229,36 @@
     return isFinite(n) ? n : null;
   }
 
+  // The panel's own settings that can be changed from the page, as the panel shows them: the motion thresholds from its sensor
+  // readings, the rest from its own entries (`panelAll`). A number is null when the panel didn't show it (an older agent, say).
+  var PANEL_SELF = [
+    { key: 'motionLow', label: 'Motion: no motion below', min: 0, max: 100 },
+    { key: 'motionHigh', label: 'Motion: motion above', min: 0, max: 100 },
+    { key: 'brightness', label: 'Screen brightness', min: 1, max: 15, entry: 'hardware_peripheral', variable: 'screen_brightness' },
+    { key: 'mediaVolume', label: 'Media volume', min: 0, max: 100, entry: 'hardware_peripheral', variable: 'output_volume' },
+    { key: 'alertVolume', label: 'Alert volume', min: 0, max: 100, entry: 'hardware_peripheral', variable: 'alert_volume' },
+    { key: 'muted', label: 'Mute (0 off, 1 on)', min: 0, max: 1, entry: 'hardware_peripheral', variable: 'muted' },
+  ];
+  function panelSelfValues(d) {
+    var out = {};
+    var sensor = d && d.sensor ? d.sensor : {};
+    PANEL_SELF.forEach(function (r) {
+      var v = null;
+      if (r.key === 'motionLow') v = sensor.low;
+      else if (r.key === 'motionHigh') v = sensor.high;
+      else if (d && Array.isArray(d.panelAll)) {
+        d.panelAll.forEach(function (e) {
+          if (e && e.id === r.entry && Array.isArray(e.vars)) e.vars.forEach(function (x) { if (x && x.k === r.variable) { var n = Number(x.v); v = x.v !== '' && Number.isFinite(n) ? n : null; } });
+        });
+      }
+      out[r.key] = typeof v === 'number' && Number.isFinite(v) ? v : null;
+    });
+    return out;
+  }
+
   root.BrilliantEdits = {
+    PANEL_SELF: PANEL_SELF,
+    panelSelfValues: panelSelfValues,
     panelLedOfLight: panelLedOfLight,
     panelReads: panelReads,
     panelsReadSince: panelsReadSince,
