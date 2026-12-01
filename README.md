@@ -321,13 +321,19 @@ minute is dropped, never done later.
 Under each panel's readings, the **Details** tab has a short list of settings of the panel itself that
 can be changed from the page: its **motion thresholds** (the app's "Motion Sensitivity" screen, 0 to 100,
 the one for no motion must stay below the one for motion), **screen brightness** (1 to 15, "Display
-Settings"), **media volume** and **alert volume** (0 to 100, "Audio Settings") (volume 0 is mute: the panel and the app both show it; this is the panel's own speaker only, not Sonos or other speakers). Type a
+Settings"), **media volume** and **alert volume** (0 to 100, "Audio Settings"). Type a
 value and press **Apply**: the panel's agent writes it, reads it back, and puts the old value back if it didn't
 take. The agent changes nothing else on the panel (reboot, reset, Wi-Fi, updates and the wiring settings of
 the lights are refused in the agent itself, not just left out of the page). The panel has to run the current
 agent (install it again on the Setup tab). The page and the plugin pass the request through
 `panel-self-request.json` and `panel-self.json` in the plugin's folder; a request the plugin doesn't
 pick up within a minute is dropped.
+
+**Mute on / Mute off** (one button per panel, above the table): mute is simply volume 0, which the panel and the app
+both show. It covers the panel's own speaker only, not Sonos or other speakers. *Mute on* sets media and alert volume
+to 0 and the plugin remembers what they were in `panel-volumes.json` (private, in its storage folder, so it works from
+any browser and after a restart); *Mute off* puts them back. If setting the second volume fails, the first is put
+back; if that fails too, the button reads *Mute off* so you can finish.
 
 While the Details tab is open the page reads the panels again every few seconds, so what you change in the Brilliant app shows up there; the switches are read over Bluetooth only when you press **Read again** and about once an hour.
 

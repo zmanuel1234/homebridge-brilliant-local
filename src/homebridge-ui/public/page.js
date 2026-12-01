@@ -785,7 +785,7 @@
         selfSays.set(id, { ok: false, text: sent.message });
         return;
       }
-      const end = Date.now() + 60000;
+      const end = Date.now() + (key === 'mute' ? 110000 : 60000);
       let done = false;
       while (Date.now() < end && !done) {
         await sleep(1000);
@@ -878,15 +878,18 @@
     const box = el('div', { class: 'mb-2' }, el('p', { class: 'small bl-muted mb-1', text: 'Change the panel itself. It is read back after the change, and the old value is put back if it did not take. Changes can take a few seconds to show in the Brilliant app.' }));
     const body = el('tbody');
     if (now.mediaVolume !== null && now.alertVolume !== null) {
-      const saved = selfSaved[name] || null;
+      const saved = Object.prototype.hasOwnProperty.call(selfSaved, name) ? selfSaved[name] : null;
       const muted = now.mediaVolume === 0 && now.alertVolume === 0;
+      // Also when only one of the two is still 0 after an unfinished mute: Mute off then puts back what was remembered.
+      const partly = !!saved && ((saved.mediaVolume !== null && now.mediaVolume === 0) || (saved.alertVolume !== null && now.alertVolume === 0));
+      const off = muted || partly;
       const back = saved ? ' (back to ' + (saved.mediaVolume === null ? '?' : saved.mediaVolume) + ' / ' + (saved.alertVolume === null ? '?' : saved.alertVolume) + ')' : '';
-      const all = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary me-2', text: muted ? 'Mute off' + back : 'Mute on' });
-      all.disabled = selfBusy || (muted && !saved);
-      all.addEventListener('click', () => void selfChange(name, 'mute', !muted));
+      const all = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary me-2', text: off ? 'Mute off' + back : 'Mute on' });
+      all.disabled = selfBusy || (off && !saved);
+      all.addEventListener('click', () => void selfChange(name, 'mute', !off));
       const say = selfSays.get(name + ':mute');
       box.append(el('div', { class: 'mb-2' }, all,
-        el('span', { class: 'small bl-muted', text: (muted && !saved ? 'Muted, but no earlier volumes are saved: set them by hand below. ' : '') + 'Volume 0 is mute, for the panel\'s own speaker (not Sonos or other speakers). Mute on remembers the volumes; Mute off puts them back.' }),
+        el('span', { class: 'small bl-muted', text: (off && !saved ? 'Muted, but no earlier volumes are saved: set them by hand below. ' : '') + 'Volume 0 is mute, for the panel\'s own speaker (not Sonos or other speakers). Mute on remembers the volumes; Mute off puts them back.' }),
         say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null));
     }
     for (const r of shown) {

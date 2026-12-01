@@ -103,7 +103,7 @@ export class PanelSelf {
   private readonly requestFile: string;
   private readonly volumesFile: string;
   private readonly state: PanelSelfState;
-  private saved: Record<string, SavedVolumes> = {};
+  private saved: Record<string, SavedVolumes> = Object.create(null) as Record<string, SavedVolumes>;
   private timer: NodeJS.Timeout | undefined;
   private busy = false;
   private stopped = false;
@@ -123,7 +123,7 @@ export class PanelSelf {
       if (typeof parsed !== 'object' || parsed === null) return;
       for (const [panel, v] of Object.entries(parsed as Record<string, unknown>)) {
         const o = v as Partial<SavedVolumes> | null;
-        if (panel.length <= 64 && o && ok(o.mediaVolume) && ok(o.alertVolume) && (o.mediaVolume !== null || o.alertVolume !== null)) this.saved[panel] = { mediaVolume: o.mediaVolume, alertVolume: o.alertVolume };
+        if (panel !== '__proto__' && panel.length <= 64 && o && ok(o.mediaVolume) && ok(o.alertVolume) && (o.mediaVolume !== null || o.alertVolume !== null)) this.saved[panel] = { mediaVolume: o.mediaVolume, alertVolume: o.alertVolume };
       }
     } catch {
       // nothing saved yet, or not readable: then "Mute off" has nothing to put back
@@ -225,34 +225,42 @@ export class PanelSelf {
     const keys = ['mediaVolume', 'alertVolume'] as const;
     const shown: { mediaVolume?: number; alertVolume?: number } = {};
     if (on) {
-      const before: SavedVolumes = { mediaVolume: null, alertVolume: null };
+      // What an earlier, unfinished mute remembered is kept for a volume that is already 0 (it was not the real volume).
+      const prev = Object.hasOwn(this.saved, name) ? this.saved[name] : undefined;
+      const merged: SavedVolumes = prev ? { ...prev } : { mediaVolume: null, alertVolume: null };
+      let mediaBefore: number | null = null;
       try {
         for (const key of keys) {
           const r = await panel.client.ownConfig(key, 0);
-          before[key] = r.before;
           shown[key] = r.now;
+          if (key === 'mediaVolume') mediaBefore = r.before;
+          if (r.before !== null && !(r.before === 0 && merged[key] !== null)) merged[key] = r.before;
+          // Written at once, so a restart in the middle of this still leaves something to put back.
+          if (merged.mediaVolume !== null || merged.alertVolume !== null) this.keepSaved(name, merged);
         }
       } catch (err) {
         const message = (err as Error).message;
         let rest = '';
-        if (before.mediaVolume !== null && before.mediaVolume !== 0) {
+        if (mediaBefore !== null && mediaBefore !== 0 && shown.mediaVolume === 0) {
           try {
-            shown.mediaVolume = (await panel.client.ownConfig('mediaVolume', before.mediaVolume)).now;
+            shown.mediaVolume = (await panel.client.ownConfig('mediaVolume', mediaBefore)).now;
+            this.keepSaved(name, prev ?? null);
           } catch {
-            this.keepSaved(name, { mediaVolume: before.mediaVolume, alertVolume: null });
             rest = ' The media volume is still 0: press Mute off to put it back.';
           }
         }
         this.o.log.warn(`Panel settings: ${name} mute not done: ${message}.${rest}`);
         return say(false, `${name}: mute was not done (${message}).${rest}`, undefined, shown);
       }
-      if (before.mediaVolume === 0 && before.alertVolume === 0) return say(true, `${name} was already muted (both volumes 0).`, undefined, shown);
-      this.keepSaved(name, before);
-      this.o.log.info(`Panel settings: ${name} muted (media volume was ${before.mediaVolume ?? 'unknown'}, alert volume was ${before.alertVolume ?? 'unknown'}).`);
+      if (merged.mediaVolume === 0 && merged.alertVolume === 0) {
+        this.keepSaved(name, prev ?? null);
+        return say(true, `${name} was already muted (both volumes 0).`, undefined, shown);
+      }
+      this.o.log.info(`Panel settings: ${name} muted (media volume was ${merged.mediaVolume ?? 'unknown'}, alert volume was ${merged.alertVolume ?? 'unknown'}).`);
       this.o.onChanged();
-      return say(true, `${name} is muted. Mute off puts the volumes back (media ${before.mediaVolume ?? 'unknown'}, alert ${before.alertVolume ?? 'unknown'}).`, undefined, shown);
+      return say(true, `${name} is muted. Mute off puts the volumes back (media ${merged.mediaVolume ?? 'unknown'}, alert ${merged.alertVolume ?? 'unknown'}).`, undefined, shown);
     }
-    const saved = this.saved[name];
+    const saved = Object.hasOwn(this.saved, name) ? this.saved[name] : undefined;
     if (!saved) return say(false, `${name}: no earlier volumes are saved, so set the volumes by hand.`);
     const left: SavedVolumes = { ...saved };
     try {
