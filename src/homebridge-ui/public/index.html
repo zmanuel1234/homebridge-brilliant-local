@@ -668,7 +668,7 @@
     // The app shows the status light as 0-100; the switch keeps 0-1000 (ten times as much).
     const appLevel = (raw) => (raw === null || raw === undefined ? null : Math.round(raw) / 10);
 
-    // One table for the motion thresholds and the status light, each with its own Apply; under each switch, what the panels hold.
+    // One table for the motion thresholds and the status light, with one Apply per switch; under each switch, what the panels hold.
     function renderLimits() {
       const box = $('bl-limits');
       box.textContent = '';
@@ -691,18 +691,6 @@
         const low = field(typed.low, 'No motion below');
         const high = field(typed.high, 'Motion above');
         const apply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
-        const sync = () => {
-          const l = whole(low.value);
-          const h = whole(high.value);
-          const changed = l !== s.low || h !== s.high;
-          if (changed) limitEdits.set(s.address, { low: low.value === '' ? null : l, high: high.value === '' ? null : h });
-          else limitEdits.delete(s.address);
-          apply.disabled = busy || !changed || !limitsOk(l, h);
-        };
-        low.addEventListener('input', sync);
-        high.addEventListener('input', sync);
-        apply.addEventListener('click', async () => { if (await limitsRequest({ action: 'set', address: s.address, low: whole(low.value), high: whole(high.value) })) await refreshPanelsAfterChange(); });
-        sync();
 
         // ---- the status light (the app's 0-100 scale)
         const t = tuningOf(s.address);
@@ -711,28 +699,49 @@
         const ledId = s.address + ':led';
         const ledTyped = tuningEdits.has(ledId) ? tuningEdits.get(ledId) : null;
         const led = el('input', { type: 'number', min: 0, max: 100, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', value: ledTyped === null || ledTyped === undefined ? '' : String(ledTyped), placeholder: now === null ? 'not read' : 'now ' + now, 'aria-label': 'Status light brightness of ' + s.name + (now === null ? '' : ' (now ' + now + ')'), disabled: busy });
-        const ledApply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
-        const ledSync = () => {
+
+        // One Apply per switch: it applies whichever of the two (the thresholds, the status light) was changed.
+        const state = () => {
+          const l = whole(low.value);
+          const h = whole(high.value);
           const v = led.value === '' ? NaN : Number(led.value);
-          if (led.value !== '') tuningEdits.set(ledId, v); else tuningEdits.delete(ledId);
-          ledApply.disabled = busy || !Number.isInteger(v) || v < 0 || v > 100 || v * 10 === rawNow;
+          const limitsChanged = l !== s.low || h !== s.high;
+          const ledChanged = led.value !== '' && v * 10 !== rawNow;
+          const limitsFine = !limitsChanged || limitsOk(l, h);
+          const ledFine = led.value === '' || (Number.isInteger(v) && v >= 0 && v <= 100);
+          return { l, h, v, limitsChanged, ledChanged, ok: (limitsChanged || ledChanged) && limitsFine && ledFine };
         };
-        led.addEventListener('input', ledSync);
-        ledApply.addEventListener('click', async () => { if (await tuningRequest({ action: 'set', address: s.address, key: 'led', value: Number(led.value) * 10 })) await refreshPanelsAfterChange(); });
-        ledSync();
+        const sync = () => {
+          const st = state();
+          if (st.limitsChanged) limitEdits.set(s.address, { low: low.value === '' ? null : st.l, high: high.value === '' ? null : st.h });
+          else limitEdits.delete(s.address);
+          if (led.value !== '') tuningEdits.set(ledId, st.v); else tuningEdits.delete(ledId);
+          apply.disabled = busy || !st.ok;
+        };
+        low.addEventListener('input', sync);
+        high.addEventListener('input', sync);
+        led.addEventListener('input', sync);
+        apply.addEventListener('click', async () => {
+          const st = state();
+          let any = false;
+          if (st.limitsChanged && (await limitsRequest({ action: 'set', address: s.address, low: st.l, high: st.h }))) any = true;
+          if (st.ledChanged && (await tuningRequest({ action: 'set', address: s.address, key: 'led', value: st.v * 10 }))) any = true;
+          if (any) await refreshPanelsAfterChange();
+        });
+        sync();
 
         const name = el('td', {}, el('div', { text: s.name }));
         if (s.companion) name.append(el('div', { class: 'small bl-muted', text: 'companion switch' }));
         if (s.error) name.append(el('div', { class: 'small text-danger', text: "Didn't answer the last time it was asked" + (s.read ? ' (last read ' + new Date(s.read).toLocaleString() + ')' : '') + '.' }));
         tbody.append(el('tr', { class: 'border-bottom-0' }, name,
-          el('td', {}, low), el('td', {}, high), el('td', {}, apply),
+          el('td', {}, low), el('td', {}, high),
           el('td', {}, el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' }, el('span', { class: 'fw-bold', style: 'min-width: 4rem', text: now === null ? 'not read' : 'now ' + now }), led)),
-          el('td', {}, ledApply)));
+          el('td', {}, apply)));
 
         // ---- what the panels hold for this switch
         const brilliant = (detailOf(s.address) || {}).brilliant;
         const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, brilliant) })).filter((c) => c.copy);
-        const line = el('td', { colspan: '6', class: 'small pt-0' });
+        const line = el('td', { colspan: '5', class: 'small pt-0' });
         const differing = [];
         if (!panels.some((p) => p.details && Array.isArray(p.details.meshAll))) {
           line.append(el('span', { class: 'bl-muted', text: 'Panels: not read yet.' }));
@@ -763,7 +772,7 @@
         tbody.append(el('tr', {}, line));
       }
       box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
-        el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), el('th', { text: 'No motion below' }), el('th', { text: 'Motion above' }), el('th', {}),
+        el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), el('th', { text: 'No motion below' }), el('th', { text: 'Motion above' }),
           el('th', { text: 'Status light brightness' }), el('th', {}))), tbody)));
     }
     // One button reads the switches' thresholds, their status lights and the panels' copies.
