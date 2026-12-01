@@ -321,7 +321,7 @@ minute is dropped, never done later.
 Under each panel's readings, the **Details** tab has a short list of settings of the panel itself that
 can be changed from the page: its **motion thresholds** (the app's "Motion Sensitivity" screen, 0 to 100,
 the one for no motion must stay below the one for motion), **screen brightness** (1 to 15, "Display
-Settings"), **media volume** and **alert volume** (0 to 100, "Audio Settings") and **mute** (0 or 1). Type a
+Settings"), **media volume** and **alert volume** (0 to 100, "Audio Settings") (volume 0 is mute: the panel and the app both show it; this is the panel's own speaker only, not Sonos or other speakers). Type a
 value and press **Apply**: the panel's agent writes it, reads it back, and puts the old value back if it didn't
 take. The agent changes nothing else on the panel (reboot, reset, Wi-Fi, updates and the wiring settings of
 the lights are refused in the agent itself, not just left out of the page). The panel has to run the current

@@ -566,9 +566,15 @@ export class SetupRoutes {
     try {
       const panel = body?.panel;
       if (typeof panel !== 'string' || !panel.trim() || panel.length > 64) throw new Error('which panel?');
-      const problem = panelSelfProblem(body?.key, body?.value);
-      if (problem) throw new Error(problem);
-      const request = { id: randomUUID(), at: Date.now(), action: 'set', panel, key: body?.key, value: body?.value };
+      let request: Record<string, unknown>;
+      if (body?.action === 'mute') {
+        if (typeof body.on !== 'boolean') throw new Error('mute on or off?');
+        request = { id: randomUUID(), at: Date.now(), action: 'mute', panel, on: body.on };
+      } else {
+        const problem = panelSelfProblem(body?.key, body?.value);
+        if (problem) throw new Error(problem);
+        request = { id: randomUUID(), at: Date.now(), action: 'set', panel, key: body?.key, value: body?.value };
+      }
       const file = join(this.d.storagePath, LIMITS_FOLDER, PANEL_SELF_REQUEST_FILE);
       try {
         if (Date.now() - statSync(file).mtimeMs < REQUEST_MAX_AGE_MS) throw new Error('Another request is still waiting for the plugin: try again in a moment.');
@@ -576,7 +582,7 @@ export class SetupRoutes {
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       }
       writePrivate(file, JSON.stringify(request));
-      return { ok: true, message: '', id: request.id };
+      return { ok: true, message: '', id: request.id as string };
     } catch (err) {
       return fail(err);
     }

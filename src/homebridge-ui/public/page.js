@@ -766,11 +766,13 @@
     }
   }
 
-  // The panel's own settings (motion thresholds, screen brightness, volumes, mute): typed values kept across redraws, one change at a time.
+  // The panel's own settings (motion thresholds, screen brightness, volumes): typed values kept across redraws, one change at a time.
   const selfEdits = new Map(); // panel:key -> typed
   const selfSays = new Map(); // panel:key -> { ok, text }
   const selfShown = new Map(); // panel:key -> { value, read }: what a change that took made it, shown until the panel is read again
   let selfBusy = false;
+  // What "Mute off" will put back, per panel: kept by the plugin (so it works from any browser), read with each answer.
+  let selfSaved = {};
   async function selfChange(panel, key, value) {
     if (selfBusy) return;
     selfBusy = true;
@@ -778,7 +780,7 @@
     selfSays.set(id, { ok: true, text: 'Changing…' });
     renderDetails();
     try {
-      const sent = await ask('/panel-self-request', { panel, key, value });
+      const sent = await ask('/panel-self-request', key === 'mute' ? { panel, action: 'mute', on: value } : { panel, key, value });
       if (!sent.ok) {
         selfSays.set(id, { ok: false, text: sent.message });
         return;
@@ -791,10 +793,18 @@
         const r = answer.ok && answer.state ? answer.state.result : null;
         if (r && r.id === sent.id) {
           selfSays.set(id, { ok: r.ok, text: r.message });
-          if (r.ok) {
+          selfSaved = (answer.state && answer.state.saved) || {};
+          const entry = ((details && details.panels) || []).find((x) => x && x.name === panel);
+          const read = entry ? entry.read || null : null;
+          if (r.ok && key !== 'mute') {
             selfEdits.delete(id);
-            const entry = ((details && details.panels) || []).find((x) => x && x.name === panel);
-            if (typeof r.value === 'number') selfShown.set(id, { value: r.value, read: entry ? entry.read || null : null });
+            if (typeof r.value === 'number') selfShown.set(id, { value: r.value, read });
+          }
+          for (const k of ['mediaVolume', 'alertVolume']) {
+            if (r.volumes && typeof r.volumes[k] === 'number') {
+              selfEdits.delete(panel + ':' + k);
+              selfShown.set(panel + ':' + k, { value: r.volumes[k], read });
+            }
           }
           done = true;
         }
@@ -813,6 +823,8 @@
   async function loadDetails() {
     const answer = await ask('/details');
     if (answer.ok) details = answer.state;
+    const own = await ask('/panel-self');
+    if (own.ok && own.state) selfSaved = own.state.saved || {};
     // Not while someone is typing in one of the tables: a redraw would take their cursor away.
     const a = document.activeElement;
     if (!(a && a.tagName === 'INPUT' && $('bl-details-box').contains(a))) renderDetails();
@@ -850,7 +862,7 @@
     }
   }
 
-  // The panel's own settings that can be changed: its motion thresholds, screen brightness, volumes and mute. One row each,
+  // The panel's own settings that can be changed: its motion thresholds, screen brightness, volumes. One row each,
   // with what the panel shows now; the plugin checks the range, reads back, and puts the old value back if it did not take.
   function drawPanelSelf(name, d, read) {
     const now = edits.panelSelfValues(d);
@@ -865,6 +877,18 @@
     if (!shown.length) return el('p', { class: 'small bl-muted', text: "This panel's own settings weren't shown (install its agent again on the Setup tab to see and change them)." });
     const box = el('div', { class: 'mb-2' }, el('p', { class: 'small bl-muted mb-1', text: 'Change the panel itself. It is read back after the change, and the old value is put back if it did not take. Changes can take a few seconds to show in the Brilliant app.' }));
     const body = el('tbody');
+    if (now.mediaVolume !== null && now.alertVolume !== null) {
+      const saved = selfSaved[name] || null;
+      const muted = now.mediaVolume === 0 && now.alertVolume === 0;
+      const back = saved ? ' (back to ' + (saved.mediaVolume === null ? '?' : saved.mediaVolume) + ' / ' + (saved.alertVolume === null ? '?' : saved.alertVolume) + ')' : '';
+      const all = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary me-2', text: muted ? 'Mute off' + back : 'Mute on' });
+      all.disabled = selfBusy || (muted && !saved);
+      all.addEventListener('click', () => void selfChange(name, 'mute', !muted));
+      const say = selfSays.get(name + ':mute');
+      box.append(el('div', { class: 'mb-2' }, all,
+        el('span', { class: 'small bl-muted', text: (muted && !saved ? 'Muted, but no earlier volumes are saved: set them by hand below. ' : '') + 'Volume 0 is mute, for the panel\'s own speaker (not Sonos or other speakers). Mute on remembers the volumes; Mute off puts them back.' }),
+        say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null));
+    }
     for (const r of shown) {
       const id = name + ':' + r.key;
       const input = el('input', { type: 'number', class: 'form-control form-control-sm', style: 'width: 6rem', min: String(r.min), max: String(r.max), step: '1' });

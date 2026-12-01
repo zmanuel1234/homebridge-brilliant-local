@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0-beta.42 - 2026-12-01
+
+- **Details tab: no separate mute setting.** The panel's mute switch showed as volume 0 on the panel while the app kept the old volume, and it never silenced Sonos or other speakers. Mute is now simply volume 0 (media and alert volume, 0 to 100), which the panel and the app both show. If a panel is still muted from beta.40 or beta.41, set its mute back to 0 first, with that version, before updating.
+- **Details tab: "Mute on" / "Mute off".** One button per panel: "Mute on" sets media and alert volume to 0 and the plugin remembers what they were (a small private file in its storage folder, so it works from any browser and after a restart); the button then reads "Mute off" and puts them back. If a volume cannot be set, the one already changed is put back. It only affects the panel's own speaker, not Sonos.
+
 ## 0.2.0-beta.41 - 2026-12-01
 
 - **Details tab: a change to the panel itself shows at once.** After Apply the new value stays in the "Now" column and the box, instead of going back to the old value for a few seconds until the panel was read again.

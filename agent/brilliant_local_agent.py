@@ -352,7 +352,6 @@ OWN_CONFIG_KEYS = {
     'brightness': ('hardware_peripheral', 'screen_brightness', 1, 15),
     'mediaVolume': ('hardware_peripheral', 'output_volume', 0, 100),
     'alertVolume': ('hardware_peripheral', 'alert_volume', 0, 100),
-    'muted': ('hardware_peripheral', 'muted', 0, 1),
 }
 
 

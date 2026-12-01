@@ -1,5 +1,5 @@
 // Changes to the settings of the panel itself (not of a switch): its motion thresholds, screen
-// brightness, volumes and mute. The settings page asks, the plugin asks the panel's agent, which
+// brightness and volumes (volume 0 is mute). The settings page asks, the plugin asks the panel's agent, which
 // only writes the settings listed here, within their ranges, reads back and puts the old value
 // back if it did not take (agent OWN_CONFIG_KEYS: the same list, checked again there).
 //
@@ -9,15 +9,17 @@
 //   panel-self-request.json  the page writes it, the plugin takes it (and deletes it); one older
 //                            than a minute is dropped
 import type { Logging } from 'homebridge';
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REQUEST_MAX_AGE_MS, takeRequestText, writePrivate } from './limits.js';
 
 export const PANEL_SELF_FILE = 'panel-self.json';
 export const PANEL_SELF_REQUEST_FILE = 'panel-self-request.json';
+/** The volumes a panel had before "Mute on", kept here (not in a browser) so "Mute off" works from any browser or after a restart. */
+export const PANEL_VOLUMES_FILE = 'panel-volumes.json';
 
-export const PANEL_SELF_KEYS = ['motionLow', 'motionHigh', 'brightness', 'mediaVolume', 'alertVolume', 'muted'] as const;
+export const PANEL_SELF_KEYS = ['motionLow', 'motionHigh', 'brightness', 'mediaVolume', 'alertVolume'] as const;
 export type PanelSelfKey = (typeof PANEL_SELF_KEYS)[number];
 
 export const PANEL_SELF_RANGES: Record<PanelSelfKey, { min: number; max: number; label: string }> = {
@@ -26,7 +28,6 @@ export const PANEL_SELF_RANGES: Record<PanelSelfKey, { min: number; max: number;
   brightness: { min: 1, max: 15, label: 'screen brightness' },
   mediaVolume: { min: 0, max: 100, label: 'media volume' },
   alertVolume: { min: 0, max: 100, label: 'alert volume' },
-  muted: { min: 0, max: 1, label: 'mute' },
 };
 
 export const isPanelSelfKey = (key: unknown): key is PanelSelfKey => typeof key === 'string' && (PANEL_SELF_KEYS as readonly string[]).includes(key);
@@ -38,17 +39,28 @@ export function panelSelfProblem(key: unknown, value: unknown): string | null {
   return null;
 }
 
-export interface PanelSelfState {
-  updated: string;
-  result?: { id: string; ok: boolean; message: string; at: string; panel: string; key: string; /** What the panel shows now, after a change that took. */ value?: number };
+/** What "Mute off" puts back; null for a volume that is not remembered. */
+export interface SavedVolumes {
+  mediaVolume: number | null;
+  alertVolume: number | null;
 }
 
-export interface PanelSelfRequest {
-  id: string;
-  panel: string;
-  key: PanelSelfKey;
-  value: number;
+export interface PanelSelfState {
+  updated: string;
+  /** Per panel, the volumes that "Mute off" will put back. */
+  saved?: Record<string, SavedVolumes>;
+  result?: {
+    id: string; ok: boolean; message: string; at: string; panel: string; key: string;
+    /** What the panel shows now, after a change that took. */
+    value?: number;
+    /** After "Mute on" or "Mute off": what the panel shows now for each volume that changed. */
+    volumes?: { mediaVolume?: number; alertVolume?: number };
+  };
 }
+
+export type PanelSelfRequest =
+  | { id: string; panel: string; action: 'set'; key: PanelSelfKey; value: number }
+  | { id: string; panel: string; action: 'mute'; on: boolean };
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -62,11 +74,12 @@ export function parsePanelSelfRequest(text: string, now: number): PanelSelfReque
   }
   if (typeof r !== 'object' || r === null) return null;
   const o = r as Record<string, unknown>;
-  if (o.action !== 'set' || typeof o.id !== 'string' || !ID.test(o.id)) return null;
+  if ((o.action !== 'set' && o.action !== 'mute') || typeof o.id !== 'string' || !ID.test(o.id)) return null;
   if (typeof o.at !== 'number' || !Number.isFinite(o.at) || now - o.at > REQUEST_MAX_AGE_MS || o.at - now > 5000) return null;
   if (typeof o.panel !== 'string' || !o.panel.trim() || o.panel.length > 64) return null;
+  if (o.action === 'mute') return typeof o.on === 'boolean' ? { id: o.id, panel: o.panel, action: 'mute', on: o.on } : null;
   if (!isPanelSelfKey(o.key) || panelSelfProblem(o.key, o.value)) return null;
-  return { id: o.id, panel: o.panel, key: o.key, value: o.value as number };
+  return { id: o.id, panel: o.panel, action: 'set', key: o.key, value: o.value as number };
 }
 
 export interface PanelSelfSource {
@@ -88,7 +101,9 @@ export interface PanelSelfOptions {
 export class PanelSelf {
   private readonly stateFile: string;
   private readonly requestFile: string;
+  private readonly volumesFile: string;
   private readonly state: PanelSelfState;
+  private saved: Record<string, SavedVolumes> = {};
   private timer: NodeJS.Timeout | undefined;
   private busy = false;
   private stopped = false;
@@ -96,7 +111,33 @@ export class PanelSelf {
   constructor(private readonly o: PanelSelfOptions) {
     this.stateFile = join(o.dir, PANEL_SELF_FILE);
     this.requestFile = join(o.dir, PANEL_SELF_REQUEST_FILE);
+    this.volumesFile = join(o.dir, PANEL_VOLUMES_FILE);
     this.state = { updated: this.iso() };
+    this.loadSaved();
+  }
+
+  private loadSaved(): void {
+    const ok = (v: unknown): v is number | null => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100);
+    try {
+      const parsed = JSON.parse(readFileSync(this.volumesFile, 'utf8')) as unknown;
+      if (typeof parsed !== 'object' || parsed === null) return;
+      for (const [panel, v] of Object.entries(parsed as Record<string, unknown>)) {
+        const o = v as Partial<SavedVolumes> | null;
+        if (panel.length <= 64 && o && ok(o.mediaVolume) && ok(o.alertVolume) && (o.mediaVolume !== null || o.alertVolume !== null)) this.saved[panel] = { mediaVolume: o.mediaVolume, alertVolume: o.alertVolume };
+      }
+    } catch {
+      // nothing saved yet, or not readable: then "Mute off" has nothing to put back
+    }
+  }
+
+  private keepSaved(panel: string, v: SavedVolumes | null): void {
+    if (v && (v.mediaVolume !== null || v.alertVolume !== null)) this.saved[panel] = v;
+    else delete this.saved[panel];
+    try {
+      writePrivate(this.volumesFile, JSON.stringify(this.saved, null, 2) + '\n');
+    } catch (err) {
+      this.o.log.warn(`Panel settings: couldn't write ${this.volumesFile}: ${(err as Error).message}.`);
+    }
   }
 
   private now(): number {
@@ -110,6 +151,7 @@ export class PanelSelf {
   private save(): void {
     if (this.stopped) return;
     this.state.updated = this.iso();
+    this.state.saved = this.saved;
     try {
       writePrivate(this.stateFile, JSON.stringify(this.state, null, 2) + '\n');
     } catch (err) {
@@ -152,14 +194,15 @@ export class PanelSelf {
   }
 
   private async change(req: PanelSelfRequest): Promise<void> {
-    const label = PANEL_SELF_RANGES[req.key].label;
-    const say = (ok: boolean, message: string, value?: number): void => {
-      this.state.result = { id: req.id, ok, message, at: this.iso(), panel: req.panel, key: req.key, ...(value === undefined ? {} : { value }) };
+    const say = (ok: boolean, message: string, value?: number, volumes?: { mediaVolume?: number; alertVolume?: number }): void => {
+      this.state.result = { id: req.id, ok, message, at: this.iso(), panel: req.panel, key: req.action === 'mute' ? 'mute' : req.key, ...(value === undefined ? {} : { value }), ...(volumes ? { volumes } : {}) };
       this.save();
     };
     const panel = this.o.panels().find((p) => p.name === req.panel);
     if (!panel) return say(false, `There is no panel called "${req.panel}".`);
     if (!panel.client.isUp) return say(false, `${req.panel} is not connected, so nothing was changed.`);
+    if (req.action === 'mute') return this.mute(req.panel, req.on, panel, say);
+    const label = PANEL_SELF_RANGES[req.key].label;
     try {
       const r = await panel.client.ownConfig(req.key, req.value);
       this.o.log.info(`Panel settings: ${req.panel} ${label} changed from ${r.before ?? 'unknown'} to ${r.now} (from the settings page).`);
@@ -170,5 +213,64 @@ export class PanelSelf {
       this.o.log.warn(`Panel settings: ${req.panel} ${label} not changed: ${message}.`);
       say(false, `${req.panel}: ${label} was not changed (${message}).`);
     }
+  }
+
+  /** "Mute on": both volumes to 0, remembering what they were. "Mute off": both back to what they were. */
+  private async mute(
+    name: string,
+    on: boolean,
+    panel: PanelSelfSource,
+    say: (ok: boolean, message: string, value?: number, volumes?: { mediaVolume?: number; alertVolume?: number }) => void,
+  ): Promise<void> {
+    const keys = ['mediaVolume', 'alertVolume'] as const;
+    const shown: { mediaVolume?: number; alertVolume?: number } = {};
+    if (on) {
+      const before: SavedVolumes = { mediaVolume: null, alertVolume: null };
+      try {
+        for (const key of keys) {
+          const r = await panel.client.ownConfig(key, 0);
+          before[key] = r.before;
+          shown[key] = r.now;
+        }
+      } catch (err) {
+        const message = (err as Error).message;
+        let rest = '';
+        if (before.mediaVolume !== null && before.mediaVolume !== 0) {
+          try {
+            shown.mediaVolume = (await panel.client.ownConfig('mediaVolume', before.mediaVolume)).now;
+          } catch {
+            this.keepSaved(name, { mediaVolume: before.mediaVolume, alertVolume: null });
+            rest = ' The media volume is still 0: press Mute off to put it back.';
+          }
+        }
+        this.o.log.warn(`Panel settings: ${name} mute not done: ${message}.${rest}`);
+        return say(false, `${name}: mute was not done (${message}).${rest}`, undefined, shown);
+      }
+      if (before.mediaVolume === 0 && before.alertVolume === 0) return say(true, `${name} was already muted (both volumes 0).`, undefined, shown);
+      this.keepSaved(name, before);
+      this.o.log.info(`Panel settings: ${name} muted (media volume was ${before.mediaVolume ?? 'unknown'}, alert volume was ${before.alertVolume ?? 'unknown'}).`);
+      this.o.onChanged();
+      return say(true, `${name} is muted. Mute off puts the volumes back (media ${before.mediaVolume ?? 'unknown'}, alert ${before.alertVolume ?? 'unknown'}).`, undefined, shown);
+    }
+    const saved = this.saved[name];
+    if (!saved) return say(false, `${name}: no earlier volumes are saved, so set the volumes by hand.`);
+    const left: SavedVolumes = { ...saved };
+    try {
+      for (const key of keys) {
+        const v = saved[key];
+        if (v === null) continue;
+        shown[key] = (await panel.client.ownConfig(key, v)).now;
+        left[key] = null;
+      }
+    } catch (err) {
+      const message = (err as Error).message;
+      this.keepSaved(name, left);
+      this.o.log.warn(`Panel settings: ${name} mute off not completed: ${message}.`);
+      return say(false, `${name}: the volumes were not all put back (${message}). Press Mute off again.`, undefined, shown);
+    }
+    this.keepSaved(name, null);
+    this.o.log.info(`Panel settings: ${name} unmuted (media volume ${saved.mediaVolume ?? 'unchanged'}, alert volume ${saved.alertVolume ?? 'unchanged'}).`);
+    this.o.onChanged();
+    say(true, `${name} is unmuted.`, undefined, shown);
   }
 }

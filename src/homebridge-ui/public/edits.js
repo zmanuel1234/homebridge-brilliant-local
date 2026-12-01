@@ -235,9 +235,8 @@
     { key: 'motionLow', label: 'Motion: no motion below', min: 0, max: 100 },
     { key: 'motionHigh', label: 'Motion: motion above', min: 0, max: 100 },
     { key: 'brightness', label: 'Screen brightness', min: 1, max: 15, entry: 'hardware_peripheral', variable: 'screen_brightness' },
-    { key: 'mediaVolume', label: 'Media volume', min: 0, max: 100, entry: 'hardware_peripheral', variable: 'output_volume' },
-    { key: 'alertVolume', label: 'Alert volume', min: 0, max: 100, entry: 'hardware_peripheral', variable: 'alert_volume' },
-    { key: 'muted', label: 'Mute (0 off, 1 on)', min: 0, max: 1, entry: 'hardware_peripheral', variable: 'muted' },
+    { key: 'mediaVolume', label: 'Media volume (0 = mute)', min: 0, max: 100, entry: 'hardware_peripheral', variable: 'output_volume' },
+    { key: 'alertVolume', label: 'Alert volume (0 = mute)', min: 0, max: 100, entry: 'hardware_peripheral', variable: 'alert_volume' },
   ];
   function panelSelfValues(d) {
     var out = {};

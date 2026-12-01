@@ -232,7 +232,7 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
     });
   }
 
-  /** Changes one setting of the panel itself (its motion thresholds, screen brightness, volumes, mute); resolves with what it was and what it is. */
+  /** Changes one setting of the panel itself (its motion thresholds, screen brightness, volumes); resolves with what it was and what it is. */
   ownConfig(key: string, value: number): Promise<{ before: number | null; now: number }> {
     if (!this.up) return Promise.reject(new Error('the panel agent is not connected'));
     const id = this.nextId++;
