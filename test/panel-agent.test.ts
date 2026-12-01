@@ -294,7 +294,7 @@ test('agent: a renamed panel keeps its accessories in Home (they are keyed by it
   const log = Object.fromEntries(['info', 'warn', 'error', 'debug'].map((l) => [l, () => {}])) as unknown as Logging;
   // Made when the panel was still called "Family Room"; it is called "Lounge" now, with that old name as its id.
   const motionUuid = h.uuid.generate('homebridge-brilliant-local:panel-motion:Family Room:');
-  const cached = Object.assign(new h.Accessory('Family Room Motion', motionUuid), { context: { kind: 'panel-motion', panel: 'Family Room', load: '', name: 'Family Room Motion' } }) as unknown as PlatformAccessory;
+  const cached = Object.assign(new h.Accessory('Family Room Motion', motionUuid), { context: { kind: 'panel-motion', panel: 'Family Room', load: '', name: 'Family Room Motion' }, updateDisplayName(name: string) { (this as unknown as { displayName: string }).displayName = name; } }) as unknown as PlatformAccessory;
   const config = { platform: PLATFORM_NAME, panels: { enabled: true, devices: [{ name: 'Lounge', id: 'Family Room', host: '127.0.0.1', port, token: TOKEN, motion: true }] } };
   const platform = new BrilliantLocalPlatform(log, config as unknown as PlatformConfig, api as unknown as API);
   platform.configureAccessory(cached);
@@ -305,6 +305,7 @@ test('agent: a renamed panel keeps its accessories in Home (they are keyed by it
     assert.deepEqual(unregistered, [], 'the cached accessory is kept, not removed as stale');
     assert.ok(!registered.some((a) => /Motion/.test(a.displayName)), 'no second motion sensor is made');
     assert.equal((cached.context as { name: string }).name, 'Lounge Motion', 'its name follows the panel\'s new name');
+    assert.equal(cached.displayName, 'Lounge Motion');
     const lamp = registered.find((a) => a.displayName === 'Test Lamp') as PlatformAccessory;
     const lampContext = lamp.context as { panel: string; load: string };
     assert.equal(lampContext.panel, 'Family Room', 'new lights are keyed by the id too');

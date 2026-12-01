@@ -209,11 +209,15 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   }
 
   /**
-   * A name made up for want of one ("Brilliant switch 5"; the keys file couldn't be read, or lists no name) never replaces
-   * the name a cached accessory already has: it would rename the tile in Home and back again.
+   * A name made up for want of one ("Brilliant switch 5") never replaces the name a cached accessory already has when the
+   * keys file gave no names at all this time: it would rename the tile in Home and back again. A name from the settings, or
+   * a keys file that does list names, is believed.
    */
   private steadyName(kind: 'light' | 'motion', address: number, name: string): string {
     if (!/^Brilliant switch \d+( Motion)?$/.test(name)) return name;
+    if ((this.mesh?.brilliantNames.size ?? 0) > 0) return name;
+    const m = this.settings.mesh;
+    if (m.lights.some((l) => l.address === address) || m.motionSensors.some((x) => x.address === address && x.name)) return name;
     const cached = this.accessories.get(this.api.hap.uuid.generate(`${PLUGIN_NAME}:mesh-${kind}:${address}`));
     const had = (cached?.context as { givenName?: string } | undefined)?.givenName ?? cached?.displayName;
     return had && !/^Brilliant switch \d+( Motion)?$/.test(had) ? had : name;
@@ -339,6 +343,10 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         // Named after the panel as it is called now (a rename follows, unless the name was changed in Home)
         const motionName = `${panel.name} Motion`;
         ctx.name = motionName;
+        if (accessory.displayName !== motionName) {
+          accessory.updateDisplayName(motionName);
+          this.api.updatePlatformAccessories([accessory]);
+        }
         this.panelMotion.set(accessory.UUID, new PanelMotion(this.api, client, accessory, motionName, this.log));
       }
     }

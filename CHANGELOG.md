@@ -7,7 +7,8 @@ Names are kept by address and by id, so a rename or a clash no longer mixes thin
 - Telling the panels about a switch's light is keyed by the switch's address: two lights with the same name no longer replace each other's update.
 - A panel has an optional `id` (Setup fills it in when you rename a panel): its accessories in Home are keyed by it, so renaming a panel keeps its lights' rooms, scenes and automations. The panel's motion sensor takes the new name unless you renamed it in Home. A panel without an id uses its name, as before.
 - Hiding: a hide entry that is a name becomes the id of every light with that name, so one of two same-named lights can be shown on its own.
-- When the keys file can't be read at start-up, a switch without a stored name keeps the name its tile already has instead of briefly becoming "Brilliant switch N".
+- When the keys file lists no names at all, a switch without a name of its own keeps the name its tile already has instead of becoming "Brilliant switch N"; a name cleared in the settings still goes back to the default.
+- Two panels with the same id are both left out (with an error) instead of the first one winning.
 
 ## 0.2.0-beta.33 - 2026-12-01
 

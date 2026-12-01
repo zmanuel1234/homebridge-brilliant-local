@@ -94,8 +94,8 @@ test('settings: a panel\'s id keeps its accessories when it is renamed: it defau
   assert.deepEqual(ok.settings.panels.devices.map((d) => [d.name, d.id]), [['Lounge', 'Family Room'], ['Study', 'Study']]);
   assert.deepEqual(ok.errors, []);
   const clash = parseSettings({ panels: { devices: [{ name: 'Lounge', id: 'Study', host: 'a', token: t }, { name: 'Study', host: 'b', token: t }] } });
-  assert.match(clash.errors.join('\n'), /the id Study is used twice/);
-  assert.equal(clash.settings.panels.devices.length, 1, 'the second panel is left out');
+  assert.match(clash.errors.join('\n'), /more than one panel has the id Study/);
+  assert.equal(clash.settings.panels.devices.length, 0, 'neither panel keeps the id: which one comes first must not decide');
 });
 
 test('settings: a panel\'s hide list', () => {
@@ -474,11 +474,14 @@ function definePlatformTests(hap: Hap): void {
     const cached = Object.assign(new hap.Accessory('Main Hallway', uuid), { context: { kind: 'light', address: 31, name: 'Main Hallway', givenName: 'Main Hallway' } }) as unknown as PlatformAccessory;
     const { platform } = homebridge({});
     platform.configureAccessory(cached);
+    (platform as unknown as { mesh: unknown }).mesh = { brilliantNames: new Map() };
     const steady = (platform as unknown as { steadyName: (k: string, a: number, n: string) => string }).steadyName.bind(platform);
     assert.equal(steady('light', 31, 'Brilliant switch 31'), 'Main Hallway', 'the keys file gave no name this time');
     assert.equal(steady('light', 31, 'Hallway'), 'Hallway', 'a real name is used');
     assert.equal(steady('light', 32, 'Brilliant switch 32'), 'Brilliant switch 32', 'nothing cached: the made-up name stands');
     assert.equal(steady('motion', 31, 'Brilliant switch 31 Motion'), 'Brilliant switch 31 Motion', 'another kind of accessory is not touched');
+    (platform as unknown as { mesh: unknown }).mesh = { brilliantNames: new Map([[40, 'Den']]) };
+    assert.equal(steady('light', 31, 'Brilliant switch 31'), 'Brilliant switch 31', 'the keys file lists names: a made-up one is real (a name cleared in the settings)');
   });
 
   test('platform: when the mesh can\'t start, cached switch accessories stay (No Response) instead of being removed', async () => {

@@ -194,7 +194,7 @@
                 },
                 "id": {
                   "title": "Id (advanced)",
-                  "description": "Keeps this panel's accessories in Home when you rename the panel: the name it first had. The Setup tab fills it in when a panel is renamed. Leave empty to use the name.",
+                  "description": "Keeps this panel's accessories in Home when you rename the panel: the name it first had. The Setup tab fills it in when a panel is renamed. Don't empty or change it for a renamed panel: its lights and motion sensor would be treated as new. Leave empty (the name is used) for a panel that was never renamed.",
                   "type": "string"
                 },
                 "host": {
