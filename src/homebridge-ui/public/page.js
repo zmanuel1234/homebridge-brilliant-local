@@ -14,6 +14,15 @@
     for (const c of children) if (c) e.append(c);
     return e;
   };
+  // A link to another tab, for a message that sends the reader there
+  const tabLink = (which, label) => {
+    const a = el('a', { href: '#', text: label });
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      showTab(which);
+    });
+    return a;
+  };
   // A result or problem, as a small alert in the theme's colours
   const message = (box, ok, text, kind) => {
     box.className = 'small alert ' + (kind ? 'alert-' + kind : ok ? 'alert-success' : 'alert-danger');
@@ -445,7 +454,7 @@
     if (!list || !list.length) {
       badge(3, 'off', 'None yet');
       box.append(el('p', { class: 'bl-muted mb-0', text: status.keysProblem === 'no keys file yet' || !list
-        ? 'Your switches appear here once a panel has been set up with "Read my switches" ticked.'
+        ? 'Your switches appear here once a panel has been set up with "Read my switches" ticked (step 2). Then press Save at the bottom and restart the plugin\'s child bridge.'
         : 'The keys file lists no switches: set up a panel again with "Read my switches" ticked.' }));
       return;
     }
@@ -594,7 +603,7 @@
     $('bl-limits-when').textContent = limits && limits.updated ? 'Updated ' + new Date(limits.updated).toLocaleString() : '';
     const sensors = limits && Array.isArray(limits.sensors) ? limits.sensors : [];
     if (!sensors.length) {
-      box.append(el('p', { class: 'small', text: 'No readings yet. Press "Read from the switches and panels". The plugin has to be running with the mesh switches turned on (Setup tab) and the Bluetooth radio service up; it reads the thresholds a short while after it starts.' }));
+      box.append(el('p', { class: 'small' }, 'No readings yet. Press "Read from the switches and panels". The plugin has to be running with the mesh switches turned on and the Bluetooth radio service up: finish the ', tabLink('setup', 'Setup tab'), ' first (the radio, one panel read), press Save and restart the plugin\'s child bridge. It reads the thresholds a short while after it starts.'));
       return;
     }
     const tuningOf = (address) => (tuning && Array.isArray(tuning.switches) ? tuning.switches.find((t) => t.address === address) : null);
@@ -778,7 +787,7 @@
     const panels = details && Array.isArray(details.panels) ? details.panels : [];
     const switches = details && Array.isArray(details.switches) ? details.switches : [];
     if (!panels.length && !switches.length) {
-      box.append(el('p', { class: 'small', text: 'No readings yet. Press "Read again". The plugin has to be running with the mesh switches or a panel turned on (Setup tab); it reads a short while after it starts. For the panels, the panel agent must be installed again (Setup tab) if it was installed with an older version.' }));
+      box.append(el('p', { class: 'small' }, 'No readings yet. Press "Read again". The plugin has to be running with the mesh switches or a panel turned on (', tabLink('setup', 'Setup tab'), '): press Save and restart the plugin\'s child bridge; it reads a short while after it starts. For the panels, the panel agent must be installed again on the Setup tab if it was installed with an older version.'));
       return;
     }
     // A table with no column titles (name and value) has no title row, and isn't stretched across the page.
@@ -935,7 +944,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     const switches = details && Array.isArray(details.switches) ? details.switches : [];
     const panels = details && Array.isArray(details.panels) ? details.panels : [];
     if (!switches.length || !panels.length || !panels.some((p) => p.details && Array.isArray(p.details.meshAll))) {
-      box.append(el('p', { class: 'small', text: 'Nothing from the panels yet. Press "Read from the switches and panels" above (the panel agent must be installed again on the Setup tab if it was installed with an older version).' }));
+      box.append(el('p', { class: 'small' }, 'Nothing from the panels yet. Press "Read from the switches and panels" above. It needs a panel set up with its agent on the ', tabLink('setup', 'Setup tab'), ' (installed again there if it was installed with an older version), and ', tabLink('settings', 'Keep the panels in step with the switches'), ' on.'));
       return;
     }
     const tbody = el('tbody');
