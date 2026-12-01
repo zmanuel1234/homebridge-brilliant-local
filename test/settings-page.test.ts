@@ -363,6 +363,18 @@ test('page edits: a motion sensor (a companion\'s too) is renamed or added by ad
   assert.deepEqual(clean(c).errors.filter((e) => !e.includes('keysFile')), []);
 });
 
+test('page edits: renaming a panel keeps its old name as its id; a name or id in use by another panel is taken', () => {
+  const c: Config = { panels: { devices: [{ name: 'Family Room', host: '192.0.2.10', token: TOKEN_A }, { name: 'Study', host: '192.0.2.11', token: TOKEN_B }] } };
+  edits.savePanel(c, '192.0.2.10', 'Lounge', TOKEN_A, edits.DEFAULT_PORT);
+  assert.equal(at(c, 'panels.devices.0.id'), 'Family Room');
+  edits.savePanel(c, '192.0.2.10', 'Lounge Two', TOKEN_A, edits.DEFAULT_PORT);
+  assert.equal(at(c, 'panels.devices.0.id'), 'Family Room', 'the first name stays the id');
+  assert.equal(at(c, 'panels.devices.1.id'), undefined, 'a panel that was never renamed has none');
+  assert.equal(edits.nameTaken(c, 'family room', '192.0.2.11'), true, 'another panel\'s id');
+  assert.equal(edits.nameTaken(c, 'Family Room', '192.0.2.10'), false, 'its own');
+  assert.equal(edits.freePanelName(c), 'Panel 1');
+});
+
 test('page edits: a panel\'s light is hidden by its id when known, and shown again whether listed by id or name', () => {
   const c: Config = { panels: { devices: [{ name: 'A', host: '192.0.2.10', token: TOKEN_A, hide: ['Old name'] }] } };
   edits.setPanelLightHidden(c, '192.0.2.10', 'Main Hallway Spare', true, 'load-2');
@@ -371,12 +383,15 @@ test('page edits: a panel\'s light is hidden by its id when known, and shown aga
   assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'panels.devices.0.hide'))), ['Old name']);
 });
 
-test('page edits: hide entries that are names become ids when exactly one light has that name', () => {
+test('page edits: hide entries that are names become the ids of the lights that have that name, so same-named lights are told apart', () => {
   const loads = [{ id: 'l1', name: 'Spare' }, { id: 'l2', name: 'Twin' }, { id: 'l3', name: 'twin' }, { id: 'l4', name: 'Lamp' }];
   const c: Config = { panels: { devices: [{ name: 'A', host: '192.0.2.10', token: TOKEN_A, hide: ['spare', 'Twin', 'l4', 'Gone'] }] } };
   assert.equal(edits.hideByIds(c, '192.0.2.10', loads), true);
-  assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'panels.devices.0.hide'))), ['l1', 'Twin', 'l4', 'Gone'], 'a name shared by two lights, an id and an unknown name stay');
+  assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'panels.devices.0.hide'))), ['l1', 'l2', 'l3', 'l4', 'Gone'], 'a shared name becomes both ids; an id and an unknown name stay');
   assert.equal(edits.hideByIds(c, '192.0.2.10', loads), false, 'nothing more to do the second time');
+  // Showing one of the two same-named lights leaves the other hidden
+  edits.setPanelLightHidden(c, '192.0.2.10', 'Twin', false, 'l2');
+  assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'panels.devices.0.hide'))), ['l1', 'l3', 'l4', 'Gone']);
 });
 
 test('page edits: a panel\'s own light is hidden and shown again by name, case ignored; other panels untouched', () => {

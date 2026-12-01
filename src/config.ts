@@ -51,6 +51,8 @@ export const isAdapter = (v: unknown): v is BluetoothAdapter => typeof v === 'st
 
 export interface PanelSettings {
   name: string;
+  /** What this panel's accessories in Home are keyed by: the name it first had (the name when there is no id). A rename keeps it. */
+  id: string;
   host: string;
   port: number;
   token: string;
@@ -186,6 +188,12 @@ function panels(raw: unknown, errors: string[]): PanelsSettings {
         errors.push(`${at}: the name ${name} is used twice`);
         return;
       }
+      const id = text(item.id) ?? name;
+      // Two panels must never share an id (their accessories would be mixed up), whatever their names.
+      if (devices.some((d) => d.id === id)) {
+        errors.push(`${at}: the id ${id} is used twice (it is the name the panel first had, or its name when none is set)`);
+        return;
+      }
       if (!Number.isInteger(port) || (port as number) < 1 || (port as number) > 65535) {
         errors.push(`${at}: port must be a whole number from 1 to 65535`);
         return;
@@ -205,7 +213,7 @@ function panels(raw: unknown, errors: string[]): PanelsSettings {
           }
         }
       }
-      devices.push({ name, host, port: port as number, token, motion: item.motion === true, hide });
+      devices.push({ name, id, host, port: port as number, token, motion: item.motion === true, hide });
     });
   }
   return { enabled: raw.enabled === true, devices, updateMeshLights: raw.updateMeshLights === true };

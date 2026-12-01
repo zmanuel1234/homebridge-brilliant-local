@@ -26,7 +26,7 @@ export type MeshLinkOverrides = Pick<MeshLinkOptions, 'radio' | 'credentials' | 
 const MESH_PAUSE_MS = 60_000;
 
 interface MeshQueue {
-  pending: Map<string, { state: { on: boolean; level?: number }; panelName: string; switchName?: string; changedAt: number; queuedAt: number }>;
+  pending: Map<string, { name: string; state: { on: boolean; level?: number }; panelName: string; switchName?: string; changedAt: number; queuedAt: number }>;
   busy: boolean;
   failures: number;
   pausedUntil: number;
@@ -44,7 +44,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private readonly panelNames: string[] = [];
   private details: DeviceDetails | null = null;
   private tuning: DeviceTuning | null = null;
-  /** Lights whose new state is about to be told to the panels (the last state for a light wins). */
+  /** Lights whose new state is about to be told to the panels (the last state for a light wins), by mesh address (by name when there is none). */
   private meshTimingShown = 0;
   private readonly meshTell = new Map<string, { timer: NodeJS.Timeout; state: { on: boolean; level?: number } }>();
   private readonly meshTellWarned = new Set<string>();
@@ -114,10 +114,12 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       const { lights, motionSensors } = link.resolved;
       const added: PlatformAccessory[] = [];
       for (const light of lights) {
+        light.name = this.steadyName('light', light.address, light.name);
         const accessory = this.accessory(wanted, added, { kind: 'light', address: light.address, name: light.name });
         this.lights.push(new MeshLight(this.api, this.log, link, accessory, light));
       }
       for (const sensor of motionSensors) {
+        sensor.name = this.steadyName('motion', sensor.address, sensor.name);
         const accessory = this.accessory(wanted, added, { kind: 'motion', address: sensor.address, name: sensor.name });
         this.motionSensors.push(new MeshMotionSensor(this.api, link, accessory, sensor));
       }
@@ -206,6 +208,17 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     accessory.getService(Service.MotionSensor)?.updateCharacteristic(Characteristic.StatusActive, false);
   }
 
+  /**
+   * A name made up for want of one ("Brilliant switch 5"; the keys file couldn't be read, or lists no name) never replaces
+   * the name a cached accessory already has: it would rename the tile in Home and back again.
+   */
+  private steadyName(kind: 'light' | 'motion', address: number, name: string): string {
+    if (!/^Brilliant switch \d+( Motion)?$/.test(name)) return name;
+    const cached = this.accessories.get(this.api.hap.uuid.generate(`${PLUGIN_NAME}:mesh-${kind}:${address}`));
+    const had = (cached?.context as { givenName?: string } | undefined)?.givenName ?? cached?.displayName;
+    return had && !/^Brilliant switch \d+( Motion)?$/.test(had) ? had : name;
+  }
+
   /** The cached accessory for this device, or a new one (added to `added`, to be registered). */
   private accessory(wanted: Set<string>, added: PlatformAccessory[], context: MeshAccessoryContext): PlatformAccessory<MeshAccessoryContext> {
     const uuid = this.api.hap.uuid.generate(`${PLUGIN_NAME}:mesh-${context.kind}:${context.address}`);
@@ -244,20 +257,22 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     const changedAt = Date.now();
     // The panel's entries are found by the switch's name in the Brilliant app (its light name here is the fallback).
     const target = { panelName: name, switchName: address === undefined ? undefined : this.mesh?.brilliantNames.get(address) };
-    const earlier = this.meshTell.get(name);
+    // One entry per switch: its address, so two lights with the same name can't overwrite each other.
+    const key = address === undefined ? name : `#${address}`;
+    const earlier = this.meshTell.get(key);
     if (earlier) clearTimeout(earlier.timer);
     const timer = setTimeout(() => {
-      this.meshTell.delete(name);
+      this.meshTell.delete(key);
       this.panelClients.forEach((client, i) => {
         if (!client.isUp) return;
         const queue = this.meshQueues[i] ?? (this.meshQueues[i] = { pending: new Map(), busy: false, failures: 0, pausedUntil: 0 });
         if (Date.now() < queue.pausedUntil) return;
-        queue.pending.set(name, { state, ...target, changedAt, queuedAt: Date.now() }); // only the latest state of each light is kept
+        queue.pending.set(key, { name, state, ...target, changedAt, queuedAt: Date.now() }); // only the latest state of each light is kept
         this.drainMeshQueue(client, i, queue).catch((err) => this.log.debug(`[${this.panelNames[i]}] Telling the panel failed: ${(err as Error).message}`));
       });
     }, state.level === undefined ? 100 : 400); // a slider sends many values: wait a little; a plain on/off needs no wait
     timer.unref();
-    this.meshTell.set(name, { timer, state });
+    this.meshTell.set(key, { timer, state });
   }
 
   /** One update in flight per panel, one after another; three failures in a row pause the panel for a minute. */
@@ -267,8 +282,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     const panel = this.panelNames[i];
     try {
       while (queue.pending.size && !this.stopped) {
-        const [name, { state, panelName, switchName, changedAt, queuedAt }] = queue.pending.entries().next().value as [string, MeshQueue['pending'] extends Map<string, infer V> ? V : never];
-        queue.pending.delete(name);
+        const [key, { name, state, panelName, switchName, changedAt, queuedAt }] = queue.pending.entries().next().value as [string, MeshQueue['pending'] extends Map<string, infer V> ? V : never];
+        queue.pending.delete(key);
         try {
           const sentAt = Date.now();
           const agent = await client.meshSet(panelName, state.level === undefined ? { on: state.on } : { on: state.on, level: state.level }, switchName);
@@ -280,16 +295,16 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
           const timing = `[${panel}] Timing for "${name}" (${what}): ${doneAt - changedAt} ms from the mesh switch's confirmation to the panel's answer (waited ${queuedAt - changedAt} ms to batch, ${sentAt - queuedAt} ms in the queue, ${doneAt - sentAt} ms with the panel${agent ? `: finding the light ${agent.readMs} ms, writing ${agent.writeMs} ms` : ''}).`;
           if (this.meshTimingShown++ < 12) this.log.info(timing);
           else this.log.debug(timing);
-          const ok = `${panel}|${name}`;
+          const ok = `${panel}|${key}`;
           if (!this.meshTellOk.has(ok)) {
             this.meshTellOk.add(ok);
             this.log.info(`[${panel}] The panel accepted the new state of "${name}".`);
           }
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
-          const key = `${panel}|${name}|${message}`;
-          if (!this.meshTellWarned.has(key)) {
-            this.meshTellWarned.add(key);
+          const warnKey = `${panel}|${key}|${message}`;
+          if (!this.meshTellWarned.has(warnKey)) {
+            this.meshTellWarned.add(warnKey);
             this.log.warn(`[${panel}] Couldn't tell the panel about "${name}": ${message}. (Shown once. An older agent needs installing again on the Setup tab.)`);
           }
           if (++queue.failures >= 3) {
@@ -312,7 +327,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     // Keep this panel's cached accessories until the panel says which loads it has.
     for (const accessory of this.accessories.values()) {
       const ctx = accessory.context as Partial<PanelAccessoryContext>;
-      if (ctx.panel !== panel.name) continue;
+      if (ctx.panel !== panel.id) continue;
       if (ctx.kind === 'panel-light' && ctx.load) {
         if (this.isHidden(panel, ctx.name ?? accessory.displayName, ctx.load)) continue; // removed below, as asked
         wanted.add(accessory.UUID);
@@ -321,7 +336,10 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         this.panelLights.set(accessory.UUID, new PanelLight(this.api, this.log, client, accessory, placeholder));
       } else if (ctx.kind === 'panel-motion' && panel.motion) {
         wanted.add(accessory.UUID);
-        this.panelMotion.set(accessory.UUID, new PanelMotion(this.api, client, accessory, ctx.name ?? accessory.displayName, this.log));
+        // Named after the panel as it is called now (a rename follows, unless the name was changed in Home)
+        const motionName = `${panel.name} Motion`;
+        ctx.name = motionName;
+        this.panelMotion.set(accessory.UUID, new PanelMotion(this.api, client, accessory, motionName, this.log));
       }
     }
     client.on('up', () => {
@@ -339,7 +357,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     const hidden: PlatformAccessory[] = [];
     for (const load of state.loads) {
       if (load.kind !== 'light') continue; // always-on circuits can't be switched
-      const uuid = this.panelUuid('panel-light', panel.name, load.id);
+      const uuid = this.panelUuid('panel-light', panel.id, load.id);
       if (this.isHidden(panel, load.name, load.id)) {
         // Hidden in the settings: never an accessory (and removed if it was one, under another name).
         const existing = this.accessories.get(uuid);
@@ -349,7 +367,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       present.add(uuid);
       let light = this.panelLights.get(uuid);
       if (!light) {
-        const context: PanelAccessoryContext = { kind: 'panel-light', panel: panel.name, load: load.id, name: load.name };
+        const context: PanelAccessoryContext = { kind: 'panel-light', panel: panel.id, load: load.id, name: load.name };
         const accessory = new this.api.platformAccessory<PanelAccessoryContext>(load.name, uuid);
         accessory.context = context;
         light = new PanelLight(this.api, this.log, client, accessory, load);
@@ -367,13 +385,13 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       }
     }
     if (panel.motion && state.motion !== null) {
-      const uuid = this.panelUuid('panel-motion', panel.name, '');
+      const uuid = this.panelUuid('panel-motion', panel.id, '');
       present.add(uuid);
       let motion = this.panelMotion.get(uuid);
       if (!motion) {
         const name = `${panel.name} Motion`;
         const accessory = new this.api.platformAccessory<PanelAccessoryContext>(name, uuid);
-        accessory.context = { kind: 'panel-motion', panel: panel.name, load: '', name };
+        accessory.context = { kind: 'panel-motion', panel: panel.id, load: '', name };
         motion = new PanelMotion(this.api, client, accessory, name, this.log);
         this.panelMotion.set(uuid, motion);
         this.accessories.set(uuid, accessory);
@@ -382,7 +400,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       motion.update(state.motion);
     } else if (panel.motion) {
       // The panel didn't report its motion sensor this time: No Response, not removed.
-      this.panelMotion.get(this.panelUuid('panel-motion', panel.name, ''))?.markMissing();
+      this.panelMotion.get(this.panelUuid('panel-motion', panel.id, ''))?.markMissing();
     }
     if (hidden.length) {
       for (const a of hidden) {
@@ -401,7 +419,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     // when the panel is taken out of the settings (at start-up).
     for (const [uuid, light] of this.panelLights) {
       const ctx = this.accessories.get(uuid)?.context as Partial<PanelAccessoryContext> | undefined;
-      if (ctx?.panel === panel.name && !present.has(uuid)) light.markMissing();
+      if (ctx?.panel === panel.id && !present.has(uuid)) light.markMissing();
     }
   }
 

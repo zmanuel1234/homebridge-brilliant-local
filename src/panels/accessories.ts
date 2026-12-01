@@ -9,7 +9,7 @@ import type { PanelClient, PanelLoad } from './client.js';
 
 export interface PanelAccessoryContext {
   kind: 'panel-light' | 'panel-motion';
-  /** The panel's name in the settings. */
+  /** The panel's id in the settings: the name it first had, kept when it is renamed (the same as its name when there is no id). */
   panel: string;
   /** The load's id on the panel (gangbox_peripheral_N); empty for the motion sensor. */
   load: string;

@@ -192,6 +192,11 @@
                   "title": "Name",
                   "type": "string"
                 },
+                "id": {
+                  "title": "Id (advanced)",
+                  "description": "Keeps this panel's accessories in Home when you rename the panel: the name it first had. The Setup tab fills it in when a panel is renamed. Leave empty to use the name.",
+                  "type": "string"
+                },
                 "host": {
                   "title": "Address",
                   "description": "The panel's IP address or host name.",
@@ -371,6 +376,7 @@
           },
           "items": [
             "panels.devices[].name",
+            "panels.devices[].id",
             "panels.devices[].host",
             {
               "key": "panels.devices[].port",

@@ -276,6 +276,45 @@ test('agent: through the platform, the panel\'s lights appear in Home and work; 
   }
 });
 
+test('agent: a renamed panel keeps its accessories in Home (they are keyed by its id), and its motion sensor follows the new name', { skip: skip || !hap, timeout: 40_000 }, async () => {
+  const h = hap as Hap;
+  const port = await freePort();
+  const agent = await startAgent(port);
+  const api = new EventEmitter() as EventEmitter & Record<string, unknown>;
+  const registered: PlatformAccessory[] = [];
+  const unregistered: PlatformAccessory[] = [];
+  api.hap = h;
+  api.user = { storagePath: () => mkdtempSync(join(tmpdir(), 'hb-')) };
+  api.platformAccessory = function (name: string, uuid: string): PlatformAccessory {
+    return Object.assign(new h.Accessory(name, uuid), { context: {} }) as unknown as PlatformAccessory;
+  };
+  api.registerPlatformAccessories = (_p: string, _n: string, list: PlatformAccessory[]) => registered.push(...list);
+  api.updatePlatformAccessories = () => {};
+  api.unregisterPlatformAccessories = (_p: string, _n: string, list: PlatformAccessory[]) => unregistered.push(...list);
+  const log = Object.fromEntries(['info', 'warn', 'error', 'debug'].map((l) => [l, () => {}])) as unknown as Logging;
+  // Made when the panel was still called "Family Room"; it is called "Lounge" now, with that old name as its id.
+  const motionUuid = h.uuid.generate('homebridge-brilliant-local:panel-motion:Family Room:');
+  const cached = Object.assign(new h.Accessory('Family Room Motion', motionUuid), { context: { kind: 'panel-motion', panel: 'Family Room', load: '', name: 'Family Room Motion' } }) as unknown as PlatformAccessory;
+  const config = { platform: PLATFORM_NAME, panels: { enabled: true, devices: [{ name: 'Lounge', id: 'Family Room', host: '127.0.0.1', port, token: TOKEN, motion: true }] } };
+  const platform = new BrilliantLocalPlatform(log, config as unknown as PlatformConfig, api as unknown as API);
+  platform.configureAccessory(cached);
+  try {
+    api.emit('didFinishLaunching');
+    for (let i = 0; i < 100 && !registered.some((a) => a.displayName === 'Test Lamp'); i++) await sleep(50);
+    await sleep(200);
+    assert.deepEqual(unregistered, [], 'the cached accessory is kept, not removed as stale');
+    assert.ok(!registered.some((a) => /Motion/.test(a.displayName)), 'no second motion sensor is made');
+    assert.equal((cached.context as { name: string }).name, 'Lounge Motion', 'its name follows the panel\'s new name');
+    const lamp = registered.find((a) => a.displayName === 'Test Lamp') as PlatformAccessory;
+    const lampContext = lamp.context as { panel: string; load: string };
+    assert.equal(lampContext.panel, 'Family Room', 'new lights are keyed by the id too');
+    assert.equal(lamp.UUID, h.uuid.generate(`homebridge-brilliant-local:panel-light:Family Room:${lampContext.load}`));
+  } finally {
+    api.emit('shutdown');
+    agent.kill();
+  }
+});
+
 test('agent: a light hidden in the settings never appears in Home, and is removed if it was there', { skip: skip || !hap, timeout: 40_000 }, async () => {
   const h = hap as Hap;
   const port = await freePort();

@@ -88,6 +88,16 @@ test('settings: a companion can never be a light (it would be commanded); it can
   assert.equal(errors.length, 3, 'the companion light, "x" and 0');
 });
 
+test('settings: a panel\'s id keeps its accessories when it is renamed: it defaults to the name, and two panels can\'t share one', () => {
+  const t = 'ab'.repeat(32);
+  const ok = parseSettings({ panels: { devices: [{ name: 'Lounge', id: ' Family Room ', host: 'a', token: t }, { name: 'Study', host: 'b', token: t }] } });
+  assert.deepEqual(ok.settings.panels.devices.map((d) => [d.name, d.id]), [['Lounge', 'Family Room'], ['Study', 'Study']]);
+  assert.deepEqual(ok.errors, []);
+  const clash = parseSettings({ panels: { devices: [{ name: 'Lounge', id: 'Study', host: 'a', token: t }, { name: 'Study', host: 'b', token: t }] } });
+  assert.match(clash.errors.join('\n'), /the id Study is used twice/);
+  assert.equal(clash.settings.panels.devices.length, 1, 'the second panel is left out');
+});
+
 test('settings: a panel\'s hide list', () => {
   const ok = parseSettings({ panels: { devices: [{ name: 'P', host: 'h', token: 'ab'.repeat(32), hide: [' Main Hallway Spare ', ''] }] } });
   assert.deepEqual(ok.settings.panels.devices[0].hide, ['Main Hallway Spare']);
@@ -177,7 +187,7 @@ test('settings: panels need a name, host and token; the port has a default', () 
     },
   });
   assert.equal(settings.panels.enabled, true);
-  assert.deepEqual(settings.panels.devices, [{ name: 'Family room', host: '192.0.2.10', port: DEFAULT_PANEL_PORT, token: 'ab'.repeat(32), motion: false, hide: [] }]);
+  assert.deepEqual(settings.panels.devices, [{ name: 'Family room', id: 'Family room', host: '192.0.2.10', port: DEFAULT_PANEL_PORT, token: 'ab'.repeat(32), motion: false, hide: [] }]);
   assert.equal(errors.length, 3);
 });
 
@@ -387,7 +397,21 @@ function definePlatformTests(hap: Hap): void {
     assert.equal(lines.filter((l) => /Couldn't tell the panel about "Hallway Living": no settable on/.test(l)).length, 1, 'the same problem is logged once');
   });
 
-  test('platform: a switch light is found on the panel by its Brilliant name; a name from the settings wins', async () => {
+  test('platform: two switch lights with the same name are both told to the panels (kept apart by address)', async () => {
+    const { platform } = homebridge({});
+    const sent: Array<[string, unknown, string | undefined]> = [];
+    const client = { isUp: true, close: () => undefined, meshSet: async (light: string, change: unknown, switchName?: string) => { sent.push([light, change, switchName]); } };
+    const p = platform as unknown as { panelClients: unknown[]; panelNames: string[]; mesh: unknown; tellPanels: (n: string, s: { on: boolean; level?: number }, a?: number) => void };
+    p.panelClients.push(client);
+    p.panelNames.push('Hall');
+    p.mesh = { brilliantNames: new Map([[36, 'Stairs Light Downstairs'], [37, 'Stairs Light Upstairs']]), stop: () => undefined };
+    p.tellPanels('Stairs Light', { on: true }, 36);
+    p.tellPanels('Stairs Light', { on: false }, 37);
+    await new Promise((r) => setTimeout(r, 400));
+    assert.deepEqual(sent.map((x) => x[2]).sort(), ['Stairs Light Downstairs', 'Stairs Light Upstairs'], 'neither replaced the other');
+  });
+
+  test('platform: a switch light is found on the panel by its Brilliant name, or by the light name when there is no address', async () => {
     const { platform } = homebridge({});
     const sent: Array<[string, unknown, string | undefined]> = [];
     const client = { isUp: true, close: () => undefined, meshSet: async (light: string, change: unknown, switchName?: string) => { sent.push([light, change, switchName]); } };
@@ -443,6 +467,18 @@ function definePlatformTests(hap: Hap): void {
     assert.match(lines.join('\n'), /^error: Mesh: the keys file \/not\/used\/in\/tests\.json doesn't exist\. The switches show as not responding/m);
     assert.equal(calls.registered.length, 0);
     assert.equal(platform.mesh, null);
+  });
+
+  test('platform: a made-up name ("Brilliant switch N") never replaces the name a cached accessory already has', () => {
+    const uuid = hap.uuid.generate(`${PLUGIN_NAME}:mesh-light:31`);
+    const cached = Object.assign(new hap.Accessory('Main Hallway', uuid), { context: { kind: 'light', address: 31, name: 'Main Hallway', givenName: 'Main Hallway' } }) as unknown as PlatformAccessory;
+    const { platform } = homebridge({});
+    platform.configureAccessory(cached);
+    const steady = (platform as unknown as { steadyName: (k: string, a: number, n: string) => string }).steadyName.bind(platform);
+    assert.equal(steady('light', 31, 'Brilliant switch 31'), 'Main Hallway', 'the keys file gave no name this time');
+    assert.equal(steady('light', 31, 'Hallway'), 'Hallway', 'a real name is used');
+    assert.equal(steady('light', 32, 'Brilliant switch 32'), 'Brilliant switch 32', 'nothing cached: the made-up name stands');
+    assert.equal(steady('motion', 31, 'Brilliant switch 31 Motion'), 'Brilliant switch 31 Motion', 'another kind of accessory is not touched');
   });
 
   test('platform: when the mesh can\'t start, cached switch accessories stay (No Response) instead of being removed', async () => {
