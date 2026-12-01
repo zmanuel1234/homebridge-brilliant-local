@@ -958,6 +958,11 @@
     return box;
   }
 
+  // A folded section that was opened stays open when the tab redraws (it does every few seconds while open).
+  function keepOpen(section, key) {
+    section.open = detailsOpen.get(key) === true;
+    section.addEventListener('toggle', () => detailsOpen.set(key, section.open));
+  }
   function renderDetails() {
     const box = $('bl-details-box');
     box.textContent = '';
@@ -1011,6 +1016,7 @@
           more.append(el('div', { class: 'small mt-2' }, el('strong', { text: (m.name || m.id) + ' ' }), el('span', { class: 'bl-muted', text: '(' + m.device + ' / ' + m.id + ')' })));
           more.append(table(['Setting', 'Value', 'Can be changed'], m.vars.map((r) => [r.k, r.v, r.s ? 'yes' : 'no'])));
         }
+        keepOpen(more, p.name + ':switches');
         section.append(more);
       }
       if (Array.isArray(d.panelAll) && d.panelAll.length) {
@@ -1019,6 +1025,7 @@
           own.append(el('div', { class: 'small mt-2' }, el('strong', { text: (m.name || m.id) + ' ' }), el('span', { class: 'bl-muted', text: '(' + m.id + ')' })));
           own.append(table(['Setting', 'Value', 'Can be changed'], m.vars.map((r) => [r.k, r.v, r.s ? 'yes' : 'no'])));
         }
+        keepOpen(own, p.name + ':own');
         section.append(own);
       }
     }

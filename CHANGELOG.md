@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.45 - 2026-12-01
+
+- **Details tab: the sections you open stay open.** "Everything the panel itself stores" and "Everything the panel stores for the switches and lights" folded up again whenever the tab redrew (every few seconds while it is open). They now stay as you left them.
+
 ## 0.2.0-beta.44 - 2026-12-01
 
 - **Details tab: clearer Mute buttons.** "Mute off" now says only what it puts back (for example "puts back alert 50") instead of "back to ? / 50". With only one volume muted, both "Mute on" (mutes the rest) and "Mute off" are offered. An older message about a panel (an earlier Apply or Mute) is cleared when you do something new, so they no longer pile up under a row.
