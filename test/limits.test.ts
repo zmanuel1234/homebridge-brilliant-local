@@ -32,7 +32,8 @@ class Counter {
 function setup(opts: { companions?: number[]; copies?: SensorLimitsOptions['copies'] } = {}) {
   const mesh = new SimulatedMesh();
   const infos: string[] = [];
-  const log = { debug: () => undefined, warn: () => undefined, info: (m: string) => infos.push(m), error: () => undefined } as unknown as Logging;
+  const warns: string[] = [];
+  const log = { debug: () => undefined, warn: (m: string) => warns.push(m), info: (m: string) => infos.push(m), error: () => undefined } as unknown as Logging;
   const dir = join(mkdtempSync(join(tmpdir(), 'limits-')), LIMITS_FOLDER);
   mkdirSync(dir, { recursive: true });
   const client = new MeshClient(mesh.creds, mesh, new Counter(), { address: PLUGIN, replyTimeoutMs: 40, attempts: 3, neverSend: opts.companions ?? [] });
@@ -52,7 +53,7 @@ function setup(opts: { companions?: number[]; copies?: SensorLimitsOptions['copi
     writeFileSync(join(dir, REQUEST_FILE), JSON.stringify({ id, at: Date.now(), ...r }));
     return answered(id);
   };
-  return { mesh, limits, dir, state, request, send, infos };
+  return { mesh, limits, dir, state, request, send, infos, warns };
 }
 
 test('thresholds: whole numbers from 0 to 100, lower below upper', () => {
@@ -182,7 +183,7 @@ test('limits: only the two thresholds are ever sent, and lower stays below upper
 });
 
 test('limits: nothing is written when the switch does not answer, and a value it does not take is put back', async () => {
-  const { mesh, limits, send, state } = setup();
+  const { mesh, limits, send, state, warns } = setup();
   limits.start();
   const quiet = await send({ action: 'set', address: 52, low: 20, high: 90 });
   assert.equal(quiet.ok, false);
@@ -194,6 +195,8 @@ test('limits: nothing is written when the switch does not answer, and a value it
   assert.match(stuck.message, /put back/);
   assert.deepEqual([sw.properties![0x05], sw.properties![0x06]], [36, 76]);
   assert.equal(state().sensors[0].previous, undefined, 'a failed change leaves no undo');
+  assert.equal(warns.length, 2, 'each refused change is in the log too, not only on the page');
+  assert.match(warns[1], /^Settings page: .*kept 76 for property 0x06 instead of 90/);
   limits.stop();
 });
 

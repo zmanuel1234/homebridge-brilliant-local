@@ -386,12 +386,6 @@
       r.lightsAsked = true;
       ask('/panel-lights', { host, port: device.port, token: device.token }).then((answer) => {
         r.lights = answer.ok ? (answer.loads || answer.lights.map((name) => ({ id: '', name }))) : [];
-        // Older hide entries (names) become ids once, so a rename on the panel keeps the light hidden
-        if (answer.ok && r.lights.length && !r.hideMigrated) {
-          r.hideMigrated = true;
-          // Only when an entry was converted: nothing to save otherwise, and no "not saved yet" banner
-          if (edits.hideByIds(config, host, r.lights)) save(() => {});
-        }
         r.lightsProblem = answer.ok ? '' : answer.message;
         if (!answer.ok) {
           r.lightsAsked = false;
@@ -414,7 +408,12 @@
       // Hidden by the panel's id for the light (or by name, from older settings): a rename on the panel keeps it hidden
       for (const light of r.lights) {
         const isHidden = hidden.includes(light.name.trim().toLowerCase()) || (!!light.id && hidden.includes(light.id.trim().toLowerCase()));
-        lights.append(tick(!isHidden, light.name, (on) => save((c) => edits.setPanelLightHidden(c, host, light.name, !on, light.id))));
+        lights.append(tick(!isHidden, light.name, (on) => save((c) => {
+          // Older hide entries (names) become ids now, with this change, so a rename on the panel keeps the light hidden and
+          // same-named lights are told apart. Never on page load: that would show "not saved yet" without any change.
+          edits.hideByIds(c, host, r.lights);
+          edits.setPanelLightHidden(c, host, light.name, !on, light.id);
+        })));
       }
     }
     // The panel's own motion sensor ("<panel> Motion"), shown whatever happens with its lights
@@ -559,6 +558,18 @@
   }
 
   // Sends a request and waits for the plugin's answer (it looks every couple of seconds).
+  // The answer to a change stays next to the switch it was for (the message at the top of the tab is out of
+  // sight when the table is long): kept per switch, drawn with its row, cleared when the next change starts.
+  const rowSays = new Map(); // address -> [{ ok, text }]
+  const rowClear = (address) => {
+    if (rowSays.delete(address)) renderLimits();
+  };
+  const rowSay = (address, ok, text) => {
+    if (address === undefined || !text) return;
+    rowSays.set(address, [...(rowSays.get(address) || []), { ok, text }]);
+    renderLimits();
+  };
+
   async function limitsRequest(body) {
     if (limitsBusy) return;
     limitsBusy = true;
@@ -567,23 +578,31 @@
     renderLimits();
     try {
       const sent = await ask('/limits-request', body);
-      if (!sent.ok) return limitsSay(false, sent.message);
+      if (!sent.ok) {
+        rowSay(body.address, false, sent.message);
+        return limitsSay(false, sent.message);
+      }
       const since = Date.now();
       const end = since + 90000;
       while (Date.now() < end) {
         limitsSay(true, waitText(since), 'info');
         await sleep(1000);
-        if (cancelWait) return limitsSay(false, CANCELLED);
+        if (cancelWait) {
+          rowSay(body.address, false, CANCELLED);
+          return limitsSay(false, CANCELLED);
+        }
         const answer = await ask('/limits');
         if (!answer.ok || !answer.state) continue;
         limits = answer.state;
         const r = limits.result;
         if (r && r.id === sent.id) {
           if (r.ok && body.address !== undefined) limitEdits.delete(body.address);
+          rowSay(body.address, r.ok, r.message);
           limitsSay(r.ok, r.message);
           return r.ok;
         }
       }
+      rowSay(body.address, false, PLUGIN_SILENT);
       limitsSay(false, PLUGIN_SILENT);
     } finally {
       limitsBusy = false;
@@ -653,6 +672,7 @@
       led.addEventListener('input', sync);
       apply.addEventListener('click', async () => {
         const st = state();
+        rowClear(s.address);
         let any = false;
         if (st.limitsChanged && (await limitsRequest({ action: 'set', address: s.address, low: st.l, high: st.h }))) any = true;
         if (st.limitsChanged && st.ledChanged) await sleep(PAUSE_BETWEEN_WRITES_MS);
@@ -663,6 +683,7 @@
 
       const name = el('td', {}, el('div', { text: s.name }), hint);
       if (s.companion) name.append(el('div', { class: 'small bl-muted', text: 'companion switch' }));
+      for (const said of rowSays.get(s.address) || []) name.append(el('div', { class: 'small alert alert-' + (said.ok ? 'success' : 'danger'), role: 'status', text: said.text }));
       if (s.error) name.append(el('div', { class: 'small text-danger', text: "Didn't answer the last time it was asked" + (s.read ? ' (last read ' + new Date(s.read).toLocaleString() + ')' : '') + '.' }));
       tbody.append(el('tr', { class: 'border-bottom-0' }, name,
         el('td', {}, low), el('td', {}, high),
@@ -674,7 +695,9 @@
       const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, brilliant) })).filter((c) => c.copy);
       const line = el('td', { colspan: '5', class: 'small pt-0' });
       const differing = [];
-      if (!panels.some((p) => p.details && Array.isArray(p.details.meshAll))) {
+      if (panelsSettling && panels.length) {
+        line.append(el('span', { class: 'bl-muted', text: 'Panels: updating…' }));
+      } else if (!panels.some((p) => p.details && Array.isArray(p.details.meshAll))) {
         line.append(el('span', { class: 'bl-muted', text: 'Panels: not read yet.' }));
       } else if (!known.length) {
         line.append(el('span', { class: 'bl-muted', text: brilliant ? 'Panels: this switch was not found on them.' : 'Panels: no name from the keys file, so its copy can\'t be found.' }));
@@ -693,6 +716,7 @@
         if (differing.length) {
           const fix = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0 ms-2', text: "Copy the switch's values", disabled: busy });
           fix.addEventListener('click', async () => {
+            rowClear(s.address);
             let any = false;
             for (const [key, value] of differing) if (await tuningRequest({ action: 'panel-set', address: s.address, key, value })) any = true;
             if (any) await refreshPanelsAfterChange();
@@ -731,13 +755,16 @@
   const show = (v) => (v === null || v === undefined ? '–' : v === true ? 'yes' : v === false ? 'no' : String(v));
   const degrees = (v) => (v === null || v === undefined ? '–' : v.toFixed(1) + ' °C');
 
-  // After a panel write the plugin re-reads the panels itself: wait (up to ~15 s) until the page's data changes.
+  // After a panel write the plugin re-reads the panels itself (a few seconds later): wait, up to ~30 s, until every panel
+  // has been read since the change. With no panel there is nothing to wait for.
   async function loadDetailsAfterChange() {
-    const before = details && details.updated;
-    for (let i = 0; i < 10; i++) {
+    const since = Date.now() - 1000;
+    if (!(details && Array.isArray(details.panels) && details.panels.length)) return loadDetails();
+    for (let i = 0; i < 20; i++) {
       await sleep(1500);
       await loadDetails();
-      if (details && details.updated !== before) return;
+      const list = details && Array.isArray(details.panels) ? details.panels : [];
+      if (list.every((p) => p.error || (p.read && new Date(p.read).getTime() >= since))) return;
     }
   }
 
@@ -792,6 +819,8 @@
       box.append(el('p', { class: 'small' }, 'No readings yet. Press "Read again". The plugin has to be running with the mesh switches or a panel turned on (', tabLink('setup', 'Setup tab'), '): press Save and restart the plugin\'s child bridge; it reads a short while after it starts, then about once an hour. For the panels, the panel agent must be installed again on the Setup tab if it was installed with an older version.'));
       return;
     }
+    const summary = edits.detailsSummary(details);
+    box.append(el('p', { class: 'small mb-1' + (summary.missing.length ? ' text-danger' : ''), text: summary.text + (summary.missing.length ? ' Not read: ' + summary.missing.join(', ') + '.' : '') }));
     // A table with no column titles (name and value) has no title row, and isn't stretched across the page.
     const table = (head, rows) => el('div', { class: 'table-responsive mb-2', style: head.some(Boolean) ? '' : 'max-width: 32rem' }, el('table', { class: 'table table-sm align-middle' },
       head.some(Boolean) ? el('thead', {}, el('tr', {}, ...head.map((h) => el('th', { text: h })))) : null, el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', { text: c })))))));
@@ -869,19 +898,28 @@
 
   async function tuningRequest(body, target) {
     if (tuningBusy) return;
+    const toRow = (ok, text) => {
+      if (!target) rowSay(body.address, ok, text); // the dim levels' card has its own message
+    };
     tuningBusy = true;
     cancelWait = false;
     tuningSay(true, '', target);
     renderSensors();
     try {
       const sent = await ask('/tuning-request', body);
-      if (!sent.ok) return tuningSay(false, sent.message, target);
+      if (!sent.ok) {
+        toRow(false, sent.message);
+        return tuningSay(false, sent.message, target);
+      }
       const since = Date.now();
       const end = since + 120000;
       while (Date.now() < end) {
         tuningSay(true, waitText(since), target, 'info');
         await sleep(1000);
-        if (cancelWait) return tuningSay(false, CANCELLED, target);
+        if (cancelWait) {
+          toRow(false, CANCELLED);
+          return tuningSay(false, CANCELLED, target);
+        }
         const answer = await ask('/tuning');
         if (!answer.ok || !answer.state) continue;
         tuning = answer.state;
@@ -889,10 +927,12 @@
         if (r && r.id === sent.id) {
           if (r.ok && body.address !== undefined && body.action === 'set') tuningEdits.delete(body.address + ':' + body.key);
           if (r.ok && body.action === 'panel-set') tuningEdits.delete('panel:' + body.address + ':' + body.key);
+          toRow(r.ok, r.message);
           tuningSay(r.ok, r.message, target);
           return r.ok;
         }
       }
+      toRow(false, PLUGIN_SILENT);
       tuningSay(false, PLUGIN_SILENT, target);
     } finally {
       tuningBusy = false;
@@ -906,8 +946,16 @@
   }
 
   // After a change the plugin re-reads the panels itself: wait for that, then redraw.
+  // Until then the rows say "Panels: updating…" (they hold the old values for a moment, which isn't a difference to fix).
+  let panelsSettling = false;
   async function refreshPanelsAfterChange() {
-    await loadDetailsAfterChange();
+    panelsSettling = true;
+    renderSensors();
+    try {
+      await loadDetailsAfterChange();
+    } finally {
+      panelsSettling = false;
+    }
     renderSensors();
   }
 

@@ -31,7 +31,8 @@ class Counter {
 
 function setup() {
   const mesh = new SimulatedMesh();
-  const log = { debug: () => undefined, warn: () => undefined, info: () => undefined, error: () => undefined } as unknown as Logging;
+  const warns: string[] = [];
+  const log = { debug: () => undefined, warn: (m: string) => warns.push(m), info: () => undefined, error: () => undefined } as unknown as Logging;
   const dir = join(mkdtempSync(join(tmpdir(), 'tuning-')), LIMITS_FOLDER);
   mkdirSync(dir, { recursive: true });
   const client = new MeshClient(mesh.creds, mesh, new Counter(), { address: 0x7f01, replyTimeoutMs: 40, attempts: 3 });
@@ -43,7 +44,7 @@ function setup() {
     await until(() => state().result?.id === id);
     return state().result!;
   };
-  return { mesh, tuning, dir, state, send };
+  return { mesh, tuning, dir, state, send, warns };
 }
 
 test('tuning: only the status light, within its range (the motion filter numbers are not changed any more)', () => {
@@ -93,7 +94,7 @@ test('tuning: the status light is read again by the hourly refresh, so a change 
 });
 
 test('tuning: a switch that does not answer is left alone; one that ignores the change is put back', async () => {
-  const { mesh, tuning, send, state } = setup();
+  const { mesh, tuning, send, state, warns } = setup();
   tuning.start();
   mesh.addSwitch(52, { silent: true, properties: { 0x07: 500 } });
   const none = await send({ action: 'set', address: 52, key: 'led', value: 200 });
@@ -107,6 +108,8 @@ test('tuning: a switch that does not answer is left alone; one that ignores the 
   assert.match(ignored.message, /kept 500|put back/);
   assert.equal(mesh.switches.get(52)!.properties![0x07], 500, 'the switch still has what it had');
   assert.equal(state().switches[0].previous.led, undefined, 'a change that did not take is not recorded for undo');
+  assert.equal(warns.length, 2, 'each refused change is in the log too, not only on the page');
+  assert.match(warns[1], /^Settings page: .*kept 500/);
   tuning.stop();
 });
 

@@ -298,17 +298,22 @@ A panel entry looks like this:
 }
 ```
 
-### Sensors tab: the motion thresholds
+### Sensors & tuning tab: the motion thresholds and the status light
 
-The plugin's settings page has a **Sensors** tab listing each switch that sends motion (companions
-too, not the ones you hide) with its **threshold for no motion** and **threshold for motion**, 0 to 100,
-the same two as in the Brilliant app (the app's "Motion Sensitivity" screen). Type new values and press **Apply**: the plugin writes them to the switch, reads
-them back to be sure they took (and puts the old ones back if they didn't), and keeps the ones
-before the change, so **Undo** goes back. **Read from the switches** reads them again. The plugin
-reads them a short while after it starts and then about once an hour (so changes made in the Brilliant app show up), so the plugin and the Bluetooth radio service have to be
-running. Only these two settings are ever written; the one for no motion must be below the one for motion. The page and the
-plugin pass requests through two small files in the plugin's folder in Homebridge's storage
-(`sensor-limits.json` and `limits-request.json`); a request the plugin doesn't pick up within a
+The plugin's settings page has a **Sensors & tuning** tab listing each switch that sends motion (companions
+too, not the ones you hide) with its **No motion below** and **Motion above** thresholds, 0 to 100, the
+same two as in the Brilliant app (the app's "Motion Sensitivity" screen), and its **Status light
+brightness**, 0 to 100 (the app's "LED Preferences"). Type new values and press **Apply**: the plugin writes them to
+the switch and reads them back to be sure they took (and puts the old ones back if they didn't), then copies them to the
+panels' own copy of the switch's settings (when **Keep the panels in step with the switches** is on). There is no Undo
+button: to go back, type the old values and press **Apply** again. The line under each switch shows
+what the panels hold; if it differs from the switch, **Copy the switch's values** writes the switch's values to the panels.
+**Read from the switches and panels** reads everything again. The plugin
+reads the switches a short while after it starts and then about once an hour (so changes made in the Brilliant app show up), so the plugin and the Bluetooth radio service have to be
+running. Only these settings are ever written; the one for no motion must be below the one for motion. The page and the
+plugin pass requests through small files in the plugin's folder in Homebridge's storage
+(`sensor-limits.json` and `limits-request.json` for the thresholds, `device-tuning.json` and
+`tuning-request.json` for the rest); a request the plugin doesn't pick up within a
 minute is dropped, never done later.
 
 ### Tuning the motion sensors

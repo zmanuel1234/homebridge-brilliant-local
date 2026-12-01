@@ -338,6 +338,8 @@ export class SensorLimits {
         result = { ok: false, message: `That didn't work: ${(err as Error).message}` };
       }
     }
+    // The page's own message goes away on the next redraw: a refused or failed change is kept in the log too.
+    if (!result.ok && req.action !== 'read') this.o.log.warn(`Settings page: ${result.message}`);
     this.state.result = { id: req.id, ...result, at: this.iso() };
     this.save();
   }

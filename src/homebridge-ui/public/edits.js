@@ -178,7 +178,26 @@
     else delete m.adapter;
   }
 
+  // A one-line summary of the Details tab's last read: how many panels and switches were read, and which weren't
+  // (a panel or switch with an error, or never read). `d` is the plugin's details state.
+  function detailsSummary(d) {
+    var panels = d && Array.isArray(d.panels) ? d.panels : [];
+    var switches = d && Array.isArray(d.switches) ? d.switches : [];
+    var panelOk = function (p) { return !!(p && !p.error && p.details); };
+    var switchOk = function (x) { return !!(x && !x.error && x.read); };
+    var count = function (list, ok, one, many) {
+      return list.filter(ok).length + ' of ' + list.length + ' ' + (list.length === 1 ? one : many);
+    };
+    var parts = [];
+    if (panels.length) parts.push(count(panels, panelOk, 'panel', 'panels'));
+    if (switches.length) parts.push(count(switches, switchOk, 'switch', 'switches'));
+    var missing = panels.filter(function (p) { return !panelOk(p); }).map(function (p) { return p.name + ' (panel)'; })
+      .concat(switches.filter(function (x) { return !switchOk(x); }).map(function (x) { return x.name; }));
+    return { text: parts.length ? 'Read ' + parts.join(' and ') + '.' : '', missing: missing };
+  }
+
   root.BrilliantEdits = {
+    detailsSummary: detailsSummary,
     DEFAULT_PORT: DEFAULT_PORT,
     freePanelName: freePanelName,
     nameTaken: nameTaken,

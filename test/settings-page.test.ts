@@ -265,6 +265,7 @@ interface Edits {
   hideByIds(c: Config, host: string, loads: { id: string; name: string }[]): boolean;
   setPanelLightHidden(c: Config, host: string, light: string, hidden: boolean, id?: string): void;
   setPanelMotion(c: Config, host: string, on: boolean): void;
+  detailsSummary(d: unknown): { text: string; missing: string[] };
 }
 type Config = Record<string, unknown>;
 /** A value inside the settings, by a dotted path ("panels.devices.0.port"). */
@@ -383,6 +384,23 @@ test('page edits: a panel\'s light is hidden by its id when known, and shown aga
   assert.deepEqual(JSON.parse(JSON.stringify(at(c, 'panels.devices.0.hide'))), ['Old name']);
 });
 
+test('page edits: the Details summary counts what was read and names what was not', () => {
+  const clone = (x: { text: string; missing: string[] }) => ({ text: x.text, missing: [...x.missing] });
+  assert.deepEqual(clone(edits.detailsSummary(null)), { text: '', missing: [] });
+  const ok = { read: '2026-12-01T19:00:00.000Z' };
+  const d = {
+    panels: [{ name: 'Living Room Control', details: {} }, { name: 'Master Bedroom', details: {} }],
+    switches: [{ name: 'A', ...ok }, { name: 'B', ...ok }, { name: 'C', ...ok }],
+  };
+  assert.deepEqual(clone(edits.detailsSummary(d)), { text: 'Read 2 of 2 panels and 3 of 3 switches.', missing: [] });
+  const bad = {
+    panels: [{ name: 'Kitchen', details: null, error: 'timed out' }],
+    switches: [{ name: 'A', ...ok }, { name: 'B', ...ok, error: "didn't answer" }, { name: 'C', read: null }],
+  };
+  assert.deepEqual(clone(edits.detailsSummary(bad)), { text: 'Read 0 of 1 panel and 1 of 3 switches.', missing: ['Kitchen (panel)', 'B', 'C'] });
+  assert.deepEqual(clone(edits.detailsSummary({ panels: [], switches: [{ name: 'A', ...ok }] })), { text: 'Read 1 of 1 switch.', missing: [] });
+});
+
 test('page edits: hide entries that are names become the ids of the lights that have that name, so same-named lights are told apart', () => {
   const loads = [{ id: 'l1', name: 'Spare' }, { id: 'l2', name: 'Twin' }, { id: 'l3', name: 'twin' }, { id: 'l4', name: 'Lamp' }];
   const c: Config = { panels: { devices: [{ name: 'A', host: '192.0.2.10', token: TOKEN_A, hide: ['spare', 'Twin', 'l4', 'Gone'] }] } };
@@ -467,6 +485,13 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.match(page, /value: st\.v \* 10/, 'the status light is typed on the app\'s 0-100 scale and sent as 0-1000');
   assert.doesNotMatch(page, /text: 'Undo|<strong>Undo<\/strong>/, 'no Undo buttons on the Sensors & tuning tab');
   assert.doesNotMatch(page, /id="tabTuning"/, 'tuning lives on the Sensors tab');
+  assert.match(page, /let panelsSettling = false;/, 'after a change the rows say the panels are updating, not that they differ');
+  assert.match(page, /Panels: updating…/);
+  assert.match(page, /const summary = edits\.detailsSummary\(details\)/, 'the Details tab says what was read');
+  assert.match(page, /const rowSays = new Map\(\)/, 'the answer to a change stays next to the switch it was for');
+  assert.match(page, /rowSays\.get\(s\.address\)/, 'and is drawn with that switch\'s row');
+  assert.doesNotMatch(page, /Sensors &amp; tuning <span class="badge/, 'switch sensors are no longer marked experimental');
+  assert.match(page, /The panels' dim levels <span class="badge[^>]*>Experimental/, 'the dim levels still are');
   assert.match(page, /ask\('\/tuning'\)/);
   assert.match(page, /ask\('\/tuning-request', body\)/);
   assert.match(page, /ask\('\/details'\)/);
@@ -493,7 +518,8 @@ test('settings page: a new user is told what is optional and what comes after st
   assert.match(html, /panel agent[^<]*adds the panels' own lights[^<]*optional and experimental/, 'the intro says which part is optional');
   assert.match(html, /<strong>Install the agent<\/strong> to only read the switches/, 'and where to untick it');
   assert.match(script, /Your switches appear here once a panel has been set up[^']*Then press Save at the bottom and restart the plugin\\'s child bridge/, 'step 3 says what comes next');
-  assert.match(script, /if \(edits\.hideByIds\(config, host, r\.lights\)\) save\(/, 'reading a panel\'s lights saves only when a hide entry was converted (no false "not saved yet")');
+  assert.doesNotMatch(script, /hideByIds\(config, host/, 'reading a panel\'s lights never saves: that showed "not saved yet" on every page load');
+  assert.match(script, /edits\.hideByIds\(c, host, r\.lights\);\s*edits\.setPanelLightHidden\(c, host/, 'hide entries become ids together with the change the user makes');
   assert.ok((script.match(/tabLink\('setup'/g) ?? []).length >= 3, 'each empty reading points back to the Setup tab');
   assert.match(script, /tabLink\('settings', 'Settings tab'\)/);
 });
