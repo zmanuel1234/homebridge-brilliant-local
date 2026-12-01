@@ -79,15 +79,22 @@ export function propertyGet(property: number): Buffer {
   return Buffer.concat([BRILLIANT, Buffer.from([BRILLIANT_GET, property & 0xff])]);
 }
 
+/**
+ * How many bytes the Brilliant app puts after the property number when it sets one, as sniffed from it:
+ * the motion thresholds take 2 (`…05 2000`), the status light takes 3 (`…07 580200` for 600). A switch ignores
+ * a write of the wrong length without an error, so the other properties keep 2: that is verified for 0x05 and 0x06, and NOT for 0x20 and 0x50 (never sniffed; if a write to them is ignored, the width is the first thing to check).
+ */
+const SET_VALUE_BYTES: ReadonlyMap<number, number> = new Map([[PROP_STATUS_LIGHT_MAX_BRIGHTNESS, 3]]);
+
 export function propertySet(property: number, value: number): Buffer {
   if (!WRITABLE_PROPERTIES.has(property)) throw new Error(`writing switch property 0x${property.toString(16).padStart(2, '0')} is not allowed`);
   const range = WRITABLE_RANGES.get(property)!;
   if (!Number.isInteger(value) || value < range.min || value > range.max) throw new RangeError(`value ${value} is outside ${range.min}–${range.max}`);
-  const b = Buffer.alloc(7);
+  const b = Buffer.alloc(5 + (SET_VALUE_BYTES.get(property) ?? 2));
   BRILLIANT.copy(b);
   b[3] = BRILLIANT_SET;
   b[4] = property;
-  b.writeUInt16LE(value, 5);
+  b.writeUIntLE(value, 5, b.length - 5);
   return b;
 }
 

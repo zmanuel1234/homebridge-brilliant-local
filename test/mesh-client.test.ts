@@ -239,6 +239,15 @@ test('messages: formats match what the switches use', () => {
   assert.equal(msg.levelSet(300, 1).toString('hex'), '82062c0101');
   assert.equal(msg.propertyGet(0x0b).toString('hex'), 'c12008110b');
   assert.equal(msg.propertySet(0x05, 32).toString('hex'), 'c120081205' + '2000', 'as sniffed from the Brilliant app');
+  assert.equal(msg.propertySet(0x06, 72).toString('hex'), 'c120081206' + '4800', 'as sniffed from the Brilliant app');
+  // The status light takes a 3-byte value: the app's 600 and 500, byte for byte. With 2 bytes the switch ignores the write.
+  assert.equal(msg.propertySet(0x07, 600).toString('hex'), 'c120081207' + '580200', 'as sniffed from the Brilliant app');
+  assert.equal(msg.propertySet(0x07, 500).toString('hex'), 'c120081207' + 'f40100', 'as sniffed from the Brilliant app');
+  assert.equal(msg.propertySet(0x07, 0).toString('hex'), 'c120081207' + '000000');
+  assert.equal(msg.propertySet(0x07, 1000).toString('hex'), 'c120081207' + 'e80300');
+  // 0x20 and 0x50 were never sniffed: they keep 2 bytes (if a switch ignores them, this is the first thing to check)
+  assert.equal(msg.propertySet(0x20, 5).toString('hex'), 'c120081220' + '0500');
+  assert.equal(msg.propertySet(0x50, 5).toString('hex'), 'c120081250' + '0500');
   assert.deepEqual(msg.parseStatus(0x8204, Buffer.from('016b0205', 'hex')), { kind: 'onoff', on: true });
   assert.deepEqual(msg.parseStatus(0x8208, Buffer.from('0e03040029', 'hex')), { kind: 'level', level: 782 });
   assert.deepEqual(msg.parseStatus(0xc12008, Buffer.from('130c0100', 'hex')), { kind: 'property', property: 0x0c, value: 1 });
