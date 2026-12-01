@@ -262,7 +262,7 @@ interface Edits {
   setMotion(c: Config, address: number, on: boolean, lightName: string): void;
   setHidden(c: Config, address: number, hidden: boolean): void;
   renameMotion(c: Config, address: number, value: string, fallback: string): void;
-  setPanelLightHidden(c: Config, host: string, light: string, hidden: boolean): void;
+  setPanelLightHidden(c: Config, host: string, light: string, hidden: boolean, id?: string): void;
   setPanelMotion(c: Config, host: string, on: boolean): void;
 }
 type Config = Record<string, unknown>;
