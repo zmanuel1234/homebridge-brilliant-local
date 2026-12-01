@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0-beta.28 - 2026-12-01
+
+Panels' passwords are no longer kept unless you ask, each panel on the Details tab folds, and "Copy a report" includes the details.
+
+- "Remember the password on this computer" is off by default. A panel that already has a kept password shows it ticked; unticking it and typing the password again forgets the kept one.
+- Details: each panel is a fold (open when there is one panel; what you open stays open), with a short line saying whether it was read.
+- "Copy a report" now includes what the Details tab shows, as numbers and on/off (not the panels' stored entries). An error's network address is left out, as everywhere else in the report.
+- Settings: the form refuses a poll time of 1 to 29 seconds (the plugin only accepts 0 or 30 to 86400 and used 300 otherwise); the page says why in words.
+
 ## 0.2.0-beta.27 - 2026-12-01
 
 The Details and Settings tabs are tidier, and the texts name the tabs as they are now.

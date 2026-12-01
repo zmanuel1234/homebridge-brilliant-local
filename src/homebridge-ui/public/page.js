@@ -50,6 +50,7 @@
     const adapterBefore = (config.mesh && config.mesh.adapter) || 'builtin';
     config = (event.data && event.data[0]) || {};
     $('bl-adapter').value = (config.mesh && config.mesh.adapter) || 'builtin';
+    checkSettings();
     renderPanels();
     renderSwitches();
     // Changed on the Settings tab: the command and the check follow it.
@@ -70,6 +71,12 @@
       if (caret) { try { n.setSelectionRange(caret[0], caret[1]); } catch { /* a type with no caret */ } }
     }
   }
+  // Homebridge's form rejects a poll time of 1 to 29 seconds; this says why, in words, on every tab.
+  function checkSettings() {
+    const v = config.mesh ? config.mesh.pollSeconds : undefined;
+    const bad = v !== undefined && v !== null && v !== '' && !(Number.isInteger(v) && (v === 0 || (v >= 30 && v <= 86400)));
+    message($('bl-problem'), false, bad ? 'Read every light\'s state every: use 0 (never) or 30 to 86400 seconds. Until you change it the plugin ignores it and uses 300.' : '');
+  }
   async function save(change) {
     change(config);
     await homebridge.updatePluginConfig([config]);
@@ -83,6 +90,8 @@
   const devices = () => (panelsCfg().devices = Array.isArray(panelsCfg().devices) ? panelsCfg().devices : []);
 
   // ---------------------------------------------------------------- status
+
+  checkSettings();
 
   $('bl-adapter').value = mesh().adapter || 'builtin';
 
@@ -191,7 +200,7 @@
   // What each panel's row holds, kept when the rows are drawn again (after a save, say)
   const rows = new Map(); // host -> { name, password, read, message, ok, busy }
   const row = (host) => {
-    if (!rows.has(host)) rows.set(host, { name: '', typed: false, password: '', remember: true, read: true, readTouched: false, agent: true, message: '', ok: true, busy: false, lights: null, lightsAsked: false });
+    if (!rows.has(host)) rows.set(host, { name: '', typed: false, password: '', remember: false, rememberTouched: false, read: true, readTouched: false, agent: true, message: '', ok: true, busy: false, lights: null, lightsAsked: false });
     return rows.get(host);
   };
 
@@ -239,8 +248,10 @@
     const saved = !!(status && Array.isArray(status.savedPasswords) && status.savedPasswords.includes(String(host).trim().toLowerCase()));
     const pw = el('input', { type: 'password', class: 'form-control form-control-sm', style: 'max-width: 24rem', placeholder: saved ? '•••••••• saved on this computer (type to replace it)' : 'Panel root password', autocomplete: 'new-password', value: r.password });
     pw.addEventListener('input', () => { r.password = pw.value; });
+    // Off unless a password is already kept for this panel (then the box shows that, and unticking it forgets it at the next login).
+    if (!r.rememberTouched) r.remember = saved;
     const rememberBox = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-remember-' + host, checked: r.remember });
-    rememberBox.addEventListener('change', () => { r.remember = rememberBox.checked; });
+    rememberBox.addEventListener('change', () => { r.remember = rememberBox.checked; r.rememberTouched = true; });
     const forget = saved ? el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Forget the saved password', disabled: r.busy }) : null;
     if (forget) forget.addEventListener('click', async () => {
       r.busy = true;
@@ -676,6 +687,7 @@
   // { updated, panels: [{ name, read, error, details: { sensor, temps } }], switches: [{ address, name, companion, values, read, error }], result }
   let details = null;
   let detailsBusy = false;
+  const detailsOpen = new Map(); // panel name -> its section is open
   const detailsSay = (ok, text, kind) => message($('bl-details-result'), ok, text, kind);
   const SWITCH_COLUMNS = [
     ['motionLow', 'No motion below'], ['motionHigh', 'Motion above'], ['motionScore', 'Level now'], ['motionDetected', 'Motion now'],
@@ -748,11 +760,17 @@
     // A table with no column titles (name and value) has no title row, and isn't stretched across the page.
     const table = (head, rows) => el('div', { class: 'table-responsive mb-2', style: head.some(Boolean) ? '' : 'max-width: 32rem' }, el('table', { class: 'table table-sm align-middle' },
       head.some(Boolean) ? el('thead', {}, el('tr', {}, ...head.map((h) => el('th', { text: h })))) : null, el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', { text: c })))))));
+    // One section per panel, folded (open with only one panel, or once opened: kept across redraws).
     for (const p of panels) {
-      box.append(el('h6', { class: 'mt-3', text: 'Panel: ' + p.name }));
+      const section = el('details', { class: 'mt-2' });
+      const gist = p.error ? "couldn't be read" : p.details ? 'read' + (p.read ? ' ' + new Date(p.read).toLocaleString() : '') : 'not read yet';
+      section.append(el('summary', { class: 'fw-semibold' }, document.createTextNode('Panel: ' + p.name + ' '), el('span', { class: 'small bl-muted fw-normal', text: gist })));
+      section.open = detailsOpen.has(p.name) ? detailsOpen.get(p.name) : panels.length === 1;
+      section.addEventListener('toggle', () => detailsOpen.set(p.name, section.open));
+      box.append(section);
       if (p.error) {
-        box.append(el('p', { class: 'small text-danger mb-1', text: "Couldn't read it: " + p.error + (p.read ? ' (last read ' + new Date(p.read).toLocaleString() + ')' : '') }));
-        box.append(el('p', { class: 'small bl-muted', text: "Check this panel's badge on the Setup tab: its agent may need to be installed again." }));
+        section.append(el('p', { class: 'small text-danger mb-1', text: "Couldn't read it: " + p.error + (p.read ? ' (last read ' + new Date(p.read).toLocaleString() + ')' : '') }));
+        section.append(el('p', { class: 'small bl-muted', text: "Check this panel's badge on the Setup tab: its agent may need to be installed again." }));
       }
       const d = p.details;
       if (!d) continue;
@@ -764,13 +782,13 @@
         ['Processor temperature', degrees(t.cpu)], ['Faceplate, coldest', degrees(t.faceplateMin)], ['Faceplate, hottest', degrees(t.faceplateMax)],
         ...(t.modules || []).map((m) => ['Module: ' + m.name, degrees(m.c)]),
       ];
-      box.append(table(['', ''], rows));
+      section.append(table(['', ''], rows));
       if (Array.isArray(d.meshLights) && d.meshLights.length) {
-        box.append(el('p', { class: 'small bl-muted mb-1', text: "The panel's own stored copy of each light's motion thresholds (read only). Compare with the switches below." }));
-        box.append(table(['Light on the panel', 'No motion below', 'Motion above', 'Can be changed'],
+        section.append(el('p', { class: 'small bl-muted mb-1', text: "The panel's own stored copy of each light's motion thresholds (read only). Compare with the switches below." }));
+        section.append(table(['Light on the panel', 'No motion below', 'Motion above', 'Can be changed'],
           d.meshLights.map((m) => [m.name, show(m.low), show(m.high), m.lowSet && m.highSet ? 'yes' : m.lowSet || m.highSet ? 'partly' : 'no'])));
       } else if (d.meshLights === null) {
-        box.append(el('p', { class: 'small bl-muted', text: "The panel's stored light thresholds weren't read this time (or this agent is older: install it again on the Setup tab)." }));
+        section.append(el('p', { class: 'small bl-muted', text: "The panel's stored light thresholds weren't read this time (or this agent is older: install it again on the Setup tab)." }));
       }
       if (Array.isArray(d.meshAll) && d.meshAll.length) {
         const more = el('details', { class: 'mt-2' }, el('summary', { class: 'small', text: 'Everything the panel stores for the switches and lights (' + d.meshAll.length + (d.meshAll.length === 1 ? ' entry' : ' entries') + ', read only)' }));
@@ -778,7 +796,7 @@
           more.append(el('div', { class: 'small mt-2' }, el('strong', { text: (m.name || m.id) + ' ' }), el('span', { class: 'bl-muted', text: '(' + m.device + ' / ' + m.id + ')' })));
           more.append(table(['Setting', 'Value', 'Can be changed'], m.vars.map((r) => [r.k, r.v, r.s ? 'yes' : 'no'])));
         }
-        box.append(more);
+        section.append(more);
       }
     }
     if (switches.length) {
