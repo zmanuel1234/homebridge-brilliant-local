@@ -23,7 +23,9 @@
 
   /** "Panel 1", "Panel 2"…: the first one no panel uses yet, nor any of `also` (names offered already). */
   function freePanelName(config, also) {
-    var used = list(config.panels && config.panels.devices).map(function (d) { return d && d.name; }).concat(list(also));
+    var used = [];
+    list(config.panels && config.panels.devices).forEach(function (d) { if (d) used.push(d.name, d.id); });
+    used = used.concat(list(also));
     for (var n = 1; ; n++) {
       var name = 'Panel ' + n;
       if (!used.some(function (u) { return sameName(u, name); })) return name;
@@ -33,7 +35,7 @@
   /** Whether another panel (not the one at `host`) already has this name. */
   function nameTaken(config, name, host) {
     return list(config.panels && config.panels.devices).some(function (d) {
-      return d && d.host !== host && sameName(d.name, name);
+      return d && d.host !== host && (sameName(d.name, name) || sameName(d.id, name)); // an id is taken too: it keys that panel's accessories
     });
   }
 
@@ -45,6 +47,8 @@
       entry = { name: name, host: host };
       p.devices.push(entry);
     }
+    // A renamed panel keeps its accessories in Home: the name it had becomes its id
+    if (name && entry.name && entry.name !== name && !entry.id) entry.id = entry.name;
     if (name) entry.name = name;
     entry.token = token;
     if (port && port !== DEFAULT_PORT) entry.port = port;
@@ -121,8 +125,8 @@
   }
 
   /**
-   * Hide entries that are names become the panel's id for the light, where exactly one light has that name,
-   * so a rename on the panel doesn't bring it back. True when something changed.
+   * Hide entries that are names become the panel's id for each light that has that name,
+   * so a rename on the panel doesn't bring it back and two lights with one name can be told apart. True when something changed.
    */
   function hideByIds(config, host, loads) {
     var p = panels(config);
@@ -130,14 +134,19 @@
     if (!entry || !Array.isArray(entry.hide)) return false;
     var changed = false;
     var next = [];
-    entry.hide.forEach(function (n) {
-      var same = loads.filter(function (l) { return l.id && sameName(l.name, n); });
-      var byId = loads.some(function (l) { return l.id && sameName(l.id, n); });
-      var one = same.length === 1 && loads.filter(function (l) { return sameName(l.name, n); }).length === 1;
-      var use = !byId && one ? same[0].id : n;
-      if (use !== n) changed = true;
-      if (!next.some(function (x) { return sameName(x, use); })) next.push(use);
+    var add = function (x) {
+      if (!next.some(function (y) { return sameName(y, x); })) next.push(x);
       else changed = true;
+    };
+    entry.hide.forEach(function (n) {
+      var byId = loads.some(function (l) { return l.id && sameName(l.id, n); });
+      var same = loads.filter(function (l) { return l.id && sameName(l.name, n); });
+      // A name becomes the id of every light that has it (two lights with one name: each is then hidden or shown by itself)
+      if (byId || !same.length) add(n);
+      else {
+        changed = true;
+        same.forEach(function (l) { add(l.id); });
+      }
     });
     if (changed) entry.hide = next;
     return changed;

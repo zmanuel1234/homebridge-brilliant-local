@@ -51,6 +51,8 @@ export const isAdapter = (v: unknown): v is BluetoothAdapter => typeof v === 'st
 
 export interface PanelSettings {
   name: string;
+  /** What this panel's accessories in Home are keyed by: the name it first had (the name when there is no id). A rename keeps it. */
+  id: string;
   host: string;
   port: number;
   token: string;
@@ -186,6 +188,7 @@ function panels(raw: unknown, errors: string[]): PanelsSettings {
         errors.push(`${at}: the name ${name} is used twice`);
         return;
       }
+      const id = text(item.id) ?? name;
       if (!Number.isInteger(port) || (port as number) < 1 || (port as number) > 65535) {
         errors.push(`${at}: port must be a whole number from 1 to 65535`);
         return;
@@ -205,10 +208,15 @@ function panels(raw: unknown, errors: string[]): PanelsSettings {
           }
         }
       }
-      devices.push({ name, host, port: port as number, token, motion: item.motion === true, hide });
+      devices.push({ name, id, host, port: port as number, token, motion: item.motion === true, hide });
     });
   }
-  return { enabled: raw.enabled === true, devices, updateMeshLights: raw.updateMeshLights === true };
+  // Two panels must never share an id (their accessories would be mixed up, whatever their names). Neither keeps it: which one
+  // was "first" must not decide who gets the lights' places in Home.
+  const clash = new Set(devices.filter((d, i) => devices.some((o, j) => j !== i && o.id === d.id)).map((d) => d.id));
+  for (const id of clash) errors.push(`panels.devices: more than one panel has the id ${id} (the name it first had, or its name when no id is set): those panels are left out until their names or ids differ`);
+  const kept = devices.filter((d) => !clash.has(d.id));
+  return { enabled: raw.enabled === true, devices: kept, updateMeshLights: raw.updateMeshLights === true };
 }
 
 export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
