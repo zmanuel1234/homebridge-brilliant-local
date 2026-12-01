@@ -72,7 +72,7 @@
   let status = { helper: null, panels: [], switches: null, keysProblem: '' };
   const live = new Map(); // host -> { agent, rootSsh }
   let refreshes = 0;
-  async function refresh() {
+  async function refresh(quiet) {
     const mine = ++refreshes;
     const answer = await ask('/status', {
       panels: devices().map((d) => ({ host: d.host, port: d.port })),
@@ -86,6 +86,8 @@
       $('bl-helper-status').textContent = answer.message;
       return;
     }
+    // A timed check (quiet) redraws only when a panel's state really changed, so typing isn't disturbed.
+    if (quiet === true && answer.panels.every((p) => { const o = live.get(p.host); return o && o.agent === p.agent && o.rootSsh === p.rootSsh; })) return;
     status = answer;
     for (const p of answer.panels) live.set(p.host, p);
     renderHelper();
@@ -924,6 +926,18 @@
   $('tabSettings').addEventListener('click', () => showTab('settings'));
   // Applied again when Homebridge reports the page ready (harmless if it already took effect).
   homebridge.addEventListener('ready', () => showTab(tab));
+  // The Setup tab's badges follow the panels: a restarted agent (it takes ~25 s to listen after an
+  // install or a panel reboot) or a changed Root SSH shows up within 10 s, without reloading. Only while
+  // the tab is showing, no panel is being set up, and nothing in the panel list has the keyboard.
+  setInterval(() => {
+    try {
+      if (tab !== 'setup' || document.hidden || [...rows.values()].some((x) => x.busy)) return;
+      if ($('bl-panels').contains(document.activeElement)) return;
+      refresh(true).catch(() => {});
+    } catch {
+      // a failed check leaves the badges as they are; the next one tries again
+    }
+  }, 10000);
   // Already set up (the switches or a panel on): open on Settings; otherwise on Setup.
   showTab((config.mesh && config.mesh.enabled) || (config.panels && config.panels.enabled) ? 'settings' : 'setup');
   renderPanels();
