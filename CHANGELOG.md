@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0-beta.35 - 2026-12-01
+
+The first set-up is easier to follow.
+
+- Setup: the introduction says that the switches only need the radio and one panel read, and that the panel agent (the panels' own lights and motion sensor) is optional and experimental.
+- Setup: step 3 says what comes after reading the switches: press Save and restart the plugin's child bridge.
+- Fixed: Setup showed "Changed here, not saved yet" every time it was opened with a panel agent installed, although nothing had changed (reading a panel's lights saved the settings even when no hide entry needed converting).
+- Sensors & tuning and Details: the "no readings yet" texts say what has to be done first and link to the Setup tab (and the panel dim levels to the Settings tab).
+
 ## 0.2.0-beta.34 - 2026-12-01
 
 Names are kept by address and by id, so a rename or a clash no longer mixes things up.

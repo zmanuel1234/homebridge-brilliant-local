@@ -487,6 +487,17 @@ test('settings page: wired up in the schema and the package; builds its text wit
   }
 });
 
+test('settings page: a new user is told what is optional and what comes after step 2; the empty tabs link back to Setup', () => {
+  const html = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8');
+  const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
+  assert.match(html, /panel agent[^<]*adds the panels' own lights[^<]*optional and experimental/, 'the intro says which part is optional');
+  assert.match(html, /<strong>Install the agent<\/strong> to only read the switches/, 'and where to untick it');
+  assert.match(script, /Your switches appear here once a panel has been set up[^']*Then press Save at the bottom and restart the plugin\\'s child bridge/, 'step 3 says what comes next');
+  assert.match(script, /if \(edits\.hideByIds\(config, host, r\.lights\)\) save\(/, 'reading a panel\'s lights saves only when a hide entry was converted (no false "not saved yet")');
+  assert.ok((script.match(/tabLink\('setup'/g) ?? []).length >= 3, 'each empty reading points back to the Setup tab');
+  assert.match(script, /tabLink\('settings', 'Settings tab'\)/);
+});
+
 test('settings page: tabs are real tabs, the long waits show no blocking spinner, and redraws keep the keyboard', () => {
   const html = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8');
   const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
