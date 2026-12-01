@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.25 - 2026-12-01
 
 No change to how the plugin works.
 
+- Version 0.2.0-beta.24 was never published to npm: its GitHub release was created before the version change was merged, so the build stopped; this version has the same changes.
 - Development only: the settings page's script is its own file (`page.js`) instead of being inside `index.html`, and is now linted.
 
 ## 0.2.0-beta.23 - 2026-12-01
