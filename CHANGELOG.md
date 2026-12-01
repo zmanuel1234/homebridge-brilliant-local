@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.37 - 2026-12-01
+
+Fix: the status light brightness can now be changed from the settings page.
+
+- The switch ignored the plugin's status-light writes (it kept its value, and the plugin put it back): the Brilliant app sends this one value as 3 bytes and the plugin sent 2. The motion thresholds are 2 bytes in both, which is why those worked. Found in the live check by comparing the plugin's write with the one the Brilliant app makes; the test now checks the app's bytes for 600 and 500.
+
 ## 0.2.0-beta.36 - 2026-12-01
 
 Changes made in the Brilliant app are followed.
