@@ -6,6 +6,7 @@
 - The panel's own list ("Everything the panel itself stores") now includes the hardware entry (screen brightness, volumes, mute).
 - `tools/panel-all-settings.py`: a read-only diagnostic listing everything a panel's message bus shows, with which settings can be changed.
 - The Details tab no longer redraws while you are typing in one of its tables.
+- If the panel can't be read after a change, the old value is put back and the message says so; if the put-back itself fails it says to check the value in the Brilliant app. Changes to the panel itself go one at a time in the agent, and an older agent now answers "install it again on the Setup tab" instead of timing out.
 
 ## 0.2.0-beta.39 - 2026-12-01
 

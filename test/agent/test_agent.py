@@ -294,6 +294,50 @@ class OwnConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
             await self.bus.own_config('mediaVolume', 60)
         self.assertEqual(self.sets, [])
 
+    async def test_a_read_that_times_out_after_the_write_is_put_back_and_said_so(self):
+        real_get = self.bus._obs.get_device
+        calls = {'n': 0}
+
+        async def flaky(device_id):
+            calls['n'] += 1
+            if calls['n'] > 1:  # the first read finds the setting; every read after the write fails
+                raise asyncio.TimeoutError()
+            return await real_get(device_id)
+        self.bus._obs.get_device = flaky
+        self.takes = False
+        with self.assertRaisesRegex(RuntimeError, 'did not answer when checking, so the old value \\(7\\) was put back'):
+            await self.bus.own_config('brightness', 12)
+        self.assertEqual([s[1] for s in self.sets], [{'screen_brightness': '12'}, {'screen_brightness': '7'}])
+
+    async def test_a_put_back_that_fails_is_said_so(self):
+        self.takes = False
+        real_set = self.bus._obs.request_set_variables_in_peripheral
+
+        async def second_fails(pid, values, device_id=None):
+            if values == {'screen_brightness': '7'}:
+                raise RuntimeError('boom')
+            return await real_set(pid, values, device_id=device_id)
+        self.bus._obs.request_set_variables_in_peripheral = second_fails
+        with self.assertRaisesRegex(RuntimeError, 'could not be put back: check it in the Brilliant app'):
+            await self.bus.own_config('brightness', 12)
+
+    async def test_changes_of_the_panel_itself_go_one_at_a_time_and_a_float_value_is_not_a_match(self):
+        order = []
+        real_set = self.bus._obs.request_set_variables_in_peripheral
+
+        async def slow(pid, values, device_id=None):
+            order.append(('start', dict(values)))
+            await asyncio.sleep(0.1)
+            r = await real_set(pid, values, device_id=device_id)
+            order.append(('end', dict(values)))
+            return r
+        self.bus._obs.request_set_variables_in_peripheral = slow
+        await asyncio.gather(self.bus.own_config('mediaVolume', 55), self.bus.own_config('alertVolume', 60))
+        self.assertEqual([o[0] for o in order], ['start', 'end', 'start', 'end'])
+        self.dev.peripherals['hardware_peripheral'].variables['output_volume'] = var('37.9', True)
+        with self.assertRaisesRegex(RuntimeError, 'did not show'):
+            await self.bus.own_config('mediaVolume', 37)
+
     async def test_a_change_that_does_not_take_is_put_back(self):
         self.takes = False
         with self.assertRaisesRegex(RuntimeError, 'kept 7'):

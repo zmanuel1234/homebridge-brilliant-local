@@ -423,6 +423,7 @@ class RealBus:
         self._subscribe = None
         self.write_timeouts = 0
         self.write_lock = None
+        self.own_lock = None
         self.read_lock = None
         self._mesh_light_ids = {}  # (light name, switch name) -> (the panel's id of that mesh light, when found)
         self._obs = None
@@ -438,6 +439,7 @@ class RealBus:
 
         bus = self
         self.write_lock = asyncio.Lock()
+        self.own_lock = asyncio.Lock()  # one change of the panel itself at a time
         self.read_lock = asyncio.Lock()
 
         class Observer(RPCObserver):
@@ -704,10 +706,14 @@ class RealBus:
 
     async def own_config(self, key, value):
         """Changes one setting of the panel itself (see OWN_CONFIG_KEYS): only within its range, only where
-        the panel marks the variable settable; read back after, and put back if it did not take."""
+        the panel marks the variable settable; read back after, and put back if it did not take. One at a time."""
         spec, why = check_own_config(key, value)
         if spec is None:
             raise RuntimeError(why)
+        async with self.own_lock:
+            return await self._own_config(spec, key, value)
+
+    async def _own_config(self, spec, key, value):
         entry, variable, low, high = spec
 
         async def read():
@@ -721,7 +727,7 @@ class RealBus:
             peripheral = (getattr(device, 'peripherals', None) or {}).get(entry)
             var = (getattr(peripheral, 'variables', None) or {}).get(name)
             try:
-                return var, int(float(str(getattr(var, 'value', ''))))
+                return var, int(str(getattr(var, 'value', '')).strip())
             except ValueError:
                 return var, None
 
@@ -739,18 +745,28 @@ class RealBus:
                 raise RuntimeError('"no motion below" must stay below "motion above" (the other is now %d)' % other)
         await self._write(entry, {variable: str(value)}, self._own, own=False)
         now_value = None
+        unreadable = False
         for attempt in range(4):  # the panel may take a moment to show its own change
             await asyncio.sleep(0.4)
-            _, now_value = number(await read(), variable)
+            try:
+                _, now_value = number(await read(), variable)
+                unreadable = False
+            except RuntimeError:
+                now_value = None
+                unreadable = True
             if now_value == value:
                 break
-        if now_value != value:
-            try:
-                await self._write(entry, {variable: str(before)}, self._own, own=False)
-            except Exception as e:
-                log.warning('could not put %s back to %s: %s', variable, before, e)
-            raise RuntimeError('the panel kept %s' % ('its old value' if now_value is None else now_value))
-        return {'before': before, 'now': now_value}
+        if now_value == value:
+            return {'before': before, 'now': now_value}
+        # It did not show as changed (or could not be read): put the old value back, and say what is known.
+        try:
+            await self._write(entry, {variable: str(before)}, self._own, own=False)
+        except Exception as e:
+            log.warning('could not put %s back to %s: %s', variable, before, e)
+            raise RuntimeError('the panel did not confirm the change and the old value (%d) could not be put back: check it in the Brilliant app' % before)
+        if unreadable:
+            raise RuntimeError('the panel did not answer when checking, so the old value (%d) was put back' % before)
+        raise RuntimeError('the panel kept %s' % ('its old value' if now_value is None else now_value))
 
     async def _write(self, load_id, values, device_id, own=True):
         # One write at a time, as brilliant-mqtt does. Never cancel the panel library's call (it may

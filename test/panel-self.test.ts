@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Logging } from 'homebridge';
 import { LIMITS_FOLDER } from '../src/limits.js';
+import { PanelClient } from '../src/panels/client.js';
 import { PANEL_SELF_FILE, PANEL_SELF_KEYS, PANEL_SELF_REQUEST_FILE, PanelSelf, panelSelfProblem, parsePanelSelfRequest, type PanelSelfState } from '../src/panelSelf.js';
 import { SetupRoutes, type Deps } from '../src/homebridge-ui/routes.js';
 
@@ -113,4 +114,19 @@ test('panel settings: the page\'s routes check the request and write it for the 
   assert.equal(written.key, 'brightness');
   // A second one while the first still waits is refused.
   assert.equal(r.panelSelfRequest({ panel: 'P', key: 'brightness', value: 6 }).ok, false);
+});
+
+test("panel settings: an agent from before this existed says so, at once, instead of timing out", async () => {
+  const client = new PanelClient({ host: '127.0.0.1', port: 1, token: 'a'.repeat(64) });
+  const inner = client as unknown as { up: boolean; send: (b: unknown) => void; body: (b: Record<string, unknown>) => void };
+  inner.up = true;
+  inner.send = () => undefined;
+  const other = client.ownConfig('brightness', 9);
+  inner.body({ ev: 'error', message: 'something else' }); // another error is not this request's
+  let settled = false;
+  void other.then(() => (settled = true), () => (settled = true));
+  await wait(10);
+  assert.equal(settled, false);
+  inner.body({ ev: 'error', message: 'unknown request' });
+  await assert.rejects(other, /agent is too old for this: install it again on the Setup tab/);
 });

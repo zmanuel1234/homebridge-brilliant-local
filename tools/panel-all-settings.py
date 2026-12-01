@@ -9,9 +9,9 @@ SECRET_NAME = re.compile(r'key|token|secret|pass|wifi|ssid|credential|cert|auth|
 ODD_VALUE = re.compile(r'^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$|^\d{1,3}(\.\d{1,3}){3}$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-|^[0-9a-fA-F]{24,}$|^[A-Za-z0-9+/=_-]{32,}$')
 
 
-def show(device_id, device, out):
+def show(shown_id, device, out):
     peripherals = getattr(device, 'peripherals', None) or {}
-    out.append('== device "%s": %d entries' % (device_id, len(peripherals)))
+    out.append('== device "%s": %d entries' % (shown_id, len(peripherals)))
     for pid in sorted(peripherals, key=str)[:200]:
         p = peripherals[pid]
         variables = getattr(p, 'variables', None) or {}
@@ -51,11 +51,11 @@ async def main():
     if asyncio.iscoroutine(own):
         own = await own
     out = []
-    for device_id in (own, 'ble_mesh', 'mesh'):
+    for device_id, shown in ((own, 'own'), ('ble_mesh', 'ble_mesh'), ('mesh', 'mesh')):  # the panel's own id is not printed
         try:
-            show(device_id, await asyncio.wait_for(obs.get_device(device_id), 10), out)
+            show(shown, await asyncio.wait_for(obs.get_device(device_id), 10), out)
         except Exception as e:
-            out.append('== device "%s": not read (%s)' % (device_id, type(e).__name__))
+            out.append('== device "%s": not read (%s)' % (shown, type(e).__name__))
     print('\n'.join(out))
 
 
