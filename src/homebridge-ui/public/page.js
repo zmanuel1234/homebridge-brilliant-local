@@ -747,6 +747,7 @@
   let details = null;
   let detailsBusy = false;
   const detailsOpen = new Map(); // panel name -> its section is open
+  const innerOpen = new Map(); // 'panel name:own' / ':switches' -> that inner section is open (kept apart so no panel name can collide)
   const detailsSay = (ok, text, kind) => message($('bl-details-result'), ok, text, kind);
   const SWITCH_COLUMNS = [
     ['motionLow', 'No motion below'], ['motionHigh', 'Motion above'], ['motionScore', 'Level now'], ['motionDetected', 'Motion now'],
@@ -960,8 +961,8 @@
 
   // A folded section that was opened stays open when the tab redraws (it does every few seconds while open).
   function keepOpen(section, key) {
-    section.open = detailsOpen.get(key) === true;
-    section.addEventListener('toggle', () => detailsOpen.set(key, section.open));
+    section.open = innerOpen.get(key) === true;
+    section.addEventListener('toggle', () => innerOpen.set(key, section.open));
   }
   function renderDetails() {
     const box = $('bl-details-box');
