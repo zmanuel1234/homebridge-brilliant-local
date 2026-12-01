@@ -16,7 +16,8 @@
       "name": {
         "title": "Name",
         "type": "string",
-        "default": "Brilliant Local"
+        "default": "Brilliant Local",
+        "description": "Shown in the Homebridge log."
       },
       "mesh": {
         "title": "Mesh switches",
