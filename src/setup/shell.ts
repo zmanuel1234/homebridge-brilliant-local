@@ -68,6 +68,11 @@ export function connectPanel(
       if (options.hostKey && seen && seen !== options.hostKey) return reject(new HostKeyChangedError(seen));
       reject(new PanelLoginError(loginMessage(err as Error & { code?: string; level?: string })));
     });
+    conn.once('close', () => {
+      if (failed) return;
+      failed = true;
+      reject(new PanelLoginError("the panel closed the connection before the login finished"));
+    });
     conn.connect({
       host,
       port: options.port ?? 22,

@@ -202,7 +202,15 @@ export class MeshMotionSensor {
 
   private set(detected: boolean): void {
     if (this.safetyTimer) clearTimeout(this.safetyTimer);
-    this.safetyTimer = detected ? setTimeout(() => this.set(false), this.safetyClearMs) : null;
+    this.safetyTimer = detected
+      ? setTimeout(() => {
+          try {
+            this.set(false);
+          } catch {
+            // Home couldn't be told: the next report will
+          }
+        }, this.safetyClearMs)
+      : null;
     this.detected = detected;
     this.service.updateCharacteristic(this.api.hap.Characteristic.MotionDetected, detected);
   }

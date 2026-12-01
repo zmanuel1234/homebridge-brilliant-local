@@ -374,7 +374,7 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
     switch (body.ev) {
       case 'state':
         if (typeof body.panel !== 'string' || !Array.isArray(body.loads)) return;
-        this.state = { panel: body.panel, loads: body.loads as PanelLoad[], motion: typeof body.motion === 'boolean' ? body.motion : null };
+        this.state = { panel: body.panel, loads: (body.loads as unknown[]).filter((l): l is PanelLoad => typeof l === 'object' && l !== null && typeof (l as PanelLoad).id === 'string' && typeof (l as PanelLoad).name === 'string'), motion: typeof body.motion === 'boolean' ? body.motion : null };
         this.emit('state', this.state);
         return;
       case 'result': {

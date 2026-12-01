@@ -75,7 +75,13 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         this.log.error(`Couldn't finish starting: ${(err as Error).message ?? String(err)}`);
       }
     });
-    this.api.on('shutdown', () => this.stop());
+    this.api.on('shutdown', () => {
+      try {
+        this.stop();
+      } catch (err) {
+        this.log.debug(`Stopping: ${(err as Error).message}`);
+      }
+    });
   }
 
   configureAccessory(accessory: PlatformAccessory): void {
@@ -127,7 +133,13 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       // Never log the tokens.
       const names = panels.devices.map((p) => p.name).join(', ') || 'none';
       this.log.info(`Panels (experimental): ${panels.devices.length} configured (${names}).`);
-      for (const panel of panels.devices) this.startPanel(panel, wanted);
+      for (const panel of panels.devices) {
+        try {
+          this.startPanel(panel, wanted);
+        } catch (err) {
+          this.log.error(`Panel "${panel.name}": couldn't start (${(err as Error).message}).`);
+        }
+      }
     } else {
       this.log.info('Panels: off.');
     }
@@ -400,10 +412,18 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     this.meshTell.clear();
     this.stopped = true;
     this.meshQueues.length = 0;
-    this.details?.stop();
-    this.tuning?.stop();
-    for (const client of this.panelClients) client.close();
-    for (const sensor of this.motionSensors) sensor.stop();
-    this.mesh?.stop();
+    // Each on its own: one failing must not skip the rest.
+    const each = (f: () => void): void => {
+      try {
+        f();
+      } catch (err) {
+        this.log.debug(`Stopping: ${(err as Error).message}`);
+      }
+    };
+    each(() => this.details?.stop());
+    each(() => this.tuning?.stop());
+    for (const client of this.panelClients) each(() => client.close());
+    for (const sensor of this.motionSensors) each(() => sensor.stop());
+    each(() => this.mesh?.stop());
   }
 }

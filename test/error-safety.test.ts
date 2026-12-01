@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { answerSoon } from '../src/answerSoon.js';
 import { takeRequestText } from '../src/limits.js';
 import { PanelClient } from '../src/panels/client.js';
 import { connectPanel, PanelLoginError } from '../src/setup/shell.js';
@@ -105,4 +106,22 @@ test('a listener that throws while a panel message is handled drops the connecti
     client.close();
     agent.kill();
   }
+});
+
+test('a failure shown late to Home that itself throws is not an unhandled rejection', async () => {
+  const seen: unknown[] = [];
+  const on = (e: unknown) => void seen.push(e);
+  process.on('unhandledRejection', on);
+  try {
+    let fail!: (e: Error) => void;
+    const work = new Promise<void>((_, reject) => (fail = reject));
+    await answerSoon(work, () => {
+      throw new Error('Home refused');
+    }, 10);
+    fail(new Error('late'));
+    await sleep(100);
+  } finally {
+    process.off('unhandledRejection', on);
+  }
+  assert.deepEqual(seen, []);
 });
