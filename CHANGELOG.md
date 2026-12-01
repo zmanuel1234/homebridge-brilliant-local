@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.39 - 2026-12-01
+
+- **Details tab: everything the panel itself stores** (its motion sensor, screen and lights), read only, each with whether it "Can be changed" from outside. This shows which of the panel's own settings could be written; nothing is written. Needs the panel agent installed again (Setup tab) to show.
+
 ## 0.2.0-beta.38 - 2026-12-01
 
 Fixes from the live check of the settings page.

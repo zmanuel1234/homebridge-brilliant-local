@@ -478,6 +478,8 @@ class RealBus:
         data = details_of(device)
         data['meshLights'] = None
         data['meshAll'] = None
+        # The panel's own entries (its motion sensor, screen, lights...), read only, same filter as the mesh ones.
+        data['panelAll'] = mesh_all_of(device, self._own)
         for label in ('ble_mesh', 'mesh'):
             try:
                 async with self.read_lock:
@@ -722,6 +724,7 @@ class FakeBus:
             'sensor': {'low': 14.0, 'high': 25.0, 'level': 7.0, 'levelOn': False, 'screen': True, 'lights': False},
             'temps': {'cpu': 39.0, 'faceplateMin': 34.4, 'faceplateMax': 41.9, 'modules': [{'name': 'Test Light', 'c': 44.3}, {'name': 'Test Lamp', 'c': 37.9}]},
             'meshLights': [{'name': 'Test Mesh', 'low': 20, 'high': 70, 'lowSet': True, 'highSet': True}],
+            'panelAll': [{'device': 'own', 'id': 'faceplate_peripheral', 'name': 'Faceplate', 'vars': [{'k': 'pir_motion_detection_low_threshold', 'v': '14', 's': False}]}],
             'meshAll': [{'device': 'ble_mesh', 'id': 'x1', 'name': 'Test Mesh', 'vars': [{'k': 'motion_low_threshold', 'v': '20', 's': True}]}],
         }
 

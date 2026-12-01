@@ -155,6 +155,12 @@ class MeshAll(unittest.TestCase):
         for bad in ('home', '1' * 32, 'ab' * 20):
             self.assertNotIn(bad, text)
 
+    def test_panel_own_entries_get_the_same_filter(self):
+        dev = NS(id='own', peripherals={'faceplate_peripheral': NS(variables={'pir_motion_detection_low_threshold': var('14'), 'wifi_password': var('x'), 'enable_screen_motion_detection': var('1', True)})})
+        got = a.mesh_all_of(dev, 'own')
+        self.assertEqual([r['k'] for r in got[0]['vars']], ['enable_screen_motion_detection', 'pir_motion_detection_low_threshold'])
+        self.assertEqual([r['s'] for r in got[0]['vars']], [True, False])
+
     def test_odd_devices(self):
         self.assertEqual(a.mesh_all_of(NS(id='mesh'), 'mesh'), [])
         self.assertEqual(a.mesh_all_of(NS(id='mesh', peripherals={'p': NS(variables={})}), 'mesh'), [])

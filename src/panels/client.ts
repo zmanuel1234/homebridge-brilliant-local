@@ -35,7 +35,24 @@ export interface PanelDetails {
   /** The panel's stored copy of each mesh light's motion thresholds; null if the panel didn't answer that read. */
   meshLights: { name: string; low: number | null; high: number | null; lowSet: boolean; highSet: boolean }[] | null;
   /** Everything the panel stores for the mesh switches and lights, read only (nothing key-like); null if not read. */
-  meshAll: { device: string; id: string; name: string; vars: { k: string; v: string; s: boolean }[] }[] | null;
+  meshAll: PanelEntry[] | null;
+  /** The same for the panel's own entries (its motion sensor, screen, lights); null if not read (an older agent). */
+  panelAll: PanelEntry[] | null;
+}
+
+export type PanelEntry = { device: string; id: string; name: string; vars: { k: string; v: string; s: boolean }[] };
+
+function parseEntries(list: unknown): PanelEntry[] | null {
+  if (!Array.isArray(list)) return null;
+  return list.slice(0, 160).flatMap((m: unknown) => {
+    const x = m as { device?: unknown; id?: unknown; name?: unknown; vars?: unknown } | null;
+    if (!x || typeof x.id !== 'string' || !Array.isArray(x.vars)) return [];
+    const vars = x.vars.slice(0, 60).flatMap((r: unknown) => {
+      const y = r as { k?: unknown; v?: unknown; s?: unknown } | null;
+      return y && typeof y.k === 'string' && typeof y.v === 'string' ? [{ k: y.k.slice(0, 60), v: y.v.slice(0, 80), s: y.s === true }] : [];
+    });
+    return [{ device: typeof x.device === 'string' ? x.device.slice(0, 20) : '', id: x.id.slice(0, 64), name: typeof x.name === 'string' ? x.name.slice(0, 60) : '', vars }];
+  });
 }
 
 const num = (v: unknown, low: number, high: number): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= low && v <= high ? v : null);
@@ -44,7 +61,7 @@ const flag = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null)
 /** The agent's details, checked: numbers within sane ranges and short names, never anything else. Null if it isn't the right shape. */
 export function parsePanelDetails(data: unknown): PanelDetails | null {
   if (typeof data !== 'object' || data === null) return null;
-  const d = data as { sensor?: Record<string, unknown>; temps?: Record<string, unknown>; meshLights?: unknown; meshAll?: unknown };
+  const d = data as { sensor?: Record<string, unknown>; temps?: Record<string, unknown>; meshLights?: unknown; meshAll?: unknown; panelAll?: unknown };
   if (typeof d.sensor !== 'object' || d.sensor === null || typeof d.temps !== 'object' || d.temps === null) return null;
   const s = d.sensor;
   const t = d.temps;
@@ -66,17 +83,8 @@ export function parsePanelDetails(data: unknown): PanelDetails | null {
           return x && typeof x.name === 'string' ? [{ name: x.name.slice(0, 60), low: num(x.low, 0, 255), high: num(x.high, 0, 255), lowSet: x.lowSet === true, highSet: x.highSet === true }] : [];
         })
       : null,
-    meshAll: Array.isArray(d.meshAll)
-      ? d.meshAll.slice(0, 160).flatMap((m: unknown) => {
-          const x = m as { device?: unknown; id?: unknown; name?: unknown; vars?: unknown } | null;
-          if (!x || typeof x.id !== 'string' || !Array.isArray(x.vars)) return [];
-          const vars = x.vars.slice(0, 60).flatMap((r: unknown) => {
-            const y = r as { k?: unknown; v?: unknown; s?: unknown } | null;
-            return y && typeof y.k === 'string' && typeof y.v === 'string' ? [{ k: y.k.slice(0, 60), v: y.v.slice(0, 80), s: y.s === true }] : [];
-          });
-          return [{ device: typeof x.device === 'string' ? x.device.slice(0, 20) : '', id: x.id.slice(0, 64), name: typeof x.name === 'string' ? x.name.slice(0, 60) : '', vars }];
-        })
-      : null,
+    meshAll: parseEntries(d.meshAll),
+    panelAll: parseEntries(d.panelAll),
   };
 }
 
