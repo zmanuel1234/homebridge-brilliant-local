@@ -477,6 +477,8 @@ test('settings page: tabs are real tabs, the long waits show no blocking spinner
   assert.match(script, /el\('details', \{ class: 'mt-2' \}\);\n\s+const gist/, 'each panel on the Details tab is a fold');
   assert.match(html, /id="bl-problem"/);
   assert.match(html, /<ol class="small bl-muted mb-2">/, 'the panel steps are a short list, not a paragraph');
+  assert.match(script, /fw-semibold mb-1', text: 'Motion sensor'/, 'a panel\'s lights and its motion sensor are two headed columns');
+  assert.doesNotMatch(script, /form-check-inline/, 'one checkbox per line, not a run of inline ones');
   assert.match(html, /<summary>How it works<\/summary>/, 'the Sensors tab keeps its detail behind a fold');
   const schema = JSON.parse(schemaText) as { schema: { properties: { mesh: { properties: { pollSeconds: Record<string, unknown> } } } } };
   assert.deepEqual(schema.schema.properties.mesh.properties.pollSeconds.not, { minimum: 1, maximum: 29 }, 'the form rejects the poll times the plugin ignores');
