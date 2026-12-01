@@ -262,9 +262,9 @@ class OwnConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
         self.bus._obs.request_set_variables_in_peripheral = set_vars
 
     def test_only_the_allowlist_and_its_ranges(self):
-        for key, value in (('motionLow', 0), ('motionHigh', 100), ('brightness', 1), ('brightness', 15), ('mediaVolume', 0), ('alertVolume', 100), ('muted', 1)):
+        for key, value in (('motionLow', 0), ('motionHigh', 100), ('brightness', 1), ('brightness', 15), ('mediaVolume', 0), ('alertVolume', 100)):
             self.assertIsNone(a.check_own_config(key, value)[1], (key, value))
-        for key, value in (('motionLow', 101), ('motionLow', -1), ('brightness', 0), ('brightness', 16), ('muted', 2), ('mediaVolume', True), ('mediaVolume', '5'), ('mediaVolume', 5.5),
+        for key, value in (('motionLow', 101), ('motionLow', -1), ('brightness', 0), ('brightness', 16), ('muted', 1), ('mediaVolume', True), ('mediaVolume', '5'), ('mediaVolume', 5.5),
                            ('reboot', 1), ('reboot_timeout_seconds', 1), ('', 1), (None, 1)):
             self.assertIsNotNone(a.check_own_config(key, value)[1], (key, value))
 
@@ -286,9 +286,9 @@ class OwnConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
         self.dev.peripherals['hardware_peripheral'].variables['alert_volume'] = var('50', False)
         with self.assertRaisesRegex(RuntimeError, 'does not let'):
             await self.bus.own_config('alertVolume', 60)
-        del self.dev.peripherals['hardware_peripheral'].variables['muted']
+        del self.dev.peripherals['hardware_peripheral'].variables['output_volume']
         with self.assertRaisesRegex(RuntimeError, 'does not let'):
-            await self.bus.own_config('muted', 1)
+            await self.bus.own_config('mediaVolume', 60)
         self.dev.peripherals['hardware_peripheral'].variables['output_volume'] = var('', True)
         with self.assertRaisesRegex(RuntimeError, 'did not show'):
             await self.bus.own_config('mediaVolume', 60)
