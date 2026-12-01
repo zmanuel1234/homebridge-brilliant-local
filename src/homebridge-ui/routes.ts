@@ -471,8 +471,8 @@ export class SetupRoutes {
     return { ok: true, message: '', state };
   }
 
-  /** Asks the plugin to read the panels and switches again (a file it takes within a couple of seconds). */
-  detailsRequest(): Answer {
+  /** Asks the plugin to read the panels and switches again, or (`action: "panels"`) only the panels (a file it takes within a couple of seconds). */
+  detailsRequest(body?: Body): Answer {
     try {
       const file = join(this.d.storagePath, LIMITS_FOLDER, DETAILS_REQUEST_FILE);
       try {
@@ -481,7 +481,7 @@ export class SetupRoutes {
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       }
       const id = randomUUID();
-      writePrivate(file, JSON.stringify({ id, at: Date.now(), action: 'read' }));
+      writePrivate(file, JSON.stringify({ id, at: Date.now(), action: body?.action === 'panels' ? 'panels' : 'read' }));
       return { ok: true, message: '', id };
     } catch (err) {
       return fail(err);

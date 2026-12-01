@@ -2,7 +2,7 @@
 // the request file, and the page's routes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Logging } from 'homebridge';
@@ -67,7 +67,8 @@ function setup(panelBehaviour: 'ok' | 'fail' = 'ok') {
 
 test('details request: only a valid, recent read request is taken', () => {
   const now = 1_000_000;
-  assert.deepEqual(parseDetailsRequest(JSON.stringify({ id: 'a-1', at: now, action: 'read' }), now), { id: 'a-1' });
+  assert.deepEqual(parseDetailsRequest(JSON.stringify({ id: 'a-1', at: now, action: 'read' }), now), { id: 'a-1', action: 'read' });
+  assert.deepEqual(parseDetailsRequest(JSON.stringify({ id: 'a-2', at: now, action: 'panels' }), now), { id: 'a-2', action: 'panels' });
   const bad: unknown[] = [
     'not json', null, { id: 'a', at: now - 61_000, action: 'read' }, { id: 'a', at: now + 60_000, action: 'read' },
     { id: '../x', at: now, action: 'read' }, { id: 'a', at: now, action: 'set' }, { id: 'a', at: now, action: 'write', property: 0x27 },
@@ -151,6 +152,25 @@ test('routes: the details as the plugin wrote them, or none yet; a read request 
   const body = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
   assert.deepEqual([body.id, body.action], [first.id, 'read']);
   assert.equal(r.detailsRequest().ok, false);
+  rmSync(file);
+  assert.equal(r.detailsRequest({ action: 'panels' }).ok, true);
+  assert.equal((JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>).action, 'panels');
+  rmSync(file);
+  assert.equal(r.detailsRequest({ action: 'anything else' } as never).ok, true);
+  assert.equal((JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>).action, 'read', 'anything but "panels" is the full read');
+});
+
+test("details: the page's panels-only request reads the panels at once, not the switches, and leaves the last answer alone", async () => {
+  const { mesh, details, dir, state, asked } = setup();
+  mesh.addSwitch(52, { properties: { 0x05: 36 } });
+  details.start(); // no radio-up: the switches are not read
+  writeFileSync(join(dir, DETAILS_REQUEST_FILE), JSON.stringify({ id: 'p1', at: Date.now(), action: 'panels' }));
+  await until(() => existsSync(join(dir, DETAILS_FILE)) && state().panels.length === 1);
+  details.stop();
+  assert.deepEqual(state().panels[0].details, PANEL);
+  assert.equal(state().result, undefined, 'a quiet refresh leaves no answer for a read someone is waiting for');
+  assert.deepEqual(asked, [], 'no switch was read');
+  assert.equal(existsSync(join(dir, DETAILS_REQUEST_FILE)), false);
 });
 
 test('details: a request that arrives while a read is running is taken and answered, not dropped', async () => {

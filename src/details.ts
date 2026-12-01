@@ -60,8 +60,8 @@ export interface DetailsState {
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** The page's request, checked; null when it isn't valid, or too old (or from the future). */
-export function parseDetailsRequest(text: string, now: number): { id: string } | null {
+/** The page's request, checked; null when it isn't valid, or too old (or from the future). "panels": only the panels (quick, for the page's own refresh). */
+export function parseDetailsRequest(text: string, now: number): { id: string; action: 'read' | 'panels' } | null {
   let r: unknown;
   try {
     r = JSON.parse(text);
@@ -70,9 +70,9 @@ export function parseDetailsRequest(text: string, now: number): { id: string } |
   }
   if (typeof r !== 'object' || r === null) return null;
   const o = r as Record<string, unknown>;
-  if (o.action !== 'read' || typeof o.id !== 'string' || !ID.test(o.id)) return null;
+  if ((o.action !== 'read' && o.action !== 'panels') || typeof o.id !== 'string' || !ID.test(o.id)) return null;
   if (typeof o.at !== 'number' || !Number.isFinite(o.at) || now - o.at > REQUEST_MAX_AGE_MS || o.at - now > 5000) return null;
-  return { id: o.id };
+  return { id: o.id, action: o.action };
 }
 
 export interface PanelSource {
@@ -233,6 +233,11 @@ export class DeviceDetails {
       return;
     }
     if (!req) return;
+    if (req.action === 'panels') {
+      // The page's own refresh: the panels only (one quick read each), with no answer to wait for.
+      void this.run(async () => void (await this.readPanels()));
+      return;
+    }
     void this.run(async () => {
       const panels = await this.readPanels();
       const switches = this.o.isUp() ? await this.readSwitches() : null;

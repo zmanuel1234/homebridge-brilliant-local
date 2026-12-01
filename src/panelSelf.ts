@@ -40,7 +40,7 @@ export function panelSelfProblem(key: unknown, value: unknown): string | null {
 
 export interface PanelSelfState {
   updated: string;
-  result?: { id: string; ok: boolean; message: string; at: string; panel: string; key: string };
+  result?: { id: string; ok: boolean; message: string; at: string; panel: string; key: string; /** What the panel shows now, after a change that took. */ value?: number };
 }
 
 export interface PanelSelfRequest {
@@ -153,8 +153,8 @@ export class PanelSelf {
 
   private async change(req: PanelSelfRequest): Promise<void> {
     const label = PANEL_SELF_RANGES[req.key].label;
-    const say = (ok: boolean, message: string): void => {
-      this.state.result = { id: req.id, ok, message, at: this.iso(), panel: req.panel, key: req.key };
+    const say = (ok: boolean, message: string, value?: number): void => {
+      this.state.result = { id: req.id, ok, message, at: this.iso(), panel: req.panel, key: req.key, ...(value === undefined ? {} : { value }) };
       this.save();
     };
     const panel = this.o.panels().find((p) => p.name === req.panel);
@@ -163,7 +163,7 @@ export class PanelSelf {
     try {
       const r = await panel.client.ownConfig(req.key, req.value);
       this.o.log.info(`Panel settings: ${req.panel} ${label} changed from ${r.before ?? 'unknown'} to ${r.now} (from the settings page).`);
-      say(true, `${req.panel}: ${label} is now ${r.now}${r.before === null ? '' : ` (was ${r.before})`}.`);
+      say(true, `${req.panel}: ${label} is now ${r.now}${r.before === null ? '' : ` (was ${r.before})`}.`, r.now);
       this.o.onChanged();
     } catch (err) {
       const message = (err as Error).message;
