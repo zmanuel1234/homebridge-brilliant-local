@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.47 - 2026-12-02
+
+- **Backup and restore.** The Setup tab has *Back up now*: one file with the mesh keys, the plugin's settings (with the panels' tokens), each panel's identity and the remembered volumes, locked with a passphrase (scrypt and AES-256-GCM), plus *Check a backup*, which opens a file and lists what is in it. The same is available on the Pi as `dist/backupCli.js` (`backup`, `check`, `restore [--settings]`). A restore keeps the files it replaces as `.before-restore` and gives the plugin a new mesh address, so the switches don't ignore it; the mesh sequence files are not backed up on purpose. The snapshot of what the devices held is inside for reading only: restoring settings back onto the devices comes later.
+
 ## 0.2.0-beta.46 - 2026-12-01
 
 - **Betas are released automatically.** A merge to `main` that sets a new `-beta.N` version creates its GitHub pre-release and publishes it to npm (`.github/workflows/auto-prerelease.yml`); no manual release step. Stable versions are still released by hand. Nothing changes in the plugin itself.

@@ -2,7 +2,7 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-function writePrivate(storagePath: string, name: string, text: string): string {
+export function writePrivate(storagePath: string, name: string, text: string): string {
   const dir = join(storagePath, 'brilliant-local');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
