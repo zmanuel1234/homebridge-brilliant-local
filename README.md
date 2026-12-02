@@ -199,6 +199,30 @@ comes with the plugin, writes it from one of your own panels, once:
 
 Run it again after adding, removing or renaming switches in the Brilliant app.
 
+**Backup and restore:** on the **Setup** tab, *Back up now* downloads one file (`.blb`) with the mesh keys, the plugin's
+settings (the panels' tokens included), each panel's identity and the remembered volumes, locked with a passphrase you
+choose (8 characters or more; scrypt and AES-256-GCM). Without the passphrase nobody can open it, you included, so
+keep both safe and away from the Pi. A snapshot of what the devices held when the plugin last read them (the Details
+tab) is inside for reading only; a restore never writes it back to a device. *Check a backup* on the same card opens a file
+and lists what is in it without changing anything. The same can be done on the Pi, as the user Homebridge runs as (for example `sudo -u homebridge …`, or Homebridge's terminal); the passphrase is asked for, hidden:
+
+```
+node /var/lib/homebridge/node_modules/homebridge-brilliant-local/dist/backupCli.js backup ~/brilliant-local.blb
+node /var/lib/homebridge/node_modules/homebridge-brilliant-local/dist/backupCli.js check ~/brilliant-local.blb
+```
+
+To **restore** onto a new or reinstalled Homebridge: install the plugin, stop Homebridge, then run `restore` with
+`--settings` (without it only the keys and panel identities are put back and the plugin's settings are left alone):
+
+```
+node /var/lib/homebridge/node_modules/homebridge-brilliant-local/dist/backupCli.js restore ~/brilliant-local.blb --settings
+```
+
+Files it replaces are kept next to them as `<name>.before-restore` (`config.json` too; a later restore keeps its own as `-2`, `-3`…). With `--settings` this install's own child-bridge settings (its identity and pairing) are kept, and the backup's never replace them. The restore gives the plugin a
+**new mesh address** (a random free one in the high range) instead of its old one: the switches remember the last sequence number they
+heard from an address, so an old number would make them ignore the plugin. The sequence files are therefore never part
+of a backup. Start Homebridge afterwards; if a panel's agent was lost with the panel, install it again from the Setup tab.
+
 **Backups:** the keys file and the plugin's sequence file sit together in Homebridge's storage
 folder (`brilliant-local/`), so a Homebridge backup includes them: keep backups private. Never
 restore an **old** sequence file over a newer one: the switches ignore numbers they've already

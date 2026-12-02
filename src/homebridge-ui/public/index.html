@@ -120,6 +120,24 @@
       <div id="bl-switches" class="small">Checking…</div>
     </div>
 
+    <!-- A backup of what can't be re-created -->
+    <div class="bl-step">
+      <h6 class="mb-1">Backup</h6>
+      <p class="small bl-muted mb-2">One file with the mesh keys, these settings (with the panels' tokens) and each panel's identity, locked with a passphrase. Keep the passphrase: without it the backup can't be opened. To restore, use the command in the README (Homebridge stopped).</p>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <input id="bl-backup-pass" type="password" autocomplete="new-password" class="form-control form-control-sm" style="width: 12rem" placeholder="Passphrase (8+ characters)">
+        <input id="bl-backup-pass2" type="password" autocomplete="new-password" class="form-control form-control-sm" style="width: 12rem" placeholder="Passphrase again">
+        <button id="bl-backup" type="button" class="btn btn-primary btn-sm m-0">Back up now</button>
+      </div>
+      <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+        <label class="small mb-0" for="bl-backup-file">Check a backup:</label>
+        <input id="bl-backup-file" type="file" accept=".blb,application/json" class="form-control form-control-sm" style="width: 16rem">
+        <input id="bl-backup-checkpass" type="password" autocomplete="off" class="form-control form-control-sm" style="width: 12rem" placeholder="Its passphrase">
+        <button id="bl-backup-check" type="button" class="btn btn-elegant btn-sm m-0">Check</button>
+      </div>
+      <div id="bl-backup-result" class="small mt-2" style="display: none"></div>
+    </div>
+
     <!-- A report for an issue -->
     <div class="bl-step d-flex flex-wrap align-items-center gap-2">
       <button id="bl-report" type="button" class="btn btn-elegant btn-sm m-0">Copy a report</button>

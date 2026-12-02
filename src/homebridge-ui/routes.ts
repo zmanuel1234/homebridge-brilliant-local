@@ -8,6 +8,7 @@ import { arch, platform, release } from 'node:os';
 import { isIPv4 } from 'node:net';
 import { join, resolve, sep } from 'node:path';
 
+import { BackupError, collectBackup, describe as describeBackup, open as openBackup, seal as sealBackup } from '../backup.js';
 import { DEFAULT_ADAPTER, DEFAULT_PANEL_PORT, isAdapter } from '../config.js';
 import type { BluetoothAdapter } from '../config.js';
 import { DETAILS_FILE, DETAILS_REQUEST_FILE, type DetailsState } from '../details.js';
@@ -402,6 +403,31 @@ export class SetupRoutes {
       return failed;
     } finally {
       shell?.close();
+    }
+  }
+
+  /** The encrypted backup file's text, for the page to download. The passphrase comes from the page and is used once. */
+  backup(body: Body): Answer {
+    try {
+      const pass = typeof body?.passphrase === 'string' ? body.passphrase : '';
+      const text = sealBackup(collectBackup(this.d.storagePath, this.d.versions().plugin), pass);
+      const lines = describeBackup(openBackup(text, pass)); // checked right away: it opens with this passphrase
+      const name = `brilliant-local-backup-${new Date().toISOString().slice(0, 10)}.blb`;
+      return { ok: true, message: 'The backup is ready.', file: text, name, lines };
+    } catch (err) {
+      return err instanceof BackupError ? { ok: false, message: `${err.message[0].toUpperCase()}${err.message.slice(1)}.` } : fail(err);
+    }
+  }
+
+  /** Opens a backup file with its passphrase and says what is inside (nothing is changed). */
+  backupCheck(body: Body): Answer {
+    try {
+      const text = typeof body?.file === 'string' ? body.file : '';
+      if (text.length > 16 * 1024 * 1024) throw new BackupError('this file is too big to be a backup');
+      const lines = describeBackup(openBackup(text, typeof body?.passphrase === 'string' ? body.passphrase : ''));
+      return { ok: true, message: 'The backup opens.', lines };
+    } catch (err) {
+      return err instanceof BackupError ? { ok: false, message: `${err.message[0].toUpperCase()}${err.message.slice(1)}.` } : fail(err);
     }
   }
 

@@ -506,6 +506,52 @@
     if (list.length && list.every((x) => x.motion === undefined)) box.append(el('p', { class: 'bl-muted mt-1 mb-0', text: 'To see which switches report motion, set up a panel again with "Read my switches" ticked.' }));
   }
 
+  // ---------------------------------------------------------------- backup
+  const backupResult = (ok, text, lines) => {
+    const box = $('bl-backup-result');
+    message(box, ok, text);
+    if (lines && lines.length) {
+      const list = document.createElement('ul');
+      list.className = 'mb-0 mt-1';
+      for (const line of lines) {
+        const li = document.createElement('li');
+        li.textContent = line;
+        list.appendChild(li);
+      }
+      box.appendChild(list);
+    }
+  };
+  $('bl-backup').addEventListener('click', async () => {
+    const button = $('bl-backup');
+    const pass = $('bl-backup-pass').value;
+    if (pass !== $('bl-backup-pass2').value) return backupResult(false, 'The two passphrases don\'t match.');
+    button.disabled = true;
+    const answer = await ask('/backup', { passphrase: pass });
+    button.disabled = false;
+    if (!answer.ok) return backupResult(false, answer.message);
+    const url = URL.createObjectURL(new Blob([answer.file], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = answer.name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    $('bl-backup-pass').value = '';
+    $('bl-backup-pass2').value = '';
+    backupResult(true, 'Saved ' + answer.name + ' to your downloads. It opens with the passphrase you just typed. Keep both safe, away from this Pi.', answer.lines);
+  });
+  $('bl-backup-check').addEventListener('click', async () => {
+    const file = $('bl-backup-file').files[0];
+    if (!file) return backupResult(false, 'Choose a backup file first.');
+    const button = $('bl-backup-check');
+    button.disabled = true;
+    const answer = await ask('/backup-check', { file: await file.text(), passphrase: $('bl-backup-checkpass').value });
+    button.disabled = false;
+    $('bl-backup-checkpass').value = '';
+    backupResult(answer.ok, answer.message, answer.lines);
+  });
+
   $('bl-report').addEventListener('click', async () => {
     const button = $('bl-report');
     button.disabled = true;
