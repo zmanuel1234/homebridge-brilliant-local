@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.46 - 2026-12-01
+
+- **Betas are released automatically.** A merge to `main` that sets a new `-beta.N` version creates its GitHub pre-release and publishes it to npm (`.github/workflows/auto-prerelease.yml`); no manual release step. Stable versions are still released by hand. Nothing changes in the plugin itself.
+
 ## 0.2.0-beta.45 - 2026-12-01
 
 - **Details tab: the sections you open stay open.** "Everything the panel itself stores" and "Everything the panel stores for the switches and lights" folded up again whenever the tab redrew (every few seconds while it is open). They now stay as you left them.
