@@ -204,7 +204,7 @@ settings (the panels' tokens included), each panel's identity and the remembered
 choose (8 characters or more; scrypt and AES-256-GCM). Without the passphrase nobody can open it, you included, so
 keep both safe and away from the Pi. A snapshot of what the devices held when the plugin last read them (the Details
 tab) is inside for reading only; a restore never writes it back to a device. *Check a backup* on the same card opens a file
-and lists what is in it without changing anything. The same can be done on the Pi (the passphrase is asked for, hidden):
+and lists what is in it without changing anything. The same can be done on the Pi, as the user Homebridge runs as (for example `sudo -u homebridge …`, or Homebridge's terminal); the passphrase is asked for, hidden:
 
 ```
 node /var/lib/homebridge/node_modules/homebridge-brilliant-local/dist/backupCli.js backup ~/brilliant-local.blb
@@ -218,8 +218,8 @@ To **restore** onto a new or reinstalled Homebridge: install the plugin, stop Ho
 node /var/lib/homebridge/node_modules/homebridge-brilliant-local/dist/backupCli.js restore ~/brilliant-local.blb --settings
 ```
 
-Files it replaces are kept next to them as `<name>.before-restore` (`config.json` too). The restore gives the plugin a
-**new mesh address** (the next free one) instead of its old one: the switches remember the last sequence number they
+Files it replaces are kept next to them as `<name>.before-restore` (`config.json` too; a later restore keeps its own as `-2`, `-3`…). With `--settings` this install's own child-bridge settings (its identity and pairing) are kept, and the backup's never replace them. The restore gives the plugin a
+**new mesh address** (a random free one in the high range) instead of its old one: the switches remember the last sequence number they
 heard from an address, so an old number would make them ignore the plugin. The sequence files are therefore never part
 of a backup. Start Homebridge afterwards; if a panel's agent was lost with the panel, install it again from the Setup tab.
 

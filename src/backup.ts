@@ -4,8 +4,8 @@
 // on a cloud drive. The mesh sequence files are left out on purpose: a restored old sequence number
 // would make the switches ignore the plugin (replay protection), so a restore gives the plugin a
 // new mesh address instead, which starts a fresh sequence.
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { createCipheriv, createDecipheriv, randomBytes, randomInt, scryptSync } from 'node:crypto';
+import { chmodSync, chownSync, copyFileSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { isMeshAddress } from './config.js';
@@ -44,9 +44,13 @@ const SNAPSHOT_FILES = { details: 'device-details.json', panels: 'panel-self.jso
 
 function readText(path: string): string | null {
   try {
-    if (statSync(path).size > MAX_FILE_BYTES) return null;
+    if (statSync(path).size > MAX_FILE_BYTES) throw new BackupError(`${path} is too big to be one of the plugin's files`);
     return readFileSync(path, 'utf8');
-  } catch {
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+    if (code === 'EACCES' || code === 'EPERM') throw new BackupError(`can't read ${path}: run this as the user Homebridge runs as (for example sudo -u homebridge ...)`);
+    if (err instanceof BackupError) throw err;
     return null;
   }
 }
@@ -184,7 +188,7 @@ function parsePayload(plain: string): BackupPayload {
     created: raw.created,
     plugin: raw.plugin,
     files,
-    settings: obj(raw.settings) ? raw.settings : null,
+    settings: obj(raw.settings) ? { ...raw.settings, platform: PLATFORM_NAME } : null,
     snapshot: obj(raw.snapshot) ? raw.snapshot : null,
   };
 }
@@ -200,11 +204,19 @@ function addressesIn(list: unknown): number[] {
   return Array.isArray(list) ? list.flatMap((x) => (typeof x === 'number' ? [x] : typeof x === 'object' && x !== null && isMeshAddress((x as Record<string, unknown>).address) ? [(x as { address: number }).address] : [])) : [];
 }
 
-/** The address a restored plugin uses: the old one's successor that nothing else on the mesh uses, so its sequence numbers start fresh. */
+/** Mesh addresses Brilliant hands out count up from 1; the plugin's own live far above them. */
+const HIGH_ADDRESS_START = 0x7000;
+
+/**
+ * The address a restored plugin uses: a random free one in the high range (not its old one, and
+ * not one listed in the settings or the keys file), so two restores of the same backup never share
+ * an address and each starts a fresh sequence on the switches.
+ */
 export function nextMeshAddress(payload: BackupPayload): number {
   const mesh = meshOf(payload.settings);
-  const old = isMeshAddress(mesh.address) ? mesh.address : DEFAULT_ADDRESS;
   const used = new Set<number>([...addressesIn(mesh.lights), ...addressesIn(mesh.motionSensors), ...addressesIn(mesh.companions), ...addressesIn(mesh.hide)]);
+  if (isMeshAddress(mesh.address)) used.add(mesh.address);
+  used.add(DEFAULT_ADDRESS);
   const keys = payload.files['mesh.json'];
   if (keys) {
     try {
@@ -213,11 +225,11 @@ export function nextMeshAddress(payload: BackupPayload): number {
       // a keys file that can't be read lists nothing
     }
   }
-  for (let i = 1; i <= 32767; i++) {
-    const candidate = ((old - 1 + i) % 32767) + 1;
+  for (let tries = 0; tries < 200; tries++) {
+    const candidate = randomInt(HIGH_ADDRESS_START, 32768);
     if (!used.has(candidate)) return candidate;
   }
-  throw new BackupError('every mesh address is taken');
+  throw new BackupError('no free mesh address was found');
 }
 
 export function describe(payload: BackupPayload): string[] {
@@ -244,47 +256,97 @@ export interface RestoreOptions {
   settings: boolean;
 }
 
-function replaceKeepingOld(path: string, text: string, mode: number): void {
-  if (existsSync(path)) renameSync(path, `${path}.before-restore`);
-  writeFileSync(`${path}.new`, text, { mode });
-  chmodSync(`${path}.new`, mode);
-  renameSync(`${path}.new`, path);
+/** The name a replaced file is kept under: never one that exists, so a second restore can't lose the first's originals. */
+function keptName(path: string): string {
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? `${path}.before-restore` : `${path}.before-restore-${n}`;
+    if (!existsSync(name)) return name;
+  }
+}
+
+/** When run as root, files are handed to the owner of Homebridge's storage folder, as the plugin needs to read them. */
+function handOver(path: string, storagePath: string): void {
+  try {
+    if (process.getuid?.() !== 0) return;
+    const owner = statSync(storagePath);
+    chownSync(path, owner.uid, owner.gid);
+  } catch {
+    // best effort
+  }
+}
+
+/** Writes the new text beside the file, keeps a copy of the old one, then swaps: the live file is never missing, whatever fails. */
+function replaceKeepingOld(path: string, text: string, mode: number, storagePath: string): string | null {
+  const tmp = `${path}.new`;
+  writeFileSync(tmp, text, { mode });
+  chmodSync(tmp, mode);
+  handOver(tmp, storagePath);
+  let kept: string | null = null;
+  if (existsSync(path)) {
+    kept = keptName(path);
+    copyFileSync(path, kept);
+    handOver(kept, storagePath);
+  }
+  renameSync(tmp, path);
+  return kept;
+}
+
+function currentAddress(storagePath: string): number {
+  const mesh = meshOf(readSettings(storagePath));
+  return isMeshAddress(mesh.address) ? mesh.address : DEFAULT_ADDRESS;
 }
 
 /** Writes the kept files back (the ones they replace are kept as <name>.before-restore) and says what it did. */
 export function restore(payload: BackupPayload, storagePath: string, options: RestoreOptions): string[] {
-  const done: string[] = [];
-  for (const name of BACKED_UP_FILES) {
-    const text = payload.files[name];
-    if (text === undefined) continue;
-    const path = join(storagePath, FOLDER, name);
-    if (existsSync(path)) renameSync(path, `${path}.before-restore`);
-    writePrivate(storagePath, name, text);
-    done.push(`Put back ${name}${existsSync(`${path}.before-restore`) ? ' (the one it replaced is kept as ' + name + '.before-restore)' : ''}.`);
-  }
+  // Everything that can be refused is checked before anything is written.
+  let configText: string | null = null;
+  let mode = 0o600;
+  const configPath = join(storagePath, 'config.json');
   if (options.settings) {
     if (!payload.settings) throw new BackupError('this backup has no plugin settings to put back');
-    const configPath = join(storagePath, 'config.json');
     const config = readJson(configPath);
     if (!config) throw new BackupError(`can't read ${configPath}`);
     const platforms = Array.isArray(config.platforms) ? [...(config.platforms as unknown[])] : [];
+    const at = platforms.findIndex((p) => typeof p === 'object' && p !== null && (p as Record<string, unknown>).platform === PLATFORM_NAME);
     const settings = JSON.parse(JSON.stringify(payload.settings)) as Record<string, unknown>;
+    // This install's own child bridge (its identity and pairing) stays; the backup's never replaces it.
+    delete settings._bridge;
+    const current = at >= 0 ? (platforms[at] as Record<string, unknown>) : null;
+    if (current && current._bridge !== undefined) settings._bridge = current._bridge;
+    settings.platform = PLATFORM_NAME;
     const mesh: Record<string, unknown> = { ...meshOf(settings), address: nextMeshAddress(payload) };
     if (payload.files['mesh.json']) mesh.keysFile = join(storagePath, FOLDER, 'mesh.json');
     settings.mesh = mesh;
-    const at = platforms.findIndex((p) => typeof p === 'object' && p !== null && (p as Record<string, unknown>).platform === PLATFORM_NAME);
     if (at >= 0) platforms[at] = settings;
     else platforms.push(settings);
-    let mode = 0o600;
+    configText = `${JSON.stringify({ ...config, platforms }, null, 4)}\n`;
     try {
       mode = statSync(configPath).mode & 0o777;
     } catch {
       // keep private
     }
-    replaceKeepingOld(configPath, `${JSON.stringify({ ...config, platforms }, null, 4)}\n`, mode);
-    done.push(`Put the plugin's settings back into config.json (the old file is kept as config.json.before-restore). The plugin's mesh address is now ${mesh.address as number}, so the switches treat it as new; restart Homebridge.`);
+  }
+  const done: string[] = [];
+  for (const name of BACKED_UP_FILES) {
+    const text = payload.files[name];
+    if (text === undefined) continue;
+    const path = join(storagePath, FOLDER, name);
+    writePrivate(storagePath, `${name}.restoring`, text); // a failed write leaves the live file alone
+    const kept = existsSync(path) ? keptName(path) : null;
+    if (kept) copyFileSync(path, kept);
+    renameSync(`${path}.restoring`, path);
+    handOver(path, storagePath);
+    done.push(`Put back ${name}${kept ? ` (the one it replaced is kept as ${kept.split('/').pop() ?? kept})` : ''}.`);
+  }
+  if (configText !== null) {
+    const kept = replaceKeepingOld(configPath, configText, mode, storagePath);
+    const address = meshOf(readSettings(storagePath)).address as number;
+    done.push(`Put the plugin's settings back into config.json${kept ? ` (the old file is kept as ${kept.split('/').pop() ?? kept})` : ''}. The plugin's mesh address is now ${address}, so the switches treat it as new; this install's own child bridge settings were kept. Restart Homebridge.`);
   } else {
-    done.push("The plugin's settings were not touched. Add --settings to put them back too.");
+    done.push("The plugin's settings were not touched.");
+    if (payload.files['mesh.json'] && !existsSync(join(storagePath, FOLDER, `sequence-${currentAddress(storagePath)}.json`))) {
+      done.push(`Warning: this install has no sequence file for its mesh address ${currentAddress(storagePath)}. If the switches have heard that address before, they will ignore the plugin. Run restore again with --settings (it gives the plugin a new address), or choose a new "Plugin's mesh address" in the settings.`);
+    } else done.push('Add --settings to put them back too.');
   }
   return done;
 }

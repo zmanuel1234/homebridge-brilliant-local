@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -107,25 +107,97 @@ test('a restore puts the files back privately, keeps the replaced ones, and leav
 test('restoring the settings gives the plugin a new mesh address that nothing else uses and keeps the other platforms', () => {
   const from = storage();
   const payload = open(seal(collectBackup(from, '1'), PASS), PASS);
-  assert.equal(nextMeshAddress(payload), 32515, '32514 is a switch in the keys file');
+  const fresh = nextMeshAddress(payload);
+  assert.ok(fresh >= 0x7000 && fresh <= 32767 && fresh !== 32513 && fresh !== 32514, 'a free address in the high range');
   const to = storage();
   restore(payload, to, { settings: true });
   const config = JSON.parse(readFileSync(join(to, 'config.json'), 'utf8')) as Cfg;
   assert.equal(config.platforms.length, 2);
   assert.equal((config.platforms[0] as { platform: string }).platform, 'Other');
-  assert.equal(config.platforms[1].mesh.address, 32515);
+  assert.ok(config.platforms[1].mesh.address >= 0x7000 && config.platforms[1].mesh.address !== 32513);
   assert.equal(config.platforms[1].mesh.keysFile, join(to, 'brilliant-local', 'mesh.json'));
   assert.equal(config.platforms[1].panels.devices[0].token, 'secret-token');
   assert.ok(existsSync(join(to, 'config.json.before-restore')));
   assert.equal(statSync(join(to, 'config.json')).mode & 0o777, 0o640);
 });
 
-test('the address wraps around the end and skips taken ones', () => {
+test('the new address is random, never a used one, and differs between restores of the same backup', () => {
   const p = collectBackup(storage(), '1');
-  (p.settings!.mesh as Record<string, unknown>).address = 32767;
-  assert.equal(nextMeshAddress(p), 1);
-  (p.settings!.mesh as Record<string, unknown>).lights = [{ address: 1, name: 'x' }];
-  assert.equal(nextMeshAddress(p), 2);
+  const seen = new Set<number>();
+  for (let i = 0; i < 30; i++) {
+    const a = nextMeshAddress(p);
+    assert.ok(a >= 0x7000 && a <= 32767 && a !== 32513 && a !== 32514);
+    seen.add(a);
+  }
+  assert.ok(seen.size > 5, 'not the same every time');
+});
+
+test('a backup whose settings name another plugin is put back as this plugin, never as the other one', () => {
+  const p = collectBackup(storage(), '1');
+  p.settings = { platform: 'cmdSwitch2', switches: [{ on_cmd: 'x' }] };
+  const reopened = open(seal(p, PASS), PASS);
+  assert.equal(reopened.settings?.platform, 'BrilliantLocal');
+  const to = storage();
+  restore(reopened, to, { settings: true });
+  const text = readFileSync(join(to, 'config.json'), 'utf8');
+  assert.ok(!text.includes('cmdSwitch2'));
+  const config = JSON.parse(text) as { platforms: { platform: string }[] };
+  assert.deepEqual(config.platforms.map((x) => x.platform), ['Other', 'BrilliantLocal']);
+});
+
+test("a restore keeps this install's own child bridge and never takes the backup's", () => {
+  const from = storage();
+  const cfg = JSON.parse(readFileSync(join(from, 'config.json'), 'utf8')) as { platforms: Record<string, unknown>[] };
+  cfg.platforms[1]._bridge = { username: 'BB:BB:BB:BB:BB:BB', port: 1111 };
+  writeFileSync(join(from, 'config.json'), JSON.stringify(cfg));
+  const payload = open(seal(collectBackup(from, '1'), PASS), PASS);
+  const to = storage();
+  const mine = JSON.parse(readFileSync(join(to, 'config.json'), 'utf8')) as { platforms: Record<string, unknown>[] };
+  mine.platforms[1]._bridge = { username: 'AA:AA:AA:AA:AA:AA', port: 2222 };
+  writeFileSync(join(to, 'config.json'), JSON.stringify(mine));
+  restore(payload, to, { settings: true });
+  const after = JSON.parse(readFileSync(join(to, 'config.json'), 'utf8')) as { platforms: Record<string, unknown>[] };
+  assert.equal((after.platforms[1]._bridge as { username: string }).username, 'AA:AA:AA:AA:AA:AA');
+  const fresh = mkdtempSync(join(tmpdir(), 'bl-fresh-'));
+  writeFileSync(join(fresh, 'config.json'), JSON.stringify({ platforms: [] }));
+  restore(payload, fresh, { settings: true });
+  const added = JSON.parse(readFileSync(join(fresh, 'config.json'), 'utf8')) as { platforms: Record<string, unknown>[] };
+  assert.equal(added.platforms[0]._bridge, undefined);
+});
+
+test('a restore that cannot put the settings back changes nothing at all', () => {
+  const payload = collectBackup(storage(), '1');
+  payload.settings = null;
+  const to = mkdtempSync(join(tmpdir(), 'bl-nothing-'));
+  assert.throws(() => restore(payload, to, { settings: true }), /no plugin settings/);
+  assert.ok(!existsSync(join(to, 'brilliant-local', 'mesh.json')));
+  const noConfig = collectBackup(storage(), '1');
+  assert.throws(() => restore(noConfig, to, { settings: true }), /can't read/);
+  assert.ok(!existsSync(join(to, 'brilliant-local', 'mesh.json')));
+});
+
+test('a second restore keeps the first restore\'s originals as well', () => {
+  const payload = collectBackup(storage(), '1');
+  const to = storage();
+  writeFileSync(join(to, 'brilliant-local', 'mesh.json'), '{"original":true}');
+  restore(payload, to, { settings: false });
+  restore(payload, to, { settings: false });
+  assert.equal(readFileSync(join(to, 'brilliant-local', 'mesh.json.before-restore'), 'utf8'), '{"original":true}');
+  assert.ok(existsSync(join(to, 'brilliant-local', 'mesh.json.before-restore-2')));
+});
+
+test('a keys-only restore onto an install with no sequence file for its address says so', () => {
+  const payload = collectBackup(storage(), '1');
+  const to = mkdtempSync(join(tmpdir(), 'bl-warn-'));
+  const lines = restore(payload, to, { settings: false });
+  assert.ok(lines.some((l) => /Warning: .*no sequence file/.test(l)));
+});
+
+test('an unreadable file is an error, not a silent gap in the backup', () => {
+  const dir = storage();
+  if (process.getuid?.() === 0) return; // root can read anything
+  chmodSync(join(dir, 'brilliant-local', 'mesh.json'), 0);
+  assert.throws(() => collectBackup(dir, '1'), /run this as the user Homebridge runs as/);
 });
 
 test('describe says what is inside without any secret', () => {
@@ -180,4 +252,27 @@ test('the page route returns a file that opens with the passphrase, and refuses 
   assert.match(wrong.message, /^The passphrase is wrong/);
   assert.equal(r.backupCheck({ file: 'garbage', passphrase: PASS }).ok, false);
   assert.equal(r.backupCheck({}).ok, false);
+});
+
+test('the tool reads the passphrase twice from piped input, and stops with an error on an empty input or a mismatch', () => {
+  const dir = storage();
+  const out = join(mkdtempSync(join(tmpdir(), 'bl-pipe-')), 'p.blb');
+  const env = { ...process.env, BRILLIANT_BACKUP_PASSPHRASE: '' };
+  const run = (input: string, ...args: string[]) => spawnSync('node', ['--import', 'tsx', 'src/backupCli.ts', ...args], { env, input, encoding: 'utf8', cwd: join(import.meta.dirname, '..') });
+  const good = run(`${PASS}\n${PASS}\n`, 'backup', out, '--storage', dir);
+  assert.equal(good.status, 0, good.stderr);
+  assert.ok(existsSync(out));
+  const out2 = `${out}.2`;
+  const eof = run('', 'backup', out2, '--storage', dir);
+  assert.equal(eof.status, 1);
+  assert.match(eof.stderr, /no passphrase was given/);
+  assert.ok(!existsSync(out2));
+  const half = run(`${PASS}\n`, 'backup', out2, '--storage', dir);
+  assert.equal(half.status, 1);
+  assert.ok(!existsSync(out2));
+  const mismatch = run(`${PASS}\nsomething else\n`, 'backup', out2, '--storage', dir);
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr, /don't match/);
+  assert.equal(run(`${PASS}\n${PASS}\n`, 'backup', out, '--storage', dir).status, 1, 'never over an existing file');
+  assert.equal(run('', 'check', out, '--storage', '--settings').status, 2, 'a flag is not a folder');
 });
