@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.48 - 2026-12-04
+
+- **Sensors & tuning: "didn't answer" is now accurate and says which switch.** The status light brightness was read with a single try per switch (the thresholds get three), so one dropped message showed as "1 of 9 switches didn't answer" with nothing on the page to say which. It now tries three times, the message names the switches that really didn't answer (up to three; with more it gives the count), and the row shows a red mark (it was only checked for the thresholds, so a missed status light never showed one) until the switch next answers.
+
 ## 0.2.0-beta.47 - 2026-12-02
 
 - **Backup and restore.** The Setup tab has *Back up now*: one file with the mesh keys, the plugin's settings (with the panels' tokens), each panel's identity and the remembered volumes, locked with a passphrase (scrypt and AES-256-GCM), plus *Check a backup*, which opens a file and lists what is in it. The same is available on the Pi as `dist/backupCli.js` (`backup`, `check`, `restore [--settings]`). A restore keeps the files it replaces as `.before-restore` and gives the plugin a new mesh address, so the switches don't ignore it; the mesh sequence files are not backed up on purpose. The snapshot of what the devices held is inside for reading only: restoring settings back onto the devices comes later. Restoring the settings keeps this install's own child bridge settings (identity and pairing) and always puts them back as this plugin's.
