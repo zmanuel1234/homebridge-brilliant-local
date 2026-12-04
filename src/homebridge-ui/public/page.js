@@ -730,7 +730,9 @@
       const name = el('td', {}, el('div', { text: s.name }), hint);
       if (s.companion) name.append(el('div', { class: 'small bl-muted', text: 'companion switch' }));
       for (const said of rowSays.get(s.address) || []) name.append(el('div', { class: 'small alert alert-' + (said.ok ? 'success' : 'danger'), role: 'status', text: said.text }));
-      if (s.error) name.append(el('div', { class: 'small text-danger', text: "Didn't answer the last time it was asked" + (s.read ? ' (last read ' + new Date(s.read).toLocaleString() + ')' : '') + '.' }));
+      // A miss can be on the thresholds (s) or on the status light (t): either one is shown on the row.
+      const missed = s.error ? s : t && t.error ? t : null;
+      if (missed) name.append(el('div', { class: 'small text-danger', text: "Didn't answer the last time it was asked" + (s.error ? '' : ' (status light)') + (missed.read ? ' (last read ' + new Date(missed.read).toLocaleString() + ')' : '') + '.' }));
       tbody.append(el('tr', { class: 'border-bottom-0' }, name,
         el('td', {}, low), el('td', {}, high),
         el('td', {}, led),

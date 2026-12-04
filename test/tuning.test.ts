@@ -77,6 +77,32 @@ test('tuning: read, set (read back), and undo to the value before', async () => 
   tuning.stop();
 });
 
+test('tuning: the read from the page tries a switch three times, so two dropped messages do not count as no answer', async () => {
+  const { mesh, tuning, state, send } = setup();
+  const sw = mesh.addSwitch(52, { properties: { 0x07: 500, 0x20: 50, 0x50: 1 } });
+  sw.drop = 2;
+  tuning.start();
+  const r = await send({ action: 'read' });
+  assert.equal(r.ok, true, r.message);
+  assert.equal(state().switches[0].values.led, 500);
+  assert.equal(state().switches[0].error, undefined);
+  tuning.stop();
+});
+
+test('tuning: a switch that never answers is named in the message and marked on its row until it answers', async () => {
+  const { mesh, tuning, state, send } = setup();
+  const sw = mesh.addSwitch(52, { silent: true, properties: { 0x07: 500, 0x20: 50, 0x50: 1 } });
+  tuning.start();
+  const r = await send({ action: 'read' });
+  assert.equal(r.ok, false);
+  assert.equal(r.message, "1 of 1 switches didn't answer: Hallway Bedroom.");
+  assert.equal(state().switches[0].error, "didn't answer");
+  sw.silent = false;
+  assert.equal((await send({ action: 'read' })).ok, true);
+  assert.equal(state().switches[0].error, undefined, 'the mark goes when it answers');
+  tuning.stop();
+});
+
 test('tuning: the status light is read again by the hourly refresh, so a change made in the Brilliant app shows up', async () => {
   const { mesh, tuning, state, send } = setup();
   const sw = mesh.addSwitch(52, { properties: { 0x07: 500, 0x20: 50, 0x50: 1 } });

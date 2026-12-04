@@ -255,13 +255,16 @@ export class DeviceTuning {
   }
 
   private async readAll(quiet = false): Promise<{ ok: boolean; message: string }> {
-    let failed = 0;
+    const failed: string[] = [];
     for (const e of this.state.switches) {
       if (!this.o.isUp()) break;
-      if (!(await this.readEntry(e, quiet ? 3 : 1, quiet))) failed++;
+      // Three tries, as the thresholds read has: one dropped message is not "didn't answer".
+      if (!(await this.readEntry(e, 3, quiet))) failed.push(e.name);
       this.save();
     }
-    return failed ? { ok: false, message: `${failed} of ${this.state.switches.length} switches didn't answer.` } : { ok: true, message: 'Read all the switches.' };
+    if (!failed.length) return { ok: true, message: 'Read all the switches.' };
+    const names = failed.length <= 3 ? `: ${failed.join(', ')}` : '';
+    return { ok: false, message: `${failed.length} of ${this.state.switches.length} switches didn't answer${names}.` };
   }
 
   private async change(req: Extract<TuningRequest, { action: 'set' | 'undo' }>): Promise<{ ok: boolean; message: string }> {
