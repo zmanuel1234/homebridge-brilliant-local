@@ -1111,6 +1111,19 @@ class PanelSensorRecordsTest(LightMotionTest):
             self.assertEqual((got[0]['light'], got[0]['on'], got[0]['off'], got[0]['seconds'], got[0]['switch'], got[0]['host']), ('Dining Light', True, False, 120, '', ''), form)
         self.assertEqual(sorted(got[0]), ['host', 'light', 'limited', 'off', 'on', 'panelLight', 'panelSensor', 'seconds', 'switch', 'window'])
 
+    def test_a_panel_light_is_named_by_the_key_itself(self):
+        own = self.own({'light_config:%032x:gangbox_peripheral_1' % 9: _record(self.fields(True, True, 300))}, [('Wall Light', 'u0'), ('Dining Light', 'u1')])
+        got = [r for r in a.light_motion_of(self.mesh({}), own) if r.get('panelSensor')]
+        self.assertEqual((got[0]['light'], got[0]['panelLight'], got[0]['host']), ('Dining Light', True, ''))
+        own = self.own({'light_config:%032x:gangbox_peripheral_7' % 9: _record(self.fields(True, True, 300))}, [('Wall Light', 'u0')])
+        got = [r for r in a.light_motion_of(self.mesh({}), own) if r.get('panelSensor')]
+        self.assertEqual(got[0]['light'], '(a light on this panel)')
+
+    def test_a_mesh_light_key_with_the_panels_id_first_uses_the_last_id(self):
+        own = self.own({'light_config:%032x:ble_mesh:%s' % (9, self.LID(3)): _record(self.fields(True, True, 300))}, [])
+        got = [r for r in a.light_motion_of(self.mesh({}), own) if r.get('panelSensor')]
+        self.assertEqual((got[0]['light'], got[0]['host']), ('Hall Light', 'Hall Switch'))
+
     def test_a_ulid_written_as_26_characters_is_read_too(self):
         n = 0
         for ch in self.ULID:
