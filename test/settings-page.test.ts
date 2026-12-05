@@ -799,7 +799,9 @@ test('rules tab: Brilliant\'s own motion lighting is listed for every light, wit
   const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
   assert.match(html, /id="bl-rules-brilliant"/);
   assert.match(script, /function renderBrilliantList/);
-  assert.match(script, /type === 1 \? 'sunrise' : type === 2 \? 'sunset'/);
+  assert.match(script, /type === 1 \? 'sunrise' \+ offset : type === 2 \? 'sunset' \+ offset/);
   assert.match(script, /stored under/);
+  assert.match(script, /hours not read/);
+  assert.match(script, /kind not read/);
   assert.doesNotMatch(script, /bl-rules-brilliant'\)\.innerHTML/);
 });
