@@ -2,6 +2,7 @@
 // engine decides goes out as commands to the lights. Nothing here is on unless the settings turn the
 // rules on and list at least one rule.
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Logging } from 'homebridge';
 
 import type { NamedAddress } from '../config.js';
@@ -10,6 +11,8 @@ import { percentToLevel } from '../mesh/messages.js';
 import type { MeshLink } from '../meshLink.js';
 import { MotionRules, type LightStatus, type RulesEnv } from './engine.js';
 import { resolveRules, type MotionRulesSettings } from './settings.js';
+import { RULES_FILE, type RulesState } from './state.js';
+import { writePrivate } from '../limits.js';
 import { isDark, placeFor, sunEvents, systemZone, type Place } from './sun.js';
 
 /** What the runner needs from the mesh link (a fake one does for the tests). */
@@ -31,6 +34,8 @@ export interface RunnerOptions {
   readTab?: (file: string) => string | null;
   tickMs?: number;
   retryPausesMs?: number[];
+  /** The folder the settings page reads (the plugin's own folder in Homebridge's storage). Without one nothing is written. */
+  stateDir?: string;
 }
 
 const readTabFile = (file: string): string | null => {
@@ -52,21 +57,33 @@ export class MotionRulesRunner {
   private stopped = false;
   private place: Place | null = null;
   private readonly listeners: Array<() => void> = [];
+  private problems: string[] = [];
+  private sun: string | null = null;
+  private publishTimer: NodeJS.Timeout | null = null;
+  private lastPublished = '';
+  private lastPublishedAt = 0;
 
   constructor(private readonly o: RunnerOptions) {}
 
   start(): void {
     const { link, settings, log } = this.o;
-    if (!settings.enabled) return;
     const now = this.o.now ?? Date.now;
+    this.publishTimer = setInterval(() => this.publish(), 5000);
+    this.publishTimer.unref?.();
+    if (!settings.enabled) {
+      this.publish();
+      return;
+    }
     const { rules, problems } = resolveRules(settings, {
       lights: link.resolved.lights,
       sensors: link.sensors,
       extraNames: link.resolved.motionSensors,
     });
+    this.problems = problems;
     for (const problem of problems) log.warn(`Motion rules: ${problem}.`);
     if (!rules.length) {
       log.info('Motion rules: on, but there is no rule to run.');
+      this.publish();
       return;
     }
 
@@ -77,11 +94,13 @@ export class MotionRulesRunner {
     if (usesSun) {
       if (this.place) {
         const { sunrise, sunset } = sunEvents(now(), this.place);
+        this.sun = override ? 'the latitude and longitude in the settings' : `the time zone ${zone}`;
         log.info(
           `Motion rules: sunset to sunrise follows ${override ? 'the latitude and longitude in the settings' : `the time zone ${zone}`}; ` +
             `next sunset ${sunset ? clock(sunset) : 'none'}, next sunrise ${sunrise ? clock(sunrise) : 'none'}.`,
         );
       } else {
+        this.sun = 'unknown: sunset to sunrise counts as always';
         log.warn(`Motion rules: where this computer is isn't known (time zone ${zone ?? 'unknown'}), so "sunset to sunrise" counts as always. Set the latitude and longitude in the settings.`);
       }
     }
@@ -135,10 +154,59 @@ export class MotionRulesRunner {
     this.timer = setInterval(() => this.safely(() => engine.tick()), this.o.tickMs ?? 1000);
     this.timer.unref?.();
 
+    this.publish();
     log.info(
       `Motion rules: ${rules.length} light(s): ${rules.map((r) => r.name).join(', ')}. ` +
         "Brilliant's own motion lighting should be off for these lights, or both will switch them.",
     );
+  }
+
+  /** Writes what the Rules tab shows: when it changed, and now and then to show the plugin is alive. A failure to write is never the rules' problem. */
+  private publish(): void {
+    const dir = this.o.stateDir;
+    if (!dir || this.stopped) return;
+    const { link, settings } = this.o;
+    const nowMs = (this.o.now ?? Date.now)();
+    // Every name the settings may use (the rules accept all of these), so the page can tell what a rule means.
+    const lightNames = new Map<number, string[]>();
+    const sensorNames = new Map<number, string[]>();
+    const add = (m: Map<number, string[]>, address: number, name: string | null | undefined) => {
+      if (!name) return;
+      const list = m.get(address) ?? [];
+      if (!list.some((n) => n.toLowerCase() === name.toLowerCase())) list.push(name);
+      m.set(address, list);
+    };
+    for (const l of link.resolved.lights) add(lightNames, l.address, l.name);
+    for (const s of link.sensors) {
+      add(lightNames, s.address, s.brilliant);
+      add(sensorNames, s.address, s.name);
+      add(sensorNames, s.address, s.brilliant);
+    }
+    for (const l of link.resolved.lights) add(sensorNames, l.address, l.name);
+    for (const m of link.resolved.motionSensors) add(sensorNames, m.address, m.name);
+    const entry = (map: Map<number, string[]>, address: number, name: string) => ({ address, name, names: [name, ...(map.get(address) ?? []).filter((n) => n !== name)] });
+    const lights = link.resolved.lights.map((l) => entry(lightNames, l.address, l.name));
+    const sensors = [...link.sensors.map((x) => ({ address: x.address, name: x.name })), ...link.resolved.motionSensors.map((x) => ({ address: x.address, name: x.name }))]
+      .filter((x, i, all) => all.findIndex((o) => o.address === x.address) === i)
+      .map((x) => entry(sensorNames, x.address, x.name));
+    const state: RulesState = {
+      updated: new Date(nowMs).toISOString(),
+      enabled: settings.enabled,
+      lights,
+      sensors,
+      rules: this.status().map((r) => ({ light: r.light, name: r.name, on: r.on, waiting: r.waitingForQuiet, lastDecision: r.lastDecision, warning: r.warning })),
+      problems: this.problems,
+      sun: this.sun,
+    };
+    const content = JSON.stringify({ ...state, updated: '' });
+    if (content === this.lastPublished && nowMs - this.lastPublishedAt < 10 * 60 * 1000) return; // nothing new: don't wear the SD card
+    try {
+      writePrivate(join(dir, RULES_FILE), JSON.stringify(state, null, 2) + '\n');
+      this.lastPublished = content;
+      this.lastPublishedAt = nowMs;
+    } catch (err) {
+      this.o.log.debug(`Motion rules: couldn't write the page's state file: ${(err as Error).message}`);
+    }
   }
 
   status(): LightStatus[] {
@@ -148,6 +216,8 @@ export class MotionRulesRunner {
   stop(): void {
     this.stopped = true;
     this.engine?.stop();
+    if (this.publishTimer) clearInterval(this.publishTimer);
+    this.publishTimer = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     for (const off of this.listeners.splice(0)) {

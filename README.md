@@ -99,8 +99,9 @@ the **Setup** tab says so and shows the command to update its service (section 2
 
 ### The settings page does the rest
 
-Open the plugin's settings in the Homebridge UI. They have two tabs, both following Homebridge's
-light or dark theme: **Setup** (the guided steps below) and **Settings** (every setting, in the
+Open the plugin's settings in the Homebridge UI. They have five tabs, all following Homebridge's
+light or dark theme: **Setup** (the guided steps below), **Sensors & tuning**, **Rules** (motion
+lighting, experimental), **Details** (read only) and **Settings** (every setting, in the
 usual form). The page opens on **Setup** until something is set up, then on **Settings**. The
 **Setup** tab does sections 2 to 4 below for you, without a terminal apart from one command to
 copy for the radio service:

@@ -44,10 +44,11 @@
 
 <div id="bl-problem" role="alert" style="display: none"></div>
 
-<!-- Four tabs: Setup (the guided steps), Sensors & tuning (the motion thresholds), Details (read only) and Settings (every setting, in the form) -->
+<!-- Five tabs: Setup (the guided steps), Sensors & tuning (the motion thresholds), Rules (motion lighting), Details (read only) and Settings (every setting, in the form) -->
 <ul class="nav nav-tabs mb-3" role="tablist" id="bl-tabs" aria-label="Brilliant Local">
   <li class="nav-item" role="presentation"><button type="button" class="nav-link active" id="tabSetup" role="tab" aria-selected="true" aria-controls="bl-setup">Setup</button></li>
   <li class="nav-item" role="presentation"><button type="button" class="nav-link" id="tabSensors" role="tab" aria-selected="false" aria-controls="bl-sensors">Sensors &amp; tuning</button></li>
+  <li class="nav-item" role="presentation"><button type="button" class="nav-link" id="tabRules" role="tab" aria-selected="false" aria-controls="bl-rules">Rules</button></li>
   <li class="nav-item" role="presentation"><button type="button" class="nav-link" id="tabDetails" role="tab" aria-selected="false" aria-controls="bl-details">Details</button></li>
   <li class="nav-item" role="presentation"><button type="button" class="nav-link" id="tabSettings" role="tab" aria-selected="false">Settings</button></li>
 </ul>
@@ -176,6 +177,32 @@
     <div id="bl-limits-result" class="small" style="display: none"></div>
     <div id="bl-tuning-result" class="small" style="display: none"></div>
     <div id="bl-limits" class="mt-2"></div>
+  </div>
+</div>
+
+<div class="card mb-3 d-none bl-card" id="bl-rules" role="tabpanel" aria-labelledby="tabRules">
+  <div class="card-body">
+    <h5 class="card-title mb-1">Motion rules <span class="badge bg-warning text-dark">Experimental</span></h5>
+    <p class="small bl-muted mb-1">Switch a light on when a motion sensor sees someone, and off again after a quiet time, in the plugin and
+      without the Brilliant cloud. <strong>Nothing happens until you turn it on and add a rule.</strong> Turn Brilliant's own motion
+      lighting off for these lights first (in the Brilliant app), or both will switch them. <strong>Try one light first.</strong></p>
+    <details class="small bl-muted mb-2">
+      <summary>How it works</summary>
+      <ul class="mb-0">
+        <li>The light goes off when none of its sensors has seen motion for the <strong>quiet time</strong>. Every new motion starts the time again.</li>
+        <li>A light someone switched on (wall switch, Home, a scene) is left alone, unless you tick the box for it. After you switch a light off, motion doesn't switch it back on until the area has been quiet for the quiet time.</li>
+        <li>Of a light's profiles the first one that fits (the sensor that saw motion, and the time of day) is used, so an evening profile at 40 % can come before an all-day one at 100 %.</li>
+        <li><strong>Sunset to sunrise</strong> is worked out on your computer from its time zone, or from the latitude and longitude on the Settings tab. Nothing is sent anywhere.</li>
+        <li>Everything here is also on the Settings tab. Changes need <strong>Save</strong> at the bottom, and the plugin's child bridge restarted.</li>
+      </ul>
+    </details>
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="checkbox" id="bl-rules-on">
+      <label class="form-check-label" for="bl-rules-on">Turn the motion rules on</label>
+    </div>
+    <div id="bl-rules-note" class="small" style="display: none"></div>
+    <div id="bl-rules-list" class="mt-2"></div>
+    <button id="bl-rules-add" type="button" class="btn btn-primary btn-sm m-0 mt-2">Add a rule</button>
   </div>
 </div>
 

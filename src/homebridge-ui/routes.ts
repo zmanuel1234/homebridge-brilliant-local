@@ -14,6 +14,7 @@ import type { BluetoothAdapter } from '../config.js';
 import { DETAILS_FILE, DETAILS_REQUEST_FILE, type DetailsState } from '../details.js';
 import { isPanelKey, panelValueProblem } from '../panelCopies.js';
 import { PANEL_SELF_FILE, PANEL_SELF_REQUEST_FILE, panelSelfProblem, parseWas, type PanelSelfState } from '../panelSelf.js';
+import { RULES_FILE, type RulesState } from '../rules/state.js';
 import { TUNING_FILE, TUNING_REQUEST_FILE, tuningProblem, type TuningState } from '../tuning.js';
 import { LIMITS_FOLDER, REQUEST_FILE, REQUEST_MAX_AGE_MS, STATE_FILE, limitsProblem, writePrivate, type LimitsState } from '../limits.js';
 import { PLATFORM_NAME } from '../settings.js';
@@ -522,6 +523,18 @@ export class SetupRoutes {
     } catch (err) {
       return fail(err);
     }
+  }
+
+  /** What the plugin's motion rules published for the Rules tab (null before the plugin wrote it). */
+  rules(): Answer {
+    let state: RulesState | null = null;
+    try {
+      const parsed = JSON.parse(readFileSync(join(this.d.storagePath, LIMITS_FOLDER, RULES_FILE), 'utf8')) as RulesState;
+      if (parsed && Array.isArray(parsed.lights) && Array.isArray(parsed.sensors) && Array.isArray(parsed.rules) && Array.isArray(parsed.problems) && parsed.lights.every((l) => Array.isArray(l?.names)) && parsed.sensors.every((x) => Array.isArray(x?.names))) state = parsed;
+    } catch {
+      // not written yet
+    }
+    return { ok: true, message: '', state };
   }
 
   /** The Tuning tab's switches as the plugin last read them (null: it hasn't yet). */

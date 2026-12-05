@@ -5,6 +5,9 @@ import { EventEmitter } from 'node:events';
 import { parseMotionRules, resolveRules, NO_RULES } from '../src/rules/settings.js';
 import { MotionRulesRunner, type RulesLink } from '../src/rules/runner.js';
 import { parseSettings } from '../src/config.js';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const dir = {
   lights: [
@@ -139,4 +142,52 @@ test('settings: a cleared form field means its default, not a mistake', () => {
   assert.equal(s.rules[0].profiles[0].when, 'always');
   assert.equal(s.rules[0].profiles[0].brightness, 100);
   assert.equal(s.rules[0].mode, 'auto');
+});
+
+test('runner: publishes the lights, sensors and what each rule did for the Rules tab, even while the rules are off, and never a place', async () => {
+  const dirOff = mkdtempSync(join(tmpdir(), 'hb-rules-'));
+  const off = new MotionRulesRunner({ link: fakeLink(), settings: NO_RULES, log: logger().log, stateDir: dirOff });
+  off.start();
+  const offState = JSON.parse(readFileSync(join(dirOff, 'motion-rules.json'), 'utf8')) as { enabled: boolean; lights: unknown[]; sensors: unknown[] };
+  assert.equal(offState.enabled, false);
+  assert.equal(offState.lights.length, 2);
+  assert.equal(offState.sensors.length, 2);
+  off.stop();
+
+  const dir = mkdtempSync(join(tmpdir(), 'hb-rules-'));
+  const link = fakeLink();
+  const settings = parseMotionRules({ enabled: true, latitude: 12.3456, longitude: 65.4321, rules: [{ light: 'Hallway', profiles: [{ sensors: [5], when: 'sun' }] }, { light: 'Nowhere', profiles: [{ sensors: [5] }] }] }, []);
+  const runner = new MotionRulesRunner({ link, settings, log: logger().log, stateDir: dir, tickMs: 5 });
+  runner.start();
+  link.client.emit('onoff', 5, false);
+  link.client.emit('motion', 5, true);
+  await new Promise((r) => setTimeout(r, 40));
+  runner.stop();
+  const text = readFileSync(join(dir, 'motion-rules.json'), 'utf8');
+  const state = JSON.parse(text) as { enabled: boolean; problems: string[]; sun: string; rules: Array<{ name: string }> };
+  assert.equal(state.enabled, true);
+  assert.equal(state.rules[0].name, 'Hallway');
+  assert.equal(state.problems.length, 1);
+  assert.match(state.sun, /latitude and longitude/);
+  assert.doesNotMatch(text, /12\.3456|65\.4321/, 'the place is never written out');
+});
+
+test('runner: the page is told every name a rule may use, and the file is rewritten only when something changed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hb-rules-'));
+  const link = fakeLink();
+  let t = Date.parse('2026-12-04T23:00:00Z');
+  const runner = new MotionRulesRunner({ link, settings: NO_RULES, log: logger().log, stateDir: dir, now: () => t });
+  runner.start();
+  const file = join(dir, 'motion-rules.json');
+  const first = JSON.parse(readFileSync(file, 'utf8')) as { lights: Array<{ name: string; names: string[] }>; sensors: Array<{ name: string; names: string[] }> };
+  assert.deepEqual(first.lights[0].names, ['Hallway', 'Hall']); // its name, and its Brilliant name
+  assert.ok(first.sensors.find((s) => s.name === 'Hallway motion')?.names.includes('Hallway'), 'a sensor is also known by its light\'s name');
+  const text = readFileSync(file, 'utf8');
+  t += 60_000;
+  (runner as unknown as { publish(): void }).publish();
+  assert.equal(readFileSync(file, 'utf8'), text, 'nothing changed: not rewritten');
+  t += 11 * 60_000;
+  (runner as unknown as { publish(): void }).publish();
+  assert.notEqual(readFileSync(file, 'utf8'), text, 'but now and then, to show the plugin is alive');
+  runner.stop();
 });
