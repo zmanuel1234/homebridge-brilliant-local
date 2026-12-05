@@ -69,3 +69,7 @@ For each light:
 - **Measure daylight.** The switches have no light sensor; "sunset to sunrise" stands in.
 - **Keep a light on while someone sits still.** A motion sensor sees movement. Pick a longer hold time
   for places where people sit.
+
+## Brilliant's own motion lighting
+
+Each panel stores, per light, whether Brilliant's own motion lighting switches it on and/or off. The panel helper reads that (read-only) and the plugin matches it to your lights by their Brilliant name. If it is on for a light that has a rule, the Rules tab shows it in red on that rule and the log warns once; turn it off in the Brilliant app, or both will switch the light. "Can't tell" means the panels didn't say (older panel helper, no panel connected, or the light's name isn't unique); it never means "off". The stored default (both flags false) counts as off.
