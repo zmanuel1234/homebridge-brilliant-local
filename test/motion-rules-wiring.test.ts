@@ -78,6 +78,22 @@ test('resolve: names (any capitals) and addresses find lights and sensors; unkno
   assert.equal(problems.length, 3, problems.join('; '));
 });
 
+test('settings: "preview" is read from a rule and carried to the resolved rule; anything but true means live', () => {
+  const errors: string[] = [];
+  const settings = parseMotionRules(
+    {
+      enabled: true,
+      rules: [
+        { light: 'Hallway', preview: true, profiles: [{ sensors: [7], when: 'always' }] },
+        { light: 'Garage', preview: 'yes', profiles: [{ sensors: [7], when: 'always' }] },
+      ],
+    },
+    errors,
+  );
+  assert.deepEqual(settings.rules.map((r) => r.preview), [true, false]);
+  assert.equal(resolveRules(settings, dir).rules[0].preview, true);
+});
+
 function fakeLink() {
   const client = Object.assign(new EventEmitter(), {
     calls: [] as string[],

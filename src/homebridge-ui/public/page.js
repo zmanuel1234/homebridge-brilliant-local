@@ -1279,6 +1279,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
   let rulesState = null; // what the plugin published: its lights and sensors, and what each rule did lately
   const ruleStatusEls = new Map(); // rule index -> the line that says what it did last
   const ruleBrilliantEls = new Map(); // rule index -> the line about Brilliant's own motion lighting
+  const ruleActivityEls = new Map(); // rule index -> the list of its last decisions
   const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
   const findLight = (ref) => (rulesState ? rulesState.lights.find((l) => String(l.address) === String(ref).trim() || l.names.some((n) => sameText(n, ref))) : undefined);
   const stateOfRule = (r) => {
@@ -1293,8 +1294,19 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     if (!rulesState.enabled) return 'Not running yet: save, and the plugin picks the rules up within a few seconds.';
     const st = stateOfRule(r);
     if (!st) return 'Not running: the plugin has no rule for this light (see the notes above, or it was just added: a running plugin picks up saved rules within a few seconds).';
+    if (st.preview && !(r && r.preview === true)) return 'Still a preview: the plugin picks up the change within a few seconds.';
+    if (st.preview) return 'Preview only: nothing is switched. It would be ' + (st.on ? 'on' : 'off') + ' now. ' + (st.lastDecision ? 'Last: ' + st.lastDecision + '.' : 'Nothing decided yet.');
+    if (r && r.preview === true) return 'Not a preview yet: the plugin picks up the change within a few seconds.';
     const now = st.on === null ? 'state not known yet' : st.on ? 'on' : 'off';
     return 'Now: ' + now + (st.waiting ? ', waiting for quiet after being switched off' : '') + '. ' + (st.lastDecision ? 'Last: ' + st.lastDecision + '.' : 'Nothing done yet.') + (st.warning ? ' It keeps failing to switch this light: see the log.' : '');
+  }
+  // The last few decisions of a rule, newest first (empty when there are none).
+  function showActivity(node, r) {
+    const st = stateOfRule(r);
+    const list = st && Array.isArray(st.activity) ? st.activity : [];
+    node.replaceChildren();
+    if (list.length < 2) return; // one decision is already in the status line
+    node.append(el('div', { class: 'small fw-semibold', text: 'Recent' }), ...list.map((t) => el('div', { class: 'small bl-muted', text: t })));
   }
   // What the panels say about Brilliant's own motion lighting for the rule's light: [text, kind].
   const clock = (secs) => (secs === null || secs === undefined ? '?' : String(Math.floor(secs / 3600)).padStart(2, '0') + ':' + String(Math.floor((secs % 3600) / 60)).padStart(2, '0'));
@@ -1317,13 +1329,16 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
   }
   function showBrilliant(node, r) {
     const [text, kind] = brilliantLine(r);
-    node.textContent = text;
-    node.className = 'small mb-2 ' + (kind === 'on' ? 'text-danger fw-semibold' : 'bl-muted');
+    const preview = r && r.preview === true;
+    // A preview rule switches nothing, so Brilliant's own lighting being on is no clash: it is what to compare with.
+    node.textContent = preview && kind === 'on' ? 'Preview only, so both can run side by side. ' + text.replace(/ Turn it off in the Brilliant app, or Brilliant and these rules will both switch this light\.$/, '') : text;
+    node.className = 'small mb-2 ' + (kind === 'on' && !preview ? 'text-danger fw-semibold' : 'bl-muted');
   }
   function updateRuleStatuses() {
     const rs = (config.motionRules && config.motionRules.rules) || [];
     for (const [i, node] of ruleStatusEls) if (rs[i]) node.textContent = ruleStatusText(rs[i]);
     for (const [i, node] of ruleBrilliantEls) if (rs[i]) showBrilliant(node, rs[i]);
+    for (const [i, node] of ruleActivityEls) if (rs[i]) showActivity(node, rs[i]);
   }
   // Every switch the panels hold motion records for (by the switch's name in the Brilliant app), with the light each record is for
   // and what it says, then the plugin's devices no panel says anything about. Nothing is changed here.
@@ -1369,6 +1384,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     const box = $('bl-rules-list');
     ruleStatusEls.clear();
     ruleBrilliantEls.clear();
+    ruleActivityEls.clear();
     keepFocus(box, () => {
       box.replaceChildren();
       const rules = cfg.rules;
@@ -1409,8 +1425,14 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     const manual = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-rule-manual-' + i });
     manual.checked = r.offAfterManual === true;
     manual.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'offAfterManual', manual.checked)));
+    const preview = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-rule-preview-' + i });
+    preview.checked = r.preview === true;
+    preview.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'preview', preview.checked ? true : '')));
     const status = el('div', { class: 'small bl-muted mb-2', text: ruleStatusText(r) });
     ruleStatusEls.set(i, status);
+    const activity = el('div', { class: 'mb-2' });
+    showActivity(activity, r);
+    ruleActivityEls.set(i, activity);
     const brilliant = el('div');
     showBrilliant(brilliant, r);
     ruleBrilliantEls.set(i, brilliant);
@@ -1418,7 +1440,9 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     card.append(
       el('div', { class: 'd-flex gap-2 align-items-end mb-2' }, el('div', { class: 'flex-grow-1' }, field('Light', lightSel)), el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0 mb-2', text: 'Remove rule', onclick: () => mutate((c) => edits.removeRule(c, i)) })),
       status,
+      activity,
       brilliant,
+      el('div', { class: 'form-check mb-2' }, preview, el('label', { class: 'form-check-label small', for: 'bl-rule-preview-' + i, text: 'Preview only: say what this rule would do (here and in the log), switch nothing' })),
       field('What it does', mode),
       field('Quiet time before it goes off (minutes, 0.5 to 720; empty means 5)', hold),
       el('div', { class: 'form-check mb-2' }, manual, el('label', { class: 'form-check-label small', for: 'bl-rule-manual-' + i, text: 'Also switch it off after the quiet time when it was switched on by hand (wall switch, Home, the Brilliant app)' })),

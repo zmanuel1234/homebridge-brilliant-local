@@ -552,3 +552,60 @@ test('rules: a clock window that is not two valid times counts as always, with o
   assert.equal(f.logs.warn.length, 1);
   assert.match(f.logs.warn[0], /7pm/);
 });
+
+test('rules: a preview rule switches nothing, says what it would do, and keeps its own pretend state', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ preview: true })]);
+  rules.onLightState(1, true); // the real light is on: a preview rule doesn't look
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, []);
+  let s = rules.status()[0];
+  assert.equal(s.preview, true);
+  assert.equal(s.on, true);
+  assert.match(s.lastDecision ?? '', /would have switched on at 100 %/);
+  advance(f, 299 * SEC);
+  rules.tick();
+  await flush();
+  assert.equal(rules.status()[0].on, true);
+  advance(f, 2 * SEC);
+  rules.tick();
+  await flush();
+  assert.deepEqual(f.commands, []);
+  s = rules.status()[0];
+  assert.equal(s.on, false);
+  assert.match(s.lastDecision ?? '', /would have switched off/);
+  assert.equal(s.activity.length, 2);
+  assert.match(s.activity[0], /switched off/);
+});
+
+test('rules: changing a rule between preview and live starts its state again and keeps the activity list', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ preview: true })]);
+  rules.onMotion(10);
+  await flush();
+  rules.setRules([rule()]);
+  const s = rules.status()[0];
+  assert.equal(s.preview, false);
+  assert.equal(s.on, null);
+  assert.match(s.activity[0], /now live/);
+  assert.equal(s.activity.length, 2);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100']);
+});
+
+test('rules: only the last few decisions are kept', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ preview: true, holdSeconds: 30 })]);
+  for (let i = 0; i < 8; i++) {
+    advance(f, 60 * SEC);
+    rules.onMotion(10);
+    await flush();
+    advance(f, 31 * SEC);
+    rules.tick();
+    await flush();
+  }
+  assert.equal(rules.status()[0].activity.length, 8);
+});

@@ -49,6 +49,8 @@ export interface LightRule {
   holdSeconds: number;
   /** In auto mode: also switch off a light that was turned on by hand. */
   offAfterManual: boolean;
+  /** Preview only: decides and says what it would do, but switches nothing. */
+  preview?: boolean;
   profiles: Profile[];
 }
 
@@ -89,6 +91,10 @@ export interface LightStatus {
   lastMotionAt: number | null;
   /** What the rules last did to this light, and why, in plain words (null before they did anything). */
   lastDecision: string | null;
+  /** The last few of those, newest first. */
+  activity: string[];
+  /** A preview rule: nothing is switched; `on` is then what the light would be if the rules were running it. */
+  preview: boolean;
   /** Failed commands recently, and whether that is enough to warn about. */
   recentFailures: number;
   warning: boolean;
@@ -106,6 +112,8 @@ interface LightState {
   failures: number[];
   warned: boolean;
   lastDecision: string | null;
+  /** The last few decisions, newest first. */
+  activity: string[];
   /** Commands failed in a row, and when the next one may be tried. */
   streak: number;
   retryAt: number;
@@ -116,6 +124,9 @@ interface LightState {
   /** The sensor behind the last motion. */
   lastSensor: number | null;
 }
+
+/** How many decisions a light remembers for the page. */
+const ACTIVITY_MAX = 8;
 
 const DEFAULTS: Required<RulesOptions> = {
   retryPausesMs: [3000, 6000],
@@ -156,15 +167,26 @@ export class MotionRules {
     this.setRules(rules);
   }
 
-  /** New rules take effect at once; the state of each light it already knew is kept. */
+  /** New rules take effect at once; the state of each light it already knew is kept (a light that changes between preview and live starts again). */
   setRules(rules: LightRule[]): void {
+    const before = this.rules;
     this.rules = new Map(rules.map((r) => [r.light, r]));
     // A light without a rule is forgotten: if a rule is added again later, it starts from what the light then reports, not from an hours-old "on by the rules".
     for (const light of [...this.states.keys()]) if (!this.rules.has(light)) this.states.delete(light);
     for (const rule of rules) {
+      let carried: string[] = [];
+      const old = before.get(rule.light);
+      const wasPreview = old?.preview === true;
+      const isPreview = rule.preview === true;
+      if (old && wasPreview !== isPreview) {
+        // A pretend state means nothing for a live rule, and a real one nothing for a preview: start again, keeping the list of what it did.
+        carried = this.states.get(rule.light)?.activity ?? [];
+        this.states.delete(rule.light);
+      }
       if (!this.states.has(rule.light)) {
-        this.states.set(rule.light, {
-          on: null,
+        const state: LightState = {
+          // A preview rule's light is taken to be off to begin with: what the real light does isn't looked at.
+          on: isPreview ? false : null,
           origin: null,
           onSince: 0,
           lastMotion: 0,
@@ -174,14 +196,24 @@ export class MotionRules {
           failures: [],
           warned: false,
           lastDecision: null,
+          activity: carried,
           streak: 0,
           retryAt: 0,
           blockedAt: 0,
           gen: 0,
           lastSensor: null,
-        });
+        };
+        this.states.set(rule.light, state);
+        if (old && wasPreview !== isPreview) this.note(state, `${this.clock(this.env.now())} ${isPreview ? 'now a preview: nothing is switched' : 'now live: it switches the light'}`);
       }
     }
+  }
+
+  /** Records a decision: the light's last one, and the short list the page shows. */
+  private note(state: LightState, text: string): void {
+    state.lastDecision = text;
+    state.activity.unshift(text);
+    if (state.activity.length > ACTIVITY_MAX) state.activity.length = ACTIVITY_MAX;
   }
 
   /** A sensor saw motion (a "motion started" message, or any other sign of it). */
@@ -209,7 +241,7 @@ export class MotionRules {
   onLightState(light: number, on: boolean): void {
     if (this.stopped) return;
     const state = this.states.get(light);
-    if (!state) return;
+    if (!state || this.rules.get(light)?.preview === true) return; // a preview rule doesn't look at the real light
     const now = this.env.now();
     const before = state.on;
     state.on = on;
@@ -227,12 +259,12 @@ export class MotionRules {
       state.blocked = false;
       const r = this.rules.get(light);
       const timesOut = r !== undefined && (r.offAfterManual || r.mode === 'vacancy');
-      state.lastDecision = `${this.clock(now)} on, not switched on by the rules: ${timesOut ? 'goes off after the quiet time' : 'left alone'}`;
+      this.note(state, `${this.clock(now)} on, not switched on by the rules: ${timesOut ? 'goes off after the quiet time' : 'left alone'}`);
     } else if (!on) {
       if (before === true) {
         state.blocked = true; // switched off by hand: wait for the area to be quiet
         state.blockedAt = now;
-        state.lastDecision = `${this.clock(now)} switched off, not by the rules: waiting for ${Math.round(this.holdFor(light) / 6000) / 10} quiet minutes before motion switches it on again`;
+        this.note(state, `${this.clock(now)} switched off, not by the rules: waiting for ${Math.round(this.holdFor(light) / 6000) / 10} quiet minutes before motion switches it on again`);
       }
       state.origin = null;
     }
@@ -293,6 +325,8 @@ export class MotionRules {
         waitingForQuiet: s.blocked,
         lastMotionAt: s.lastMotion || null,
         lastDecision: s.lastDecision,
+        activity: [...s.activity],
+        preview: rule.preview === true,
         recentFailures: recent,
         warning: recent >= this.opts.failuresForWarning,
       };
@@ -328,6 +362,16 @@ export class MotionRules {
 
   private async command(rule: LightRule, state: LightState, on: boolean, brightness: number, why: string): Promise<void> {
     brightness = Number.isFinite(brightness) ? Math.min(100, Math.max(1, Math.round(brightness))) : 100;
+    if (rule.preview === true) {
+      // Decided as for a live rule, but nothing is sent: the light keeps its own state, and the rule keeps its own pretend one.
+      const at = this.env.now();
+      state.on = on;
+      state.origin = on ? 'rule' : null;
+      if (on) state.onSince = at;
+      this.note(state, `${this.clock(at)} would have switched ${on ? `on at ${brightness} %` : 'off'}: ${why}`);
+      this.env.log.info(`Motion rules (preview): "${rule.name}" would switch ${on ? `on at ${brightness} %` : 'off'} (${why}); nothing was switched.`);
+      return;
+    }
     const startedAt = this.env.now();
     const gen = state.gen;
     state.busy = true;
@@ -370,7 +414,7 @@ export class MotionRules {
       state.on = on;
       state.origin = on ? 'rule' : null;
       if (on) state.onSince = now;
-      state.lastDecision = `${this.clock(now)} switched ${on ? `on at ${brightness} %` : 'off'}: ${why}`;
+      this.note(state, `${this.clock(now)} switched ${on ? `on at ${brightness} %` : 'off'}: ${why}`);
       this.env.log.debug(`Motion rules: "${rule.name}" ${on ? `on at ${brightness} %` : 'off'} (${why}).`);
       // Someone walked in while it was being switched off: switch it back on, don't leave them in the dark.
       if (!on && state.lastSensor !== null && state.lastMotion >= startedAt) this.maybeSwitchOn(rule, state, state.lastSensor, now);
@@ -383,7 +427,7 @@ export class MotionRules {
     state.failures = state.failures.filter((t) => now - t <= this.opts.failureWindowMs);
     state.failures.push(now);
     const message = error instanceof Error ? error.message : typeof error === 'string' ? error : 'unknown error';
-    state.lastDecision = `${this.clock(now)} tried to switch ${on ? 'on' : 'off'} (${why}) but the light didn't answer`;
+    this.note(state, `${this.clock(now)} tried to switch ${on ? 'on' : 'off'} (${why}) but the light didn't answer`);
     this.env.log.debug(`Motion rules: "${rule.name}" couldn't be switched ${on ? 'on' : 'off'} after ${pauses.length} tries: ${message}.`);
     if (state.failures.length >= this.opts.failuresForWarning && !state.warned) {
       state.warned = true;
