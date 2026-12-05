@@ -34,10 +34,24 @@ export interface PanelDetails {
   temps: { cpu: number | null; faceplateMin: number | null; faceplateMax: number | null; modules: { name: string; c: number | null }[] };
   /** The panel's stored copy of each mesh light's motion thresholds; null if the panel didn't answer that read. */
   meshLights: { name: string; low: number | null; high: number | null; lowSet: boolean; highSet: boolean }[] | null;
+  /** Brilliant's own motion lighting as the panel stores it: which light each switch's motion controls and what it does; null if not read (an older agent, or the panel didn't answer). */
+  lightMotion: LightMotionEntry[] | null;
   /** Everything the panel stores for the mesh switches and lights, read only (nothing key-like); null if not read. */
   meshAll: PanelEntry[] | null;
   /** The same for the panel's own entries (its motion sensor, screen, lights); null if not read (an older agent). */
   panelAll: PanelEntry[] | null;
+}
+
+export interface LightMotionEntry {
+  /** The switch whose motion sensor it is, and the light it controls, by their names in the Brilliant app. */
+  switch: string;
+  light: string;
+  /** Motion turns the light on / off. A record with both false is only the app's stored default: Brilliant's motion lighting is not active. */
+  on: boolean;
+  off: boolean;
+  seconds: number | null;
+  /** A time window limits it. */
+  limited: boolean;
 }
 
 export type PanelEntry = { device: string; id: string; name: string; vars: { k: string; v: string; s: boolean }[] };
@@ -55,13 +69,22 @@ function parseEntries(list: unknown): PanelEntry[] | null {
   });
 }
 
+function parseLightMotion(list: unknown): LightMotionEntry[] | null {
+  if (!Array.isArray(list)) return null;
+  return list.slice(0, 80).flatMap((m: unknown) => {
+    const x = m as { switch?: unknown; light?: unknown; on?: unknown; off?: unknown; seconds?: unknown; limited?: unknown } | null;
+    if (!x || typeof x.light !== 'string' || !x.light || typeof x.on !== 'boolean' || typeof x.off !== 'boolean') return [];
+    return [{ switch: typeof x.switch === 'string' ? x.switch.slice(0, 60) : '', light: x.light.slice(0, 60), on: x.on, off: x.off, seconds: num(x.seconds, 0, 86_400), limited: x.limited === true }];
+  });
+}
+
 const num = (v: unknown, low: number, high: number): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= low && v <= high ? v : null);
 const flag = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
 
 /** The agent's details, checked: numbers within sane ranges and short names, never anything else. Null if it isn't the right shape. */
 export function parsePanelDetails(data: unknown): PanelDetails | null {
   if (typeof data !== 'object' || data === null) return null;
-  const d = data as { sensor?: Record<string, unknown>; temps?: Record<string, unknown>; meshLights?: unknown; meshAll?: unknown; panelAll?: unknown };
+  const d = data as { sensor?: Record<string, unknown>; temps?: Record<string, unknown>; meshLights?: unknown; lightMotion?: unknown; meshAll?: unknown; panelAll?: unknown };
   if (typeof d.sensor !== 'object' || d.sensor === null || typeof d.temps !== 'object' || d.temps === null) return null;
   const s = d.sensor;
   const t = d.temps;
@@ -83,6 +106,7 @@ export function parsePanelDetails(data: unknown): PanelDetails | null {
           return x && typeof x.name === 'string' ? [{ name: x.name.slice(0, 60), low: num(x.low, 0, 255), high: num(x.high, 0, 255), lowSet: x.lowSet === true, highSet: x.highSet === true }] : [];
         })
       : null,
+    lightMotion: parseLightMotion(d.lightMotion),
     meshAll: parseEntries(d.meshAll),
     panelAll: parseEntries(d.panelAll),
   };

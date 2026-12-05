@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { MeshLight, MeshMotionSensor, type MeshAccessoryContext } from './accessories.js';
 import { parseSettings, type BrilliantLocalSettings } from './config.js';
 import { MeshLink, type MeshLinkOptions } from './meshLink.js';
+import { brilliantMotionFor } from './rules/brilliant.js';
 import { MotionRulesRunner } from './rules/runner.js';
 import { PanelLight, PanelMotion, type PanelAccessoryContext } from './panels/accessories.js';
 import { PanelClient, type PanelLoad, type PanelState } from './panels/client.js';
@@ -144,7 +145,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       if (added.length) this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, added);
       this.log.info(`Mesh: ${lights.length} light(s) and ${motionSensors.length} motion sensor(s), plugin address ${mesh.address}.`);
       link.start();
-      this.rules = new MotionRulesRunner({ link, settings: this.settings.motionRules, log: this.log, stateDir: join(this.api.user.storagePath(), LIMITS_FOLDER) });
+      this.rules = new MotionRulesRunner({ link, settings: this.settings.motionRules, log: this.log, stateDir: join(this.api.user.storagePath(), LIMITS_FOLDER), brilliantMotion: () => brilliantMotionFor(this.details?.panelsNow() ?? [], link.sensors) });
       try {
         this.rules.start();
       } catch (err) {

@@ -11,6 +11,7 @@ import { percentToLevel } from '../mesh/messages.js';
 import type { MeshLink } from '../meshLink.js';
 import { MotionRules, type LightStatus, type RulesEnv } from './engine.js';
 import { resolveRules, type MotionRulesSettings } from './settings.js';
+import type { BrilliantMotion } from './brilliant.js';
 import { RULES_FILE, type RulesState } from './state.js';
 import { writePrivate } from '../limits.js';
 import { isDark, placeFor, sunEvents, systemZone, type Place } from './sun.js';
@@ -36,6 +37,8 @@ export interface RunnerOptions {
   retryPausesMs?: number[];
   /** The folder the settings page reads (the plugin's own folder in Homebridge's storage). Without one nothing is written. */
   stateDir?: string;
+  /** What the panels say about Brilliant's own motion lighting, by switch address (empty: unknown). */
+  brilliantMotion?: () => ReadonlyMap<number, BrilliantMotion>;
 }
 
 const readTabFile = (file: string): string | null => {
@@ -60,6 +63,7 @@ export class MotionRulesRunner {
   private problems: string[] = [];
   private sun: string | null = null;
   private publishTimer: NodeJS.Timeout | null = null;
+  private readonly warnedBrilliant = new Set<number>();
   private lastPublished = '';
   private lastPublishedAt = 0;
 
@@ -161,6 +165,22 @@ export class MotionRulesRunner {
     );
   }
 
+  /** Once per light that has a rule: the panels say Brilliant's own motion lighting is on for it too. */
+  private warnAboutBrilliant(now: ReadonlyMap<number, BrilliantMotion>): void {
+    if (!this.engine) return;
+    for (const rule of this.status()) {
+      const b = now.get(rule.light);
+      if (!b) continue;
+      if (!b.active) this.warnedBrilliant.delete(rule.light);
+      else if (!this.warnedBrilliant.has(rule.light)) {
+        this.warnedBrilliant.add(rule.light);
+        this.o.log.warn(
+          `Motion rules: Brilliant's own motion lighting is still on for "${rule.name}" (motion turns it ${b.on && b.off ? 'on and off' : b.on ? 'on' : 'off'}${b.seconds ? `, off after ${Math.round(b.seconds / 6) / 10} min` : ''}). Turn it off in the Brilliant app, or Brilliant and these rules will both switch this light.`,
+        );
+      }
+    }
+  }
+
   /** Writes what the Rules tab shows: when it changed, and now and then to show the plugin is alive. A failure to write is never the rules' problem. */
   private publish(): void {
     const dir = this.o.stateDir;
@@ -189,12 +209,20 @@ export class MotionRulesRunner {
     const sensors = [...link.sensors.map((x) => ({ address: x.address, name: x.name })), ...link.resolved.motionSensors.map((x) => ({ address: x.address, name: x.name }))]
       .filter((x, i, all) => all.findIndex((o) => o.address === x.address) === i)
       .map((x) => entry(sensorNames, x.address, x.name));
+    let brilliantNow: ReadonlyMap<number, BrilliantMotion> = new Map();
+    try {
+      brilliantNow = this.o.brilliantMotion?.() ?? brilliantNow;
+    } catch {
+      // unknown
+    }
+    this.warnAboutBrilliant(brilliantNow);
     const state: RulesState = {
       updated: new Date(nowMs).toISOString(),
       enabled: settings.enabled,
       lights,
       sensors,
       rules: this.status().map((r) => ({ light: r.light, name: r.name, on: r.on, waiting: r.waitingForQuiet, lastDecision: r.lastDecision, warning: r.warning })),
+      brilliant: [...brilliantNow].map(([light, b]) => ({ light, ...b })),
       problems: this.problems,
       sun: this.sun,
     };

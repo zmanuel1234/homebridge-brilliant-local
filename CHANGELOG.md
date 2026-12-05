@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.51 - 2026-12-05
+
+- **The motion rules now tell you when Brilliant's own motion lighting is still on for a light.** The panel helper reads, read-only, which lights have motion switching stored on the panel (on, off, the quiet time, whether it's limited to a time window). The Rules tab shows it on each rule's card (red when it's ON, grey when it's off or can't be told), and the log warns once per light. A light is "can't tell" when no panel reports it, the name isn't unique or the panel helper is the old version; that is never shown as "off". **Update the panel helper on each panel** (Setup tab) for it to show anything. Only on/off flags, the quiet time and whether a time window is set are passed on, nothing else from those records.
+
 ## 0.2.0-beta.50 - 2026-12-04
 
 - **New Rules tab for the motion rules.** The settings page has a Rules tab (between Sensors & tuning and Details): turn the rules on, add a rule per light, choose its sensors from a list of the plugin's own sensors, when (always, sunset to sunrise, or between two times), brightness, mode and quiet time. Each rule shows what it did last, in words ("19:02 switched on at 100 %: motion at Entrance motion"), and what in the settings the rules couldn't use. It edits the same settings as the Settings tab; press Save at the bottom and restart the plugin's child bridge, as for any change. The plugin writes the names of its lights and sensors and each rule's state to a small file in its own folder for the page to read (no keys, no coordinates).

@@ -27,6 +27,7 @@ Python 3.9 or later (the panel's own), standard library plus the panel's own lib
 --fake-bus replaces the panel's bus with a simulated one, for tests.
 """
 import argparse
+import base64
 import ipaddress
 import asyncio
 import hashlib
@@ -36,6 +37,7 @@ import logging
 import os
 import re
 import secrets
+import struct
 import sys
 import time
 
@@ -254,6 +256,100 @@ def mesh_thresholds_of(device):
             'highSet': bool(getattr(high, 'externally_settable', False)),
         })
     return out[:40]
+
+
+def _thrift_struct(raw):
+    """A stored settings record (Thrift binary, no type information) as {field id: value}. Only the
+    kinds a motion rule holds are read (booleans, integers, text, lists and records); anything
+    else, or a record that doesn't end where it should, raises."""
+    def read(b, i, t, depth=0):
+        if depth > 5:
+            raise ValueError('too deep')
+        if t == 2:
+            return b[i] != 0, i + 1
+        if t == 3:
+            return struct.unpack('>b', b[i:i + 1])[0], i + 1
+        if t == 6:
+            return struct.unpack('>h', b[i:i + 2])[0], i + 2
+        if t == 8:
+            return struct.unpack('>i', b[i:i + 4])[0], i + 4
+        if t == 10:
+            return struct.unpack('>q', b[i:i + 8])[0], i + 8
+        if t == 11:
+            n = struct.unpack('>i', b[i:i + 4])[0]
+            i += 4
+            if n < 0 or i + n > len(b):
+                raise ValueError('bad length')
+            return bytes(b[i:i + n]), i + n
+        if t == 12:
+            out = {}
+            while True:
+                ft = b[i]
+                i += 1
+                if ft == 0:
+                    return out, i
+                fid = struct.unpack('>h', b[i:i + 2])[0]
+                i += 2
+                out[fid], i = read(b, i, ft, depth + 1)
+        if t in (14, 15):
+            et = b[i]
+            n = struct.unpack('>i', b[i + 1:i + 5])[0]
+            i += 5
+            if n < 0 or n > len(b):
+                raise ValueError('bad length')
+            out = []
+            for _ in range(n):
+                v, i = read(b, i, et, depth + 1)
+                out.append(v)
+            return out, i
+        raise ValueError('type %d' % t)
+    value, end = read(raw, 0, 12)
+    if end != len(raw):
+        raise ValueError('not all read')
+    return value
+
+
+def light_motion_of(mesh):
+    """Brilliant's own motion lighting, as the panel stores it (a read): for each switch whose
+    settings hold a "light_config:ble_mesh:<light id>" record, the light it controls (by its name
+    in the Brilliant app), whether motion turns it on and/or off, after how many seconds, and
+    whether a time window limits it. A record that can't be read cleanly is left out, so the
+    plugin says "unknown" rather than guessing. Names, true/false and one number; nothing else."""
+    peripherals = getattr(mesh, 'peripherals', None) or {}
+    names = {}
+    for pid, p in peripherals.items():
+        m = re.search(r'[0-9a-f]{32}$', str(pid).lower())
+        name = _display_name(p).strip()
+        if m and name and not str(pid).startswith('switch_config:'):
+            names.setdefault(m.group(0), name)
+    out = []
+    for pid in sorted(peripherals):
+        if not str(pid).startswith('switch_config:'):
+            continue
+        m = re.search(r'[0-9a-f]{32}$', str(pid).lower())
+        if not m:
+            continue
+        switch = names.get(m.group(0), '')
+        variables = getattr(peripherals[pid], 'variables', None) or {}
+        for key in sorted(variables):
+            if not str(key).startswith('light_config:'):
+                continue
+            light_id = re.search(r'[0-9a-f]{32}$', str(key).lower())
+            raw = str(getattr(variables[key], 'value', variables[key]))
+            try:
+                rec = _thrift_struct(base64.b64decode(raw + '=' * (-len(raw) % 4), validate=True))
+                on, off, seconds = rec.get(3), rec.get(4), rec.get(5)
+                if not isinstance(on, bool) or not isinstance(off, bool) or isinstance(seconds, bool) or not isinstance(seconds, int):
+                    raise ValueError('unexpected record')
+                limited = isinstance(rec.get(6), dict) and bool(rec[6].get(4))
+            except Exception as e:
+                log.debug('light motion record not read: %r', e)
+                continue
+            light = names.get(light_id.group(0), '') if light_id else ''
+            if light:
+                out.append({'switch': switch[:60], 'light': light[:60], 'on': on, 'off': off,
+                            'seconds': seconds if 0 <= seconds <= 86400 else None, 'limited': limited})
+    return out[:80]
 
 
 # Never reported, whatever the panel stores under them.
@@ -508,6 +604,7 @@ class RealBus:
         data = details_of(device)
         data['meshLights'] = None
         data['meshAll'] = None
+        data['lightMotion'] = None
         # The panel's own entries (its motion sensor, screen, lights...), read only, same filter as the mesh ones.
         try:
             data['panelAll'] = mesh_all_of(device, 'own', 60000, own=True)
@@ -524,6 +621,10 @@ class RealBus:
             data['meshAll'] = (data['meshAll'] or []) + mesh_all_of(mesh, label)
             if label == 'ble_mesh':
                 data['meshLights'] = mesh_thresholds_of(mesh)
+                try:
+                    data['lightMotion'] = light_motion_of(mesh)
+                except Exception as e:  # the rest of the details are still good
+                    log.debug('light motion not read: %r', e)
         return data
 
     def refresh_soon(self, delay):
@@ -823,6 +924,7 @@ class FakeBus:
             'sensor': {'low': 14.0, 'high': 25.0, 'level': 7.0, 'levelOn': False, 'screen': True, 'lights': False},
             'temps': {'cpu': 39.0, 'faceplateMin': 34.4, 'faceplateMax': 41.9, 'modules': [{'name': 'Test Light', 'c': 44.3}, {'name': 'Test Lamp', 'c': 37.9}]},
             'meshLights': [{'name': 'Test Mesh', 'low': 20, 'high': 70, 'lowSet': True, 'highSet': True}],
+            'lightMotion': [{'switch': 'Test Mesh', 'light': 'Test Mesh', 'on': True, 'off': True, 'seconds': 300, 'limited': False}],
             'panelAll': [{'device': 'own', 'id': 'faceplate_peripheral', 'name': 'Faceplate', 'vars': [{'k': 'pir_motion_detection_low_threshold', 'v': '14', 's': False}]}],
             'meshAll': [{'device': 'ble_mesh', 'id': 'x1', 'name': 'Test Mesh', 'vars': [{'k': 'motion_low_threshold', 'v': '20', 's': True}]}],
         }

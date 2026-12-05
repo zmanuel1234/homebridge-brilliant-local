@@ -13,6 +13,8 @@ export interface RulesState {
   sensors: Array<{ address: number; name: string; names: string[] }>;
   /** What each running rule has done lately, in words. */
   rules: Array<{ light: number; name: string; on: boolean | null; waiting: boolean; lastDecision: string | null; warning: boolean }>;
+  /** What the panels say about Brilliant's own motion lighting, per light (by mesh address). A light that isn't listed: unknown. */
+  brilliant: Array<{ light: number; active: boolean; on: boolean; off: boolean; seconds: number | null; limited: boolean }>;
   /** Things in the settings the rules couldn't use (an unknown light or sensor, and so on). */
   problems: string[];
   /** Where sunset and sunrise come from, in words (null when no rule uses them). */

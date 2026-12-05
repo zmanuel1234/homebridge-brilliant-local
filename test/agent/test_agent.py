@@ -977,5 +977,70 @@ class Token(unittest.TestCase):
             a.read_token(p)
 
 
+
+def _record(fields):
+    """A stored light_config record: Thrift binary (field id, type, value), base64, as the panel keeps it."""
+    import base64
+    import struct
+    b = b''
+    for fid, ft, val in fields:
+        b += bytes([ft]) + struct.pack('>h', fid)
+        if ft == 11:
+            b += struct.pack('>i', len(val)) + val
+        elif ft == 2:
+            b += b'\x01' if val else b'\x00'
+        elif ft == 8:
+            b += struct.pack('>i', val)
+        elif ft == 12:
+            b += val
+    return base64.b64encode(b + b'\x00').decode()
+
+
+def _window(start, end):
+    """The time_range sub-record of the owner's panel: days list (field 3) and one window (field 4)."""
+    import struct
+    days = bytes([15]) + struct.pack('>h', 3) + bytes([8]) + struct.pack('>i', 7) + b''.join(struct.pack('>i', d) for d in range(7))
+    one = bytes([8]) + struct.pack('>h', 1) + struct.pack('>i', start) + bytes([8]) + struct.pack('>h', 2) + struct.pack('>i', end) + b'\x00'
+    lst = bytes([15]) + struct.pack('>h', 4) + bytes([12]) + struct.pack('>i', 1) + one
+    return days + lst + b'\x00'
+
+
+class LightMotionTest(unittest.TestCase):
+    LID = lambda self, n: '%032x' % n
+
+    def mesh(self, records):
+        peripherals = {}
+        for n, name in ((1, 'Hall'), (2, 'Stairs'), (3, 'Porch')):
+            peripherals[self.LID(n)] = periph(27, display_name=name)
+        for (switch, light), value in records.items():
+            peripherals.setdefault('switch_config:' + self.LID(switch), periph(0, display_name=peripherals[self.LID(switch)].variables['display_name'].value))
+            peripherals['switch_config:' + self.LID(switch)].variables['light_config:ble_mesh:' + self.LID(light)] = var(value)
+        return NS(id='ble_mesh', peripherals=peripherals)
+
+    def fields(self, on, off, seconds, extra=()):
+        return [(1, 11, b'ble_mesh'), (2, 11, b'x' * 32), (3, 2, on), (4, 2, off), (5, 8, seconds), *extra]
+
+    def test_reads_what_the_panel_stores_and_nothing_else(self):
+        mesh = self.mesh({
+            (1, 1): _record(self.fields(True, True, 300)),
+            (2, 1): _record(self.fields(False, False, 600)),
+            (2, 2): _record(self.fields(True, True, 300, [(6, 12, _window(28800, 82800))])),
+        })
+        got = a.light_motion_of(mesh)
+        self.assertEqual(got, [
+            {'switch': 'Hall', 'light': 'Hall', 'on': True, 'off': True, 'seconds': 300, 'limited': False},
+            {'switch': 'Stairs', 'light': 'Hall', 'on': False, 'off': False, 'seconds': 600, 'limited': False},
+            {'switch': 'Stairs', 'light': 'Stairs', 'on': True, 'off': True, 'seconds': 300, 'limited': True},
+        ])
+        for row in got:
+            self.assertEqual(sorted(row), ['light', 'limited', 'off', 'on', 'seconds', 'switch'])
+
+    def test_a_record_that_cannot_be_read_cleanly_is_left_out(self):
+        mesh = self.mesh({(1, 1): 'not base64 at all!', (2, 2): _record([(3, 11, b'text'), (4, 2, True), (5, 8, 5)]), (3, 3): _record(self.fields(True, False, 90000))})
+        got = a.light_motion_of(mesh)
+        self.assertEqual([(r['light'], r['seconds']) for r in got], [('Porch', None)])
+        self.assertEqual(a.light_motion_of(NS(id='ble_mesh', peripherals={})), [])
+        self.assertEqual(a.light_motion_of(NS(id='ble_mesh')), [])
+
 if __name__ == '__main__':
     unittest.main()

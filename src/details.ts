@@ -128,6 +128,11 @@ export class DeviceDetails {
     return new Date(this.now()).toISOString();
   }
 
+  /** What each panel last said (for the motion rules: Brilliant's own motion lighting). */
+  panelsNow(): readonly PanelDetailEntry[] {
+    return this.state.panels;
+  }
+
   /** What the last run left, for the switches still there (as of when they were read). */
   private load(): DetailsState {
     const before = new Map<number, Record<string, unknown>>();

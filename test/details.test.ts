@@ -33,6 +33,7 @@ const PANEL = {
   sensor: { low: 14, high: 25, level: 7, levelOn: false, screen: true, lights: true },
   temps: { cpu: 39, faceplateMin: 34.4, faceplateMax: 41.9, modules: [{ name: 'Test Light', c: 44.3 }] },
   meshLights: [{ name: 'Test Mesh', low: 20, high: 70, lowSet: true, highSet: true }],
+  lightMotion: null,
   meshAll: null,
   panelAll: null,
 };
