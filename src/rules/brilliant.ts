@@ -30,12 +30,25 @@ const norm = (s: string): string => s.trim().replace(/\s+/g, ' ').toLowerCase();
  * unknown unless another record says it is ON; one with no host at all could be for any light, so then
  * every light is unknown.
  */
+type PanelRead = { name?: string; details?: Pick<PanelDetails, 'lightMotion'> | undefined };
+
+/**
+ * Every panel's records. Those stored under a panel's own motion sensor get that sensor's name ("<panel> Motion",
+ * as in Home).
+ */
+function recordsFrom(panels: ReadonlyArray<PanelRead>): LightMotionEntry[] {
+  return panels.flatMap((p) =>
+    (p.details?.lightMotion ?? []).map((r) => (r.panelSensor ? { ...r, switch: `${p.name || 'Panel'} Motion` } : r)),
+  );
+}
+
 export function brilliantMotionFor(
-  panels: ReadonlyArray<{ details?: Pick<PanelDetails, 'lightMotion'> | undefined }>,
+  panels: ReadonlyArray<PanelRead>,
   devices: ReadonlyArray<{ address: number; brilliant?: string | null }>,
 ): Map<number, BrilliantMotion> {
   const out = new Map<number, BrilliantMotion>();
-  const records = panels.flatMap((p) => p.details?.lightMotion ?? []);
+  // A panel's own lights are not mesh lights: they can't be any of the plugin's lights, and never make those unknown.
+  const records = recordsFrom(panels).filter((r) => !r.panelLight);
   if (!records.length) return out;
   if (records.some((r) => r.unreadable && !r.host)) return out;
   const count = new Map<string, number>();
@@ -61,10 +74,10 @@ export function brilliantMotionFor(
 }
 
 /** Every record the panels hold, once each (two panels holding the same record count once), for the page to list. */
-export function brilliantRecordsOf(panels: ReadonlyArray<{ details?: Pick<PanelDetails, 'lightMotion'> | undefined }>): LightMotionEntry[] {
+export function brilliantRecordsOf(panels: ReadonlyArray<PanelRead>): LightMotionEntry[] {
   const seen = new Set<string>();
   const out: LightMotionEntry[] = [];
-  for (const r of panels.flatMap((p) => p.details?.lightMotion ?? [])) {
+  for (const r of recordsFrom(panels)) {
     const key = JSON.stringify(r);
     if (seen.has(key)) continue;
     seen.add(key);

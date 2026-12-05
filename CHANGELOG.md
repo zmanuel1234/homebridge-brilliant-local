@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.59 - 2026-12-05
+
+- **The Rules tab's list of Brilliant's own motion lighting now includes records stored under a panel's own motion sensor.** Until now only records stored under the wall switches were read, so a light attached to a panel's sensor in the Brilliant app didn't show. Those records are listed under "<panel name> Motion" (the sensor's name in Home). A light of the panel itself is named by matching the id in the record with the panel light's own id; if none matches it reads "(a light on this panel)". A panel sensor that switches one of the plugin's mesh lights counts for the red "Brilliant's own motion lighting is ON" warning on that light's rule. **Update the panel helper on each panel** (Setup tab) for it to show anything.
+
 ## 0.2.0-beta.58 - 2026-12-05
 
 - **A panel's own motion sensor can switch a light in a motion rule.** A panel whose motion sensor is on (the `motion` option under the panel, shown in Home as "<panel name> Motion") now appears in the sensor list of a rule's profile, with the switches' sensors. Every report of motion from the panel counts, like a switch's. It follows the panel's name as it was when the plugin started; rules saved while it runs can use it at once.

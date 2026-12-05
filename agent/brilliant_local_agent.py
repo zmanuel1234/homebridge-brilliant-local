@@ -324,7 +324,7 @@ def _window_of(tr):
     return {'days': days, 'ranges': ranges} if ranges else None
 
 
-def light_motion_of(mesh):
+def light_motion_of(mesh, own=None):
     """Brilliant's own motion lighting, as the panel stores it (a read). Every mesh switch has two
     entries under one id: its switch settings (`switch_config:<id>`, named as the switch is in the
     Brilliant app) and its light (named as the light is). A switch's settings hold a
@@ -333,7 +333,9 @@ def light_motion_of(mesh):
     name, the switch hosting the light (`host`), whether motion turns the light on and/or off, after how
     many seconds, and the time window. A record that can't be read cleanly, or whose hosting switch has
     no name or shares it with another switch, is reported as `unreadable` (it counts as unknown, never
-    as off); too many records to report means nothing is reported at all. Names, true/false, numbers."""
+    as off); too many records to report means nothing is reported at all. Names, true/false, numbers.
+    With `own` (the panel's own device) the records of the panel's own motion sensor are added, marked
+    `panelSensor`: the plugin gives them the panel's name, as the panel's own agent can't know it."""
     peripherals = getattr(mesh, 'peripherals', None) or {}
     light_names, switch_names = {}, {}
     for pid, p in peripherals.items():
@@ -377,7 +379,91 @@ def light_motion_of(mesh):
             out.append({**base, 'on': on, 'off': off,
                         'seconds': seconds if 0 <= seconds <= 86400 else None, 'limited': limited, 'window': window,
                         **({'unreadable': True} if ambiguous else {})})
+    if own is not None:
+        try:
+            out.extend(_panel_sensor_records(own, light_names, switch_names, taken))
+        except Exception as e:  # the switches' records are still good
+            log.debug('panel sensor records not read: %r', e)
     return out if len(out) <= 300 else None
+
+
+def _ulid_forms(value):
+    """The ways a light's `ulid` might be written, as 32 lowercase hex digits (empty if it can't be one)."""
+    text = str(value).strip()
+    forms = set()
+    plain = re.sub(r'[^0-9a-fA-F]', '', text).lower()
+    if len(plain) == 32 and re.fullmatch(r'[0-9a-fA-F-]+', text):
+        forms.add(plain)
+    try:
+        raw = base64.b64decode(text + '=' * (-len(text) % 4), validate=True)
+        if len(raw) == 16:
+            forms.add(raw.hex())
+    except Exception:
+        pass
+    if len(text) == 26:  # a ULID: 26 characters of Crockford base32 (128 bits)
+        try:
+            n = 0
+            for ch in text.upper():
+                n = n * 32 + '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.index(ch)
+            if n < 1 << 128:
+                forms.add('%032x' % n)
+        except ValueError:
+            pass
+    return forms
+
+
+def _panel_sensor_records(own, light_names, switch_names, taken):
+    """The records of the panel's own motion sensor: variables `light_config:<id>:<kind>` (or
+    `light_config:<kind>:<id>`) of its `motion_detection_config_peripheral`. A light of the panel itself
+    (kind gangbox_periph) is named by the panel light whose `ulid` is that id, or '(a light on this panel)'
+    when none matches; a mesh light (ble_mesh) by the names of the mesh. Read only."""
+    peripherals = getattr(own, 'peripherals', None) or {}
+    config = peripherals.get('motion_detection_config_peripheral')
+    variables = getattr(config, 'variables', None) or {}
+    panel_lights = {}
+    for pid, p in peripherals.items():
+        if str(pid).startswith('gangbox_peripheral_'):
+            pv = getattr(p, 'variables', None) or {}
+            u = pv.get('ulid')
+            name = _display_name(p).strip()
+            if u is not None and name:
+                for form in _ulid_forms(getattr(u, 'value', u)):
+                    panel_lights.setdefault(form, name)
+    norm = lambda t: ' '.join(str(t).split()).lower()
+    out = []
+    for key in sorted(variables):
+        if not str(key).startswith('light_config:'):
+            continue
+        parts = str(key).split(':')[1:]
+        ids = [x for x in parts if re.fullmatch(r'[0-9a-fA-F]{32}', x)]
+        kinds = [x for x in parts if not re.fullmatch(r'[0-9a-fA-F]{32}', x)]
+        lid = ids[0].lower() if ids else ''
+        kind = kinds[0] if kinds else ''
+        if kind == 'ble_mesh':
+            light = light_names.get(lid, '') or switch_names.get(lid, '')
+            host = switch_names.get(lid, '')
+            ambiguous = not host or taken.count(norm(host)) > 1
+        else:
+            light = panel_lights.get(lid, '')
+            host = ''
+            ambiguous = False
+        base = {'switch': '', 'light': (light or '(a light on this panel)' if kind != 'ble_mesh' else light or '(a light this panel does not list)')[:60], 'host': host[:60], 'panelSensor': True,
+                **({} if kind == 'ble_mesh' else {'panelLight': True})}
+        raw = str(getattr(variables[key], 'value', variables[key]))
+        try:
+            rec = _thrift_struct(base64.b64decode(raw + '=' * (-len(raw) % 4), validate=True))
+            on, off, seconds = rec.get(3), rec.get(4), rec.get(5)
+            if not isinstance(on, bool) or not isinstance(off, bool) or isinstance(seconds, bool) or not isinstance(seconds, int):
+                raise ValueError('unexpected record')
+            limited = isinstance(rec.get(6), dict) and bool(rec[6].get(4))
+            window = _window_of(rec.get(6))
+        except Exception as e:
+            log.debug('panel sensor record not read: %r', e)
+            out.append({**base, 'on': False, 'off': False, 'seconds': None, 'limited': False, 'window': None, 'unreadable': True})
+            continue
+        out.append({**base, 'on': on, 'off': off, 'seconds': seconds if 0 <= seconds <= 86400 else None,
+                    'limited': limited, 'window': window, **({'unreadable': True} if ambiguous else {})})
+    return out
 
 
 # Never reported, whatever the panel stores under them.
@@ -650,7 +736,7 @@ class RealBus:
             if label == 'ble_mesh':
                 data['meshLights'] = mesh_thresholds_of(mesh)
                 try:
-                    data['lightMotion'] = light_motion_of(mesh)
+                    data['lightMotion'] = light_motion_of(mesh, device)
                 except Exception as e:  # the rest of the details are still good
                     log.debug('light motion not read: %r', e)
         return data

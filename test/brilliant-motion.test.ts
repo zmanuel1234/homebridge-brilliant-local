@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
-import { brilliantMotionFor } from '../src/rules/brilliant.js';
+import { brilliantMotionFor, brilliantRecordsOf } from '../src/rules/brilliant.js';
 import { parsePanelDetails } from '../src/panels/client.js';
 import { MotionRulesRunner, type RulesLink } from '../src/rules/runner.js';
 import { parseMotionRules } from '../src/rules/settings.js';
@@ -142,4 +142,30 @@ test('runner: the records the panels hold reach the page\'s state file, and a fa
   (bad as unknown as { publish(): void }).publish();
   assert.deepEqual((JSON.parse(readFileSync(join(dir2, 'motion-rules.json'), 'utf8')) as { records: unknown[] }).records, []);
   bad.stop();
+});
+
+test('brilliant motion: a record under a panel\'s own sensor is named after the panel; a panel\'s own light never matches a mesh light, even by name', () => {
+  const own = [
+    { switch: '', light: 'Dining Light', host: '', on: true, off: true, seconds: 300, limited: false, window: null, panelSensor: true, panelLight: true },
+    { switch: '', light: 'Hall Light', host: 'Hall Switch', on: true, off: true, seconds: 120, limited: false, window: null, panelSensor: true },
+  ];
+  // The panel is named like a mesh switch: still no mix-up.
+  const panels = [{ name: 'Hall Switch', details: { lightMotion: own } }];
+  assert.deepEqual(brilliantRecordsOf(panels).map((r) => [r.switch, r.light, r.host]), [['Hall Switch Motion', 'Dining Light', ''], ['Hall Switch Motion', 'Hall Light', 'Hall Switch']]);
+  const m = brilliantMotionFor(panels, devices);
+  assert.equal(m.get(1)?.seconds, 120, 'only the record for the mesh light counts');
+  assert.equal(m.size, 1);
+  assert.equal(brilliantMotionFor([{ name: 'Hall Switch', details: { lightMotion: [own[0]] } }], devices).size, 0);
+});
+
+test('brilliant motion: an unreadable record of a panel\'s own light does not make the mesh lights unknown, but one for an unknown mesh light does', () => {
+  const badOwn = { switch: '', light: '(a light on this panel)', host: '', on: false, off: false, seconds: null, limited: false, window: null, panelSensor: true, panelLight: true, unreadable: true };
+  assert.equal(brilliantMotionFor([{ name: 'Living Panel', details: { lightMotion: [badOwn, ...records] } }], devices).get(1)?.active, true);
+  const badMesh = { ...badOwn, light: '(a light this panel does not list)', panelLight: undefined };
+  assert.equal(brilliantMotionFor([{ name: 'Living Panel', details: { lightMotion: [badMesh, ...records] } }], devices).size, 0);
+});
+
+test('brilliant motion: the panel-sensor flag survives the agent\'s answer being checked', () => {
+  const d = parsePanelDetails({ sensor: {}, temps: {}, lightMotion: [{ switch: '', light: 'Dining Light', host: '', on: true, off: false, seconds: 60, limited: false, panelSensor: true, panelLight: true }] });
+  assert.deepEqual([d?.lightMotion?.[0].panelSensor, d?.lightMotion?.[0].panelLight], [true, true]);
 });
