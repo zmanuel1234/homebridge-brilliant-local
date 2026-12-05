@@ -79,8 +79,8 @@
     "ajv": "8.20.0",
     "homebridge": "^2.5.0",
     "nodemon": "^3.1.14",
-    "oxlint": "1.95.0",
-    "oxlint-tsgolint": "7.0.2008",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "tsx": "^4.23.15",
     "typescript": "7.0.2"
   },
