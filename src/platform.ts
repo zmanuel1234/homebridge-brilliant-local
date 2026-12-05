@@ -7,6 +7,7 @@ import { parseSettings, type BrilliantLocalSettings } from './config.js';
 import { MeshLink, type MeshLinkOptions } from './meshLink.js';
 import { brilliantMotionFor, brilliantRecordsOf } from './rules/brilliant.js';
 import { MotionRulesRunner } from './rules/runner.js';
+import { LiveRules } from './liveRules.js';
 import { PanelLight, PanelMotion, type PanelAccessoryContext } from './panels/accessories.js';
 import { PanelClient, type PanelLoad, type PanelState } from './panels/client.js';
 import { DeviceDetails } from './details.js';
@@ -59,6 +60,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private readonly panelNames: string[] = [];
   private details: DeviceDetails | null = null;
   private rules: MotionRulesRunner | null = null;
+  private liveRules: LiveRules | null = null;
+  private readonly rawConfig: Record<string, unknown>;
   private tuning: DeviceTuning | null = null;
   private panelSelf: PanelSelf | null = null;
   /** Lights whose new state is about to be told to the panels (the last state for a light wins), by mesh address (by name when there is none). */
@@ -81,6 +84,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   ) {
     const { settings, errors } = parseSettings(config as Record<string, unknown>);
     this.settings = settings;
+    this.rawConfig = config as Record<string, unknown>;
     for (const error of errors) this.log.error(`Settings: ${error}`);
 
     this.api.on('didFinishLaunching', () => {
@@ -102,6 +106,21 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
 
   configureAccessory(accessory: PlatformAccessory): void {
     this.accessories.set(accessory.UUID, accessory);
+  }
+
+  /** The rules follow config.json while the plugin runs (the settings page's Save), without a restart. */
+  private watchRules(): void {
+    const runner = this.rules;
+    const path = this.api.user?.configPath?.();
+    if (!runner || !path) return;
+    this.liveRules = new LiveRules({
+      path,
+      platform: PLATFORM_NAME,
+      startedWith: this.rawConfig,
+      apply: (rules) => runner.update(rules),
+      log: this.log,
+    });
+    this.liveRules.start();
   }
 
   private start(): void {
@@ -152,6 +171,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       } catch (err) {
         this.log.error(`Motion rules: couldn't start (${(err as Error).message}).`);
       }
+      this.watchRules();
     }
 
     if (panels.enabled) {
@@ -480,6 +500,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       }
     };
     if (this.refreshTimer) clearInterval(this.refreshTimer);
+    each(() => this.liveRules?.stop());
     each(() => this.rules?.stop());
     each(() => this.details?.stop());
     each(() => this.tuning?.stop());
