@@ -22,35 +22,37 @@ export interface BrilliantMotion {
 const norm = (s: string): string => s.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /**
- * For each switch address (a light has its switch's address): what the panels that answered say.
- * A light is left out ("unknown") unless exactly one of the plugin's switches has its Brilliant name
- * and at least one panel holds a record for a light of that name: a panel that doesn't hold the
- * switch says nothing about it, so no record is never taken to mean "off".
+ * For each light (it has its hosting switch's address): what the panels that answered say. A light is
+ * left out ("unknown") unless exactly one of the plugin's devices has the name of the switch hosting it
+ * and at least one panel holds a record for it: a panel that doesn't hold the light says nothing about
+ * it, so no record is never taken to mean "off". Records from an older panel helper (no `host`) are
+ * not used. A record that couldn't be read, or whose host switch has no clear name, makes the light
+ * unknown unless another record says it is ON; one with no host at all could be for any light, so then
+ * every light is unknown.
  */
 export function brilliantMotionFor(
   panels: ReadonlyArray<{ details?: Pick<PanelDetails, 'lightMotion'> | undefined }>,
-  switches: ReadonlyArray<{ address: number; brilliant?: string | null }>,
-  /** Every Brilliant name in the keys file, hidden and non-motion switches too, so a twin can't hide. */
-  allNames: readonly (string | null | undefined)[] = [],
+  devices: ReadonlyArray<{ address: number; brilliant?: string | null }>,
 ): Map<number, BrilliantMotion> {
   const out = new Map<number, BrilliantMotion>();
   const records = panels.flatMap((p) => p.details?.lightMotion ?? []);
   if (!records.length) return out;
+  if (records.some((r) => r.unreadable && !r.host)) return out;
   const count = new Map<string, number>();
-  const names = allNames.length ? allNames : switches.map((s) => s.brilliant);
-  for (const n of names) if (n) count.set(norm(n), (count.get(norm(n)) ?? 0) + 1);
-  for (const s of switches) {
-    if (!s.brilliant || count.get(norm(s.brilliant)) !== 1) continue;
-    const mine = records.filter((r) => norm(r.light) === norm(s.brilliant ?? ''));
+  for (const d of devices) if (d.brilliant) count.set(norm(d.brilliant), (count.get(norm(d.brilliant)) ?? 0) + 1);
+  for (const d of devices) {
+    if (!d.brilliant || count.get(norm(d.brilliant)) !== 1) continue;
+    const mine = records.filter((r) => r.host && norm(r.host) === norm(d.brilliant ?? ''));
     if (!mine.length) continue;
     const active = mine.filter((r) => (r.on || r.off) && !r.unreadable);
     // A record that couldn't be read might have been the active one: unless another says ON, unknown.
     if (!active.length && mine.some((r) => r.unreadable)) continue;
-    out.set(s.address, {
+    const secs = active.map((r) => r.seconds).filter((x): x is number => x !== null);
+    out.set(d.address, {
       active: active.length > 0,
       on: active.some((r) => r.on),
       off: active.some((r) => r.off),
-      seconds: active.length ? (Math.min(...active.map((r) => r.seconds ?? Infinity)) === Infinity ? null : Math.min(...active.map((r) => r.seconds ?? Infinity))) : null,
+      seconds: secs.length ? Math.min(...secs) : null,
       limited: active.length > 0 && active.every((r) => r.limited),
       windows: active.flatMap((r) => (r.window ? [r.window] : [])),
     });

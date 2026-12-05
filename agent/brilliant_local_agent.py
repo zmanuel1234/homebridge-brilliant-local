@@ -325,20 +325,23 @@ def _window_of(tr):
 
 
 def light_motion_of(mesh):
-    """Brilliant's own motion lighting, as the panel stores it (a read): for each switch whose
-    settings hold a "light_config:ble_mesh:<light id>" record, the light it controls (by its name
-    in the Brilliant app), whether motion turns it on and/or off, after how many seconds, and
-    whether a time window limits it. A record that can't be read cleanly, or whose light shares its
-    name with another light, is reported as `unreadable` (and counts as unknown, never as off); too
-    many records to report means nothing is reported at all. Names, true/false and one number."""
+    """Brilliant's own motion lighting, as the panel stores it (a read). Every mesh switch has two
+    entries under one id: its switch settings (`switch_config:<id>`, named as the switch is in the
+    Brilliant app) and its light (named as the light is). A switch's settings hold a
+    "light_config:ble_mesh:<light id>" record for each light its motion sensor controls; a light's id
+    is the id of the switch that hosts it. For each record: the switch it is stored under, the light's
+    name, the switch hosting the light (`host`), whether motion turns the light on and/or off, after how
+    many seconds, and the time window. A record that can't be read cleanly, or whose hosting switch has
+    no name or shares it with another switch, is reported as `unreadable` (it counts as unknown, never
+    as off); too many records to report means nothing is reported at all. Names, true/false, numbers."""
     peripherals = getattr(mesh, 'peripherals', None) or {}
-    names = {}
+    light_names, switch_names = {}, {}
     for pid, p in peripherals.items():
         m = re.search(r'[0-9a-f]{32}$', str(pid).lower())
         name = _display_name(p).strip()
-        if m and name and not str(pid).startswith('switch_config:'):
-            names.setdefault(m.group(0), name)
-    taken = [n.strip().lower() for n in names.values()]
+        if m and name:
+            (switch_names if str(pid).startswith('switch_config:') else light_names).setdefault(m.group(0), name)
+    taken = [n.lower() for n in switch_names.values()]
     out = []
     for pid in sorted(peripherals):
         if not str(pid).startswith('switch_config:'):
@@ -346,17 +349,20 @@ def light_motion_of(mesh):
         m = re.search(r'[0-9a-f]{32}$', str(pid).lower())
         if not m:
             continue
-        switch = names.get(m.group(0), '')
+        switch = switch_names.get(m.group(0)) or light_names.get(m.group(0), '')
         variables = getattr(peripherals[pid], 'variables', None) or {}
         for key in sorted(variables):
             if not str(key).startswith('light_config:'):
                 continue
             light_id = re.search(r'[0-9a-f]{32}$', str(key).lower())
             raw = str(getattr(variables[key], 'value', variables[key]))
-            light = names.get(light_id.group(0), '') if light_id else ''
+            lid = light_id.group(0) if light_id else ''
+            light = light_names.get(lid, '') or switch_names.get(lid, '')
             if not light:
                 continue
-            ambiguous = taken.count(light.strip().lower()) > 1
+            host = switch_names.get(lid, '')
+            ambiguous = not host or taken.count(host.lower()) > 1
+            base = {'switch': switch[:60], 'light': light[:60], 'host': host[:60]}
             try:
                 rec = _thrift_struct(base64.b64decode(raw + '=' * (-len(raw) % 4), validate=True))
                 on, off, seconds = rec.get(3), rec.get(4), rec.get(5)
@@ -366,10 +372,9 @@ def light_motion_of(mesh):
                 window = _window_of(rec.get(6))
             except Exception as e:
                 log.debug('light motion record not read: %r', e)
-                out.append({'switch': switch[:60], 'light': light[:60], 'on': False, 'off': False,
-                            'seconds': None, 'limited': False, 'window': None, 'unreadable': True})
+                out.append({**base, 'on': False, 'off': False, 'seconds': None, 'limited': False, 'window': None, 'unreadable': True})
                 continue
-            out.append({'switch': switch[:60], 'light': light[:60], 'on': on, 'off': off,
+            out.append({**base, 'on': on, 'off': off,
                         'seconds': seconds if 0 <= seconds <= 86400 else None, 'limited': limited, 'window': window,
                         **({'unreadable': True} if ambiguous else {})})
     return out if len(out) <= 300 else None
@@ -947,7 +952,7 @@ class FakeBus:
             'sensor': {'low': 14.0, 'high': 25.0, 'level': 7.0, 'levelOn': False, 'screen': True, 'lights': False},
             'temps': {'cpu': 39.0, 'faceplateMin': 34.4, 'faceplateMax': 41.9, 'modules': [{'name': 'Test Light', 'c': 44.3}, {'name': 'Test Lamp', 'c': 37.9}]},
             'meshLights': [{'name': 'Test Mesh', 'low': 20, 'high': 70, 'lowSet': True, 'highSet': True}],
-            'lightMotion': [{'switch': 'Test Mesh', 'light': 'Test Mesh', 'on': True, 'off': True, 'seconds': 300, 'limited': False, 'window': None}],
+            'lightMotion': [{'switch': 'Test Mesh', 'light': 'Test Mesh', 'host': 'Test Mesh', 'on': True, 'off': True, 'seconds': 300, 'limited': False, 'window': None}],
             'panelAll': [{'device': 'own', 'id': 'faceplate_peripheral', 'name': 'Faceplate', 'vars': [{'k': 'pir_motion_detection_low_threshold', 'v': '14', 's': False}]}],
             'meshAll': [{'device': 'ble_mesh', 'id': 'x1', 'name': 'Test Mesh', 'vars': [{'k': 'motion_low_threshold', 'v': '20', 's': True}]}],
         }
