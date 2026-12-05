@@ -387,72 +387,51 @@ def light_motion_of(mesh, own=None):
     return out if len(out) <= 300 else None
 
 
-def _ulid_forms(value):
-    """The ways a light's `ulid` might be written, as 32 lowercase hex digits (empty if it can't be one)."""
-    text = str(value).strip()
-    forms = set()
-    plain = re.sub(r'[^0-9a-fA-F]', '', text).lower()
-    if len(plain) == 32 and re.fullmatch(r'[0-9a-fA-F-]+', text):
-        forms.add(plain)
-    try:
-        raw = base64.b64decode(text + '=' * (-len(text) % 4), validate=True)
-        if len(raw) == 16:
-            forms.add(raw.hex())
-    except Exception:
-        pass
-    if len(text) == 26:  # a ULID: 26 characters of Crockford base32 (128 bits)
-        try:
-            n = 0
-            for ch in text.upper():
-                n = n * 32 + '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.index(ch)
-            if n < 1 << 128:
-                forms.add('%032x' % n)
-        except ValueError:
-            pass
-    return forms
+_HEX32 = re.compile(r'[0-9a-fA-F]{32}')
+
+
+def _light_key(key):
+    """What a `light_config:...` variable name says about the light, whatever its layout: ('own', the
+    panel light's peripheral id) when a part is `gangbox_peripheral_N`; ('mesh', the last 32-hex id) when
+    a part is `ble_mesh`; otherwise ('other', the first part that isn't an id, cut to plain characters)."""
+    parts = str(key).split(':')[1:]
+    ids = [x.lower() for x in parts if _HEX32.fullmatch(x)]
+    words = [x for x in parts if not _HEX32.fullmatch(x)]
+    for w in words:
+        if re.fullmatch(r'gangbox_peripheral_\d{1,3}', w):
+            return 'own', w
+    if 'ble_mesh' in words:
+        return 'mesh', ids[-1] if ids else ''
+    return 'other', re.sub(r'[^A-Za-z0-9_.-]', '', words[0])[:30] if words else ''
 
 
 def _panel_sensor_records(own, light_names, switch_names, taken):
-    """The records of the panel's own motion sensor: variables `light_config:<id>:<kind>` (or
-    `light_config:<kind>:<id>`) of its `motion_detection_config_peripheral`. A light of the panel itself
-    (kind gangbox_peripheral_N) is named by that peripheral's own name, or '(a light on this panel)'; a mesh
-    light (ble_mesh) by the names of the mesh. Read only."""
+    """The records of the panel's own motion sensor: variables `light_config:...` of its
+    `motion_detection_config_peripheral`, whatever the layout of the name (see _light_key). A light of the
+    panel itself is named by that peripheral's own name, a mesh light by the names of the mesh, and a light
+    of another kind (an external integration) as such; every record is reported, none is dropped. Read only."""
     peripherals = getattr(own, 'peripherals', None) or {}
     config = peripherals.get('motion_detection_config_peripheral')
     variables = getattr(config, 'variables', None) or {}
-    panel_lights = {}
-    for pid, p in peripherals.items():
-        if str(pid).startswith('gangbox_peripheral_'):
-            pv = getattr(p, 'variables', None) or {}
-            u = pv.get('ulid')
-            name = _display_name(p).strip()
-            if u is not None and name:
-                for form in _ulid_forms(getattr(u, 'value', u)):
-                    panel_lights.setdefault(form, name)
     norm = lambda t: ' '.join(str(t).split()).lower()
     out = []
     for key in sorted(variables):
         if not str(key).startswith('light_config:'):
             continue
-        parts = str(key).split(':')[1:]
-        ids = [x for x in parts if re.fullmatch(r'[0-9a-fA-F]{32}', x)]
-        kinds = [x for x in parts if not re.fullmatch(r'[0-9a-fA-F]{32}', x)]
-        kind = kinds[0] if kinds else ''
-        # A panel's own light is named by the key itself (`light_config:<panel id>:gangbox_peripheral_N`); a
-        # mesh light by its id, the last one in the key.
-        lid = (ids[-1] if kind == 'ble_mesh' else ids[0]).lower() if ids else ''
-        own_light = re.fullmatch(r'gangbox_peripheral_\d{1,3}', kind)
-        if kind == 'ble_mesh':
-            light = light_names.get(lid, '') or switch_names.get(lid, '')
-            host = switch_names.get(lid, '')
+        kind, word = _light_key(key)
+        host = ''
+        ambiguous = False
+        if kind == 'mesh':
+            light = light_names.get(word, '') or switch_names.get(word, '') or '(a light this panel does not list)'
+            host = switch_names.get(word, '')
             ambiguous = not host or taken.count(norm(host)) > 1
+        elif kind == 'own':
+            named = _display_name(peripherals[word]).strip() if word in peripherals else ''
+            light = named or '(a light on this panel)'
         else:
-            named = _display_name(peripherals[kind]).strip() if own_light and kind in peripherals else ''
-            light = named or panel_lights.get(lid, '')
-            host = ''
-            ambiguous = False
-        base = {'switch': '', 'light': (light or '(a light on this panel)' if kind != 'ble_mesh' else light or '(a light this panel does not list)')[:60], 'host': host[:60], 'panelSensor': True,
-                **({} if kind == 'ble_mesh' else {'panelLight': True})}
+            light = '(a light of another kind%s)' % (': ' + word if word else '')
+        base = {'switch': '', 'light': light[:60], 'host': host[:60], 'panelSensor': True,
+                **({} if kind == 'mesh' else {'panelLight': True})}
         raw = str(getattr(variables[key], 'value', variables[key]))
         try:
             rec = _thrift_struct(base64.b64decode(raw + '=' * (-len(raw) % 4), validate=True))

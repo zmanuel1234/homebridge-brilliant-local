@@ -1088,68 +1088,103 @@ class LightMotionTest(unittest.TestCase):
 
 
 class PanelSensorRecordsTest(LightMotionTest):
-    """The records of the panel's own motion sensor (stored on the panel's own device)."""
-    ULID = '01HZX3Y7K9M2N4P5Q6R7S8T9VW'
+    """The records of the panel's own motion sensor (stored on the panel's own device), for every kind of light."""
+    PANEL = '019c8d2364f00003a5f18a1bca165bc8'
 
-    def own(self, records, ulids):
+    def own(self, records, lights=()):
         peripherals = {'motion_detection_config_peripheral': periph(20)}
-        for n, (name, ulid) in enumerate(ulids):
-            peripherals['gangbox_peripheral_%d' % n] = periph(27, display_name=name, ulid=ulid)
+        for n, name in enumerate(lights):
+            peripherals['gangbox_peripheral_%d' % n] = periph(27, display_name=name)
         for key, value in records.items():
             peripherals['motion_detection_config_peripheral'].variables[key] = var(value)
         return NS(id='own', peripherals=peripherals)
 
-    def test_a_record_for_a_light_of_the_panel_is_named_by_its_ulid_in_any_written_form(self):
-        import base64
-        want = '%032x' % 0xabc123
-        record = _record(self.fields(True, False, 120))
-        forms = [want, '-'.join([want[:8], want[8:12], want[12:16], want[16:20], want[20:]]), base64.b64encode(bytes.fromhex(want)).decode()]
-        for form in forms:
-            own = self.own({'light_config:%s:gangbox_periph' % want: record}, [('Wall Light', 'x' * 5), ('Dining Light', form)])
-            got = [r for r in a.light_motion_of(self.mesh({}), own) if r.get('panelSensor')]
-            self.assertEqual(len(got), 1, form)
-            self.assertEqual((got[0]['light'], got[0]['on'], got[0]['off'], got[0]['seconds'], got[0]['switch'], got[0]['host']), ('Dining Light', True, False, 120, '', ''), form)
+    def read(self, own, mesh=None):
+        return [r for r in a.light_motion_of(mesh or self.mesh({}), own) if r.get('panelSensor')]
+
+    def rec(self, on=True, off=True, seconds=300, window=None):
+        return _record(self.fields(on, off, seconds, [(6, 12, window)] if window else []))
+
+    def test_key_layouts(self):
+        L = self.LID(3)
+        for key, want in {
+            'light_config:%s:gangbox_peripheral_1' % self.PANEL: ('own', 'gangbox_peripheral_1'),
+            'light_config:gangbox_peripheral_0:%s' % self.PANEL: ('own', 'gangbox_peripheral_0'),
+            'light_config:%s:ble_mesh:%s' % (self.PANEL, L): ('mesh', L),
+            'light_config:ble_mesh:%s' % L: ('mesh', L),
+            'light_config:%s:foo:gangbox_peripheral_2' % self.PANEL: ('own', 'gangbox_peripheral_2'),
+            'light_config:%s:kasa_plug:%s' % (self.PANEL, L): ('other', 'kasa_plug'),
+            'light_config:%s' % self.PANEL: ('other', ''),
+            'light_config:': ('other', ''),
+            'light_config:x y;z!:q': ('other', 'xyz'),
+        }.items():
+            self.assertEqual(a._light_key(key), want, key)
+
+    def test_a_light_of_the_panel_is_named_by_the_key(self):
+        got = self.read(self.own({'light_config:%s:gangbox_peripheral_1' % self.PANEL: self.rec(True, True, 300)}, ['Wall', 'Dining']))
+        self.assertEqual((got[0]['light'], got[0]['panelLight'], got[0]['host'], got[0]['on'], got[0]['off'], got[0]['seconds']), ('Dining', True, '', True, True, 300))
         self.assertEqual(sorted(got[0]), ['host', 'light', 'limited', 'off', 'on', 'panelLight', 'panelSensor', 'seconds', 'switch', 'window'])
+        # a peripheral this panel doesn't have, and one with a blank name
+        got = self.read(self.own({'light_config:%s:gangbox_peripheral_7' % self.PANEL: self.rec(), 'light_config:%s:gangbox_peripheral_0' % self.PANEL: self.rec()}, ['  ']))
+        self.assertEqual([r['light'] for r in got], ['(a light on this panel)'] * 2)
 
-    def test_a_panel_light_is_named_by_the_key_itself(self):
-        own = self.own({'light_config:%032x:gangbox_peripheral_1' % 9: _record(self.fields(True, True, 300))}, [('Wall Light', 'u0'), ('Dining Light', 'u1')])
-        got = [r for r in a.light_motion_of(self.mesh({}), own) if r.get('panelSensor')]
-        self.assertEqual((got[0]['light'], got[0]['panelLight'], got[0]['host']), ('Dining Light', True, ''))
-        own = self.own({'light_config:%032x:gangbox_peripheral_7' % 9: _record(self.fields(True, True, 300))}, [('Wall Light', 'u0')])
-        got = [r for r in a.light_motion_of(self.mesh({}), own) if r.get('panelSensor')]
-        self.assertEqual(got[0]['light'], '(a light on this panel)')
+    def test_b_a_mesh_light_is_named_by_the_mesh_and_hosted_by_its_switch(self):
+        for key in ('light_config:ble_mesh:' + self.LID(3), 'light_config:%s:ble_mesh:%s' % (self.PANEL, self.LID(3))):
+            got = self.read(self.own({key: self.rec(True, False, 120)}))
+            self.assertEqual((got[0]['light'], got[0]['host'], 'panelLight' in got[0], bool(got[0].get('unreadable')), got[0]['off']), ('Hall Light', 'Hall Switch', False, False, False), key)
 
-    def test_a_mesh_light_key_with_the_panels_id_first_uses_the_last_id(self):
-        own = self.own({'light_config:%032x:ble_mesh:%s' % (9, self.LID(3)): _record(self.fields(True, True, 300))}, [])
-        got = [r for r in a.light_motion_of(self.mesh({}), own) if r.get('panelSensor')]
-        self.assertEqual((got[0]['light'], got[0]['host']), ('Hall Light', 'Hall Switch'))
-
-    def test_a_ulid_written_as_26_characters_is_read_too(self):
-        n = 0
-        for ch in self.ULID:
-            n = n * 32 + '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.index(ch)
-        own = self.own({'light_config:%032x:gangbox_periph' % n: _record(self.fields(True, True, 60))}, [('Hall Wall', self.ULID)])
-        got = [r for r in a.light_motion_of(self.mesh({}), own) if r.get('panelSensor')]
-        self.assertEqual(got[0]['light'], 'Hall Wall')
-
-    def test_a_light_that_cannot_be_matched_is_still_listed(self):
-        own = self.own({'light_config:%032x:gangbox_periph' % 7: _record(self.fields(True, True, 60))}, [('Hall Wall', 'nothing like an id')])
-        got = [r for r in a.light_motion_of(self.mesh({}), own) if r.get('panelSensor')]
-        self.assertEqual((got[0]['light'], got[0]['on'], bool(got[0].get('unreadable'))), ('(a light on this panel)', True, False))
-
-    def test_a_mesh_light_is_named_by_the_mesh_and_hosted_by_its_switch(self):
-        own = self.own({'light_config:ble_mesh:' + self.LID(3): _record(self.fields(True, True, 300))}, [])
-        got = [r for r in a.light_motion_of(self.mesh({}), own) if r.get('panelSensor')]
-        self.assertEqual((got[0]['light'], got[0]['host'], bool(got[0].get('unreadable')), 'panelLight' in got[0]), ('Hall Light', 'Hall Switch', False, False))
-
-    def test_a_bad_record_is_unreadable_and_nothing_is_added_without_the_panel_device_or_config(self):
-        own = self.own({'light_config:%032x:gangbox_periph' % 7: 'not base64!'}, [])
-        got = [r for r in a.light_motion_of(self.mesh({}), own) if r.get('panelSensor')]
+    def test_b_a_mesh_light_the_panel_does_not_list_or_whose_switch_has_no_clear_name_is_unreadable(self):
+        got = self.read(self.own({'light_config:ble_mesh:' + self.LID(99): self.rec()}))
+        self.assertEqual((got[0]['light'], bool(got[0].get('unreadable'))), ('(a light this panel does not list)', True))
+        names = dict(self.NAMES)
+        names[9] = ('Other light', 'Hall Switch')
+        got = self.read(self.own({'light_config:ble_mesh:' + self.LID(3): self.rec()}), self.mesh({}, names))
         self.assertTrue(got[0].get('unreadable'))
-        self.assertTrue(got[0].get('panelLight'))
-        self.assertEqual(a.light_motion_of(self.mesh({}), NS(id='own', peripherals={})), [])
-        self.assertEqual(a.light_motion_of(self.mesh({}), None), [])
-        self.assertEqual(a.light_motion_of(self.mesh({}), NS(id='own')), [])
+
+    def test_c_a_light_of_another_kind_is_reported_not_dropped(self):
+        got = self.read(self.own({'light_config:%s:kasa_plug:%s' % (self.PANEL, self.LID(5)): self.rec(True, True, 60), 'light_config:%s' % self.PANEL: self.rec()}))
+        self.assertEqual([(r['light'], r['panelLight'], r['on']) for r in got], [('(a light of another kind)', True, True), ('(a light of another kind: kasa_plug)', True, True)])
+
+    def test_d_several_lights_for_one_panel_sensor_each_have_their_own_record(self):
+        keys = {
+            'light_config:%s:gangbox_peripheral_0' % self.PANEL: self.rec(True, True, 60),
+            'light_config:%s:gangbox_peripheral_1' % self.PANEL: self.rec(True, False, 120, _window(28800, 82800)),
+            'light_config:%s:ble_mesh:%s' % (self.PANEL, self.LID(1)): self.rec(False, False, 600),
+            'light_config:%s:kasa_plug:%s' % (self.PANEL, self.LID(5)): self.rec(True, True, 30),
+        }
+        got = {r['light']: r for r in self.read(self.own(keys, ['Wall', 'Dining']))}
+        self.assertEqual(sorted(got), ['(a light of another kind: kasa_plug)', 'Dining', 'Porch Light', 'Wall'])
+        self.assertEqual((got['Dining']['off'], got['Dining']['limited'], got['Dining']['seconds']), (False, True, 120))
+        self.assertEqual((got['Porch Light']['host'], got['Porch Light']['on'], got['Porch Light']['off']), ('Porch Switch', False, False))
+        self.assertTrue(got['Dining']['window'])
+
+    def test_e_one_switch_with_two_lights_has_a_record_for_each(self):
+        mesh = self.mesh({(4, 1): self.rec(True, True, 600), (4, 3): self.rec(True, True, 300)})
+        got = [(r['switch'], r['light']) for r in a.light_motion_of(mesh, None)]
+        self.assertEqual(sorted(got), [('Entry Switch', 'Hall Light'), ('Entry Switch', 'Porch Light')])
+
+    def test_f_the_switches_and_the_panel_sensor_are_read_together(self):
+        mesh = self.mesh({(4, 1): self.rec(True, True, 600)})
+        own = self.own({'light_config:%s:gangbox_peripheral_0' % self.PANEL: self.rec(True, True, 60)}, ['Wall'])
+        got = a.light_motion_of(mesh, own)
+        self.assertEqual([(r['switch'], r['light'], bool(r.get('panelSensor'))) for r in got], [('Entry Switch', 'Porch Light', False), ('', 'Wall', True)])
+
+    def test_odd_data_never_breaks_the_switches_records(self):
+        mesh = self.mesh({(4, 1): self.rec(True, True, 600)})
+        for odd in (None, NS(), NS(peripherals=None), NS(peripherals={}), NS(peripherals={'motion_detection_config_peripheral': NS()}),
+                    NS(peripherals={'motion_detection_config_peripheral': NS(variables={'light_config:x': NS()}), 'gangbox_peripheral_0': None})):
+            got = a.light_motion_of(mesh, odd)
+            self.assertEqual(got[0]['light'], 'Porch Light', repr(odd))
+        self.assertEqual(self.read(self.own({'light_config:%s:gangbox_peripheral_0' % self.PANEL: 'not base64!'}, ['Wall']))[0]['unreadable'], True)
+        self.assertEqual(self.read(self.own({'something_else': 'x', 'light_config_x': 'y'})), [])
+
+    def test_many_records_are_all_reported_up_to_the_limit_and_none_above_it(self):
+        keys = {'light_config:%s:kasa_%d' % (self.PANEL, i): self.rec() for i in range(40)}
+        self.assertEqual(len(self.read(self.own(keys))), 40)
+        keys = {'light_config:%s:kasa_%d' % (self.PANEL, i): self.rec() for i in range(310)}
+        self.assertIsNone(a.light_motion_of(self.mesh({}), self.own(keys)))
+
+
 
 
 if __name__ == '__main__':

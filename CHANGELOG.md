@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.61 - 2026-12-05
+
+- **Every record under a panel's own motion sensor is listed, whatever the light.** The panel helper reads the name of a record's key in any layout: a light of the panel itself, a mesh light (the panel's id may come first), or a light of another kind (such as an external integration, listed as "a light of another kind: <kind>"). None is dropped, and a record that can't be read stays "can't tell", never "off". **Update the panel helper on each panel** (Setup tab).
+
 ## 0.2.0-beta.60 - 2026-12-05
 
 - **A panel's own light is named correctly in the Rules tab list of Brilliant's own motion lighting.** A record stored under a panel's own motion sensor names the panel's light in its key, so the light's name is read from there ("(a light on this panel)" showed in beta.59). **Update the panel helper on each panel** (Setup tab).
