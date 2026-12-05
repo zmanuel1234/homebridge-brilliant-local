@@ -1342,6 +1342,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
         const own = r.host && norm(r.host) === norm(sw);
         const target = 'light "' + r.light + '"' + (r.host && !own ? ' (on switch "' + r.host + '")' : '');
         const what = r.unreadable ? "can't tell (the record couldn't be read, or the light's switch has no clear name)"
+          : !r.host ? "can't tell (the panel helper is older than beta.54: update it on the Setup tab)"
           : !active ? 'off (the stored default)'
             : 'ON: motion turns it on' + (r.on && r.off ? ' and off' : r.off ? ' (off only)' : '') + (r.seconds ? ', off after ' + Math.round(r.seconds / 6) / 10 + ' min' : '') + (r.limited && !r.window ? ', only in a time window (hours not read)' : '') + windowText({ windows: r.window ? [r.window] : [] });
         wrap.append(el('div', { class: active ? 'text-danger ms-3' : 'bl-muted ms-3', text: target + ': ' + what }));

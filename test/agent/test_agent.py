@@ -1060,6 +1060,20 @@ class LightMotionTest(unittest.TestCase):
         self.assertTrue(got[0].get('unreadable'))
         self.assertEqual(got[0]['host'], '')
 
+    def test_a_record_for_a_light_this_panel_cannot_name_is_kept_as_unreadable(self):
+        mesh = self.mesh({(4, 1): _record(self.fields(True, True, 300))})
+        mesh.peripherals['switch_config:' + self.LID(4)].variables['light_config:ble_mesh:' + self.LID(99)] = var(_record(self.fields(True, True, 300)))
+        got = [r for r in a.light_motion_of(mesh) if r['host'] == '']
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0]['unreadable'])
+
+    def test_names_that_differ_only_in_spacing_or_case_are_the_same_name(self):
+        names = dict(self.NAMES)
+        names[9] = ('Other light', 'hallway   LIVING')
+        got = a.light_motion_of(self.mesh({(4, 1): _record(self.fields(True, True, 300))}, names))
+        self.assertTrue(got[0].get('unreadable'))
+        self.assertEqual(got[0]['host'], 'Hallway Living')
+
     def test_too_many_records_report_nothing(self):
         mesh = self.mesh({(1, 1): _record(self.fields(True, True, 300))})
         k = 'switch_config:' + self.LID(1)

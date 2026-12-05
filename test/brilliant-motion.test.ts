@@ -66,6 +66,12 @@ test('brilliant motion: a record that could not be read makes it unknown unless 
   assert.equal(two.get(2)?.seconds, 300, 'the shortest of the active timeouts');
 });
 
+test('brilliant motion: one panel unable to place a record makes every light unknown, whatever another panel says', () => {
+  const lost = rec('Hallway Entrance', '(a light this panel does not list)', '', false, 0, { seconds: null, unreadable: true });
+  const m = brilliantMotionFor([{ details: { lightMotion: [lost] } }, { details: { lightMotion: records } }], devices);
+  assert.equal(m.size, 0);
+});
+
 test('brilliant motion: the panel\'s answer is checked', () => {
   const base = { sensor: { low: 1, high: 2, level: 3 }, temps: { modules: [] } };
   const d = parsePanelDetails({ ...base, lightMotion: [...records, { light: '' }, { light: 'x', on: 'yes', off: true }, 7, null, { light: 'Z', on: true, off: false, seconds: 1e9, limited: 'x' }] });

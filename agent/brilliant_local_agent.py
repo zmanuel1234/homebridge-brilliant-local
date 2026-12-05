@@ -341,7 +341,8 @@ def light_motion_of(mesh):
         name = _display_name(p).strip()
         if m and name:
             (switch_names if str(pid).startswith('switch_config:') else light_names).setdefault(m.group(0), name)
-    taken = [n.lower() for n in switch_names.values()]
+    norm = lambda t: ' '.join(str(t).split()).lower()
+    taken = [norm(n) for n in switch_names.values()]
     out = []
     for pid in sorted(peripherals):
         if not str(pid).startswith('switch_config:'):
@@ -358,11 +359,10 @@ def light_motion_of(mesh):
             raw = str(getattr(variables[key], 'value', variables[key]))
             lid = light_id.group(0) if light_id else ''
             light = light_names.get(lid, '') or switch_names.get(lid, '')
-            if not light:
-                continue
             host = switch_names.get(lid, '')
-            ambiguous = not host or taken.count(host.lower()) > 1
-            base = {'switch': switch[:60], 'light': light[:60], 'host': host[:60]}
+            # A record for a light this panel can't name is kept, as unreadable: it might be the active one.
+            ambiguous = not host or taken.count(norm(host)) > 1
+            base = {'switch': switch[:60], 'light': (light or '(a light this panel does not list)')[:60], 'host': host[:60]}
             try:
                 rec = _thrift_struct(base64.b64decode(raw + '=' * (-len(raw) % 4), validate=True))
                 on, off, seconds = rec.get(3), rec.get(4), rec.get(5)
