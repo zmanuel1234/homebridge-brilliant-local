@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.55 - 2026-12-05
+
+- **The radio service now recovers by itself from a hung USB Bluetooth adapter.** A USB adapter can stop answering without leaving the USB bus (the kernel logs `command tx timeout` again and again); the service kept going for minutes, with every send failing, until the adapter dropped off by itself. Now, when 5 commands in a row get no answer (about 5 seconds), the service stops with a status that names the adapter, and a small root-owned script re-plugs that USB adapter in software (a USB port reset, then its drivers are unbound and bound again) before systemd restarts the service. It does this only for a USB adapter the service itself was using, at most once a minute and five times in ten minutes, and does nothing for a built-in adapter. A built-in adapter that stops answering is now also restarted after about 5 seconds of silence, instead of carrying on. **Run the radio service command again** (Setup tab) for this: it installs the script and adds one line to the service file.
+
 ## 0.2.0-beta.54 - 2026-12-05
 
 - **Brilliant's own motion lighting is now matched to the right switches and lights.** The panel keeps two entries per switch: the switch itself (named as the switch is in the app, e.g. "Hall Entrance") and its light (named as the light is, e.g. "Hall"). The panel helper used the light's name where it said "switch", so records for switches whose name differs from their light's never matched ("can't tell"). It now reads the switch's own name, the light's name and the switch that hosts the light, and the plugin matches a record to a light by the hosting switch's name. **Update the panel helper on each panel** (Setup tab) for this; an older helper's records are ignored (shown as "can't tell", never "off"). A record with no clear hosting switch, or whose switch name is shared by two switches, is "can't tell".

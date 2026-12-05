@@ -238,5 +238,191 @@ class AdapterTest(unittest.TestCase):
         self.assertIn('built-in', logs[0])
 
 
-if __name__ == '__main__':
-    unittest.main()
+
+class Watchdog(unittest.TestCase):
+    """A hung adapter (every command unanswered) makes the helper exit, asking for a re-plug."""
+
+    def radio_with_dead_controller(self):
+        hci, controller = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)  # nobody answers
+        radio = r.Radio(hci, lambda text: None, interval_ms=30, advertise_ms=20)
+        threading.Thread(target=radio.reader, daemon=True).start()
+        hci.settimeout(0.2)
+        self.exits = []
+        radio.fatal = lambda why, replug=False: self.exits.append((why, replug))
+        return radio, controller
+
+    def test_exit_status_names_the_adapter_to_replug(self):
+        self.assertEqual(r.exit_status(1, True), 11)
+        self.assertEqual(r.exit_status(0, True), 10)
+        self.assertEqual(r.exit_status(9, True), 19)
+        self.assertEqual(r.exit_status(1, False), 3)
+        self.assertEqual(r.exit_status(None, True), 3, 'a built-in adapter is only restarted')
+        self.assertEqual(r.exit_status(10, True), 3)
+
+    def test_five_unanswered_commands_in_a_row_ask_for_a_replug(self):
+        radio, controller = self.radio_with_dead_controller()
+        for _ in range(4):
+            self.assertIsNone(radio.command(r.OCF_SET_ADV_DATA, b'\x00', timeout=0.05))
+        self.assertEqual(self.exits, [])
+        radio.command(r.OCF_SET_ADV_DATA, b'\x00', timeout=0.05)
+        self.assertEqual(len(self.exits), 1)
+        self.assertTrue(self.exits[0][1], 'asks for a re-plug')
+        self.assertIn('5 commands in a row', self.exits[0][0])
+        controller.close()
+
+    def test_an_answer_in_between_starts_the_count_again(self):
+        hci, controller = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        mode = {'answer': False}
+
+        def controller_loop():
+            while True:
+                try:
+                    p = controller.recv(300)
+                except OSError:
+                    return
+                if not p:
+                    return
+                if mode['answer'] and p[0] == r.PKT_COMMAND:
+                    opcode = struct.unpack('<H', p[1:3])[0]
+                    controller.send(bytes([r.PKT_EVENT, r.EV_COMMAND_COMPLETE, 4, 1]) + struct.pack('<H', opcode) + b'\x00')
+
+        threading.Thread(target=controller_loop, daemon=True).start()
+        hci.settimeout(0.2)
+        radio = r.Radio(hci, lambda text: None)
+        threading.Thread(target=radio.reader, daemon=True).start()
+        exits = []
+        radio.fatal = lambda why, replug=False: exits.append(why)
+        for _ in range(4):
+            radio.command(r.OCF_SET_ADV_DATA, b'\x00', timeout=0.05)
+        mode['answer'] = True
+        self.assertEqual(radio.command(r.OCF_SET_ADV_DATA, b'\x00', timeout=1), 0)
+        mode['answer'] = False
+        for _ in range(4):
+            radio.command(r.OCF_SET_ADV_DATA, b'\x00', timeout=0.05)
+        self.assertEqual(exits, [])
+        radio.command(r.OCF_SET_ADV_DATA, b'\x00', timeout=0.05)
+        self.assertEqual(len(exits), 1)
+
+    def test_a_refusal_is_an_answer_not_silence(self):
+        hci, controller = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        fake = r.FakeController(controller)
+        fake.start()
+        hci.settimeout(0.2)
+        radio = r.Radio(hci, lambda text: None)
+        threading.Thread(target=radio.reader, daemon=True).start()
+        exits = []
+        radio.fatal = lambda why, replug=False: exits.append(why)
+        for _ in range(20):
+            self.assertEqual(radio.command(r.OCF_SET_ADV_DATA, b'\x00'), 0)
+        self.assertEqual(exits, [])
+        self.assertEqual(radio.silent, 0)
+
+
+class ReplugScript(unittest.TestCase):
+    """tools/replug-usb-bluetooth.sh, with a fake /sys: what it toggles, and what it leaves alone."""
+
+    script = os.path.join(os.path.dirname(__file__), '..', '..', 'tools', 'replug-usb-bluetooth.sh')
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.cls = os.path.join(self.root, 'class')
+        os.makedirs(self.cls)
+        self.stamp = os.path.join(self.root, 'stamp')
+
+    def adapter(self, name, where, with_device=True):
+        """hciN linked into a device tree; the USB device (where's last-but-one folder) has the files."""
+        iface = os.path.join(self.root, 'devices', where)
+        target = os.path.join(iface, 'bluetooth', name)
+        os.makedirs(target)
+        os.symlink(target, os.path.join(self.cls, name))
+        usbdev = os.path.dirname(iface)
+        if with_device:
+            with open(os.path.join(iface, 'authorized'), 'w') as f:  # an interface has one too, but no idVendor
+                f.write('1\n')
+            for name, text in (('authorized', '1\n'), ('idVendor', '0a12\n')):
+                with open(os.path.join(usbdev, name), 'w') as f:
+                    f.write(text)
+        return usbdev
+
+    def authorized(self, usbdev):
+        with open(os.path.join(usbdev, 'authorized')) as f:
+            return f.read().strip()
+
+    def run_script(self, status):
+        import subprocess
+        env = dict(os.environ, BRILLIANT_SYS_BLUETOOTH=self.cls, BRILLIANT_REPLUG_HISTORY=self.stamp)
+        env.pop('EXIT_STATUS', None)
+        if status is not None:
+            env['EXIT_STATUS'] = str(status)
+        return subprocess.run(['sh', self.script], env=env, capture_output=True, text=True, timeout=20)
+
+    def test_replugs_the_usb_adapter_the_status_names(self):
+        usbdev = self.adapter('hci2', 'platform/usb1/1-1/1-1.3/1-1.3:1.0')
+        out = self.run_script(12)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.authorized(usbdev), '1', 'switched off, then on again')
+        self.assertIn('re-plugging the USB Bluetooth adapter hci2', out.stdout)
+        self.assertTrue(os.path.exists(self.stamp))
+        self.assertEqual(self.authorized(os.path.join(usbdev, '1-1.3:1.0')), '1', 'the interface is left as it was')
+
+    def test_the_two_writes_are_0_then_1(self):
+        usbdev = self.adapter('hci1', 'platform/usb1/1-1/1-1.3/1-1.3:1.0')
+        authorized = os.path.join(usbdev, 'authorized')
+        os.remove(authorized)
+        os.mkfifo(authorized)  # a pipe shows the writes in order
+        import subprocess
+        env = dict(os.environ, BRILLIANT_SYS_BLUETOOTH=self.cls, BRILLIANT_REPLUG_HISTORY=self.stamp, EXIT_STATUS='11')
+        proc = subprocess.Popen(['sh', self.script], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        seen = []
+
+        def read_two():
+            for _ in range(2):
+                with open(authorized) as f:
+                    seen.append(f.read().strip())
+
+        reader = threading.Thread(target=read_two, daemon=True)
+        reader.start()
+        reader.join(15)
+        proc.kill()
+        proc.wait(timeout=20)
+        proc.stdout.close()
+        proc.stderr.close()
+        self.assertEqual(seen, ['0', '1'])
+
+    def test_does_nothing_unless_the_status_asks(self):
+        usbdev = self.adapter('hci2', 'platform/usb1/1-1/1-1.3/1-1.3:1.0')
+        for status in (None, '', 0, 1, 3, 9, 20, 100, 'TERM', '1x', '1 '):
+            out = self.run_script(status)
+            self.assertEqual(out.returncode, 0)
+            self.assertEqual(out.stdout, '', 'status %r' % (status,))
+        self.assertFalse(os.path.exists(self.stamp))
+        self.assertEqual(self.authorized(usbdev), '1')
+
+    def test_leaves_a_built_in_adapter_and_a_missing_one_alone(self):
+        self.adapter('hci0', 'platform/soc/serial0/serial0-0', with_device=False)
+        self.assertEqual(self.run_script(10).stdout, '', 'a built-in adapter is only restarted')
+        self.assertEqual(self.run_script(15).stdout, '', 'no such adapter')
+        self.assertFalse(os.path.exists(self.stamp))
+
+    def test_never_twice_in_a_minute(self):
+        self.adapter('hci1', 'platform/usb1/1-1/1-1.3/1-1.3:1.0')
+        self.assertIn('re-plugging', self.run_script(11).stdout)
+        again = self.run_script(11)
+        self.assertNotIn('re-plugging', again.stdout)
+        self.assertIn('not again', again.stdout)
+
+    def test_not_more_than_five_in_ten_minutes(self):
+        self.adapter('hci1', 'platform/usb1/1-1/1-1.3/1-1.3:1.0')
+        now = int(time.time())
+        with open(self.stamp, 'w') as f:
+            f.write(''.join('%d\n' % (now - 100 - 60 * i) for i in reversed(range(5))))
+        self.assertIn('not again', self.run_script(11).stdout)
+        with open(self.stamp, 'w') as f:
+            f.write(''.join('%d\n' % (now - 100 - 60 * i) for i in reversed(range(4))))
+        self.assertIn('re-plugging', self.run_script(11).stdout)
+
+    def test_a_clock_that_jumped_does_not_block_it(self):
+        self.adapter('hci1', 'platform/usb1/1-1/1-1.3/1-1.3:1.0')
+        with open(self.stamp, 'w') as f:
+            f.write('%d\n' % (int(time.time()) + 100000))
+        self.assertIn('re-plugging', self.run_script(11).stdout)

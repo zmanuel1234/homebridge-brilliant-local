@@ -16,7 +16,8 @@
 #      file that Homebridge's user, or a plugin running as that user, could change;
 #   2. writes /etc/systemd/system/brilliant-mesh-radio.service from the text below (not from a
 #      file in the plugin's folder): the helper runs as that user, with only the two Bluetooth
-#      permissions it needs, in a tight sandbox;
+#      permissions it needs, in a tight sandbox (the re-plug script runs as root after it stops,
+#      and only acts when the helper says its USB adapter stopped answering);
 #   3. starts it, and waits for its socket.
 set -eu
 dir="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,6 +43,8 @@ case "$group" in
 esac
 
 source="$dir/helper/brilliant_mesh_radio.py"
+replug_source="$dir/tools/replug-usb-bluetooth.sh"
+[ -f "$replug_source" ] || { echo "$replug_source is missing: reinstall the plugin." >&2; exit 1; }
 [ -f "$source" ] || { echo "$source is missing: reinstall the plugin." >&2; exit 1; }
 python="$(command -v python3 || true)"
 [ -n "$python" ] || { echo "python3 is missing: sudo apt install python3" >&2; exit 1; }
@@ -56,6 +59,8 @@ lib=/usr/local/lib/brilliant-mesh
 install -d -m 755 -o root -g root "$lib"
 install -m 644 -o root -g root "$source" "$lib/brilliant_mesh_radio.py.new"
 mv "$lib/brilliant_mesh_radio.py.new" "$lib/brilliant_mesh_radio.py"
+install -m 755 -o root -g root "$replug_source" "$lib/replug-usb-bluetooth.sh.new"
+mv "$lib/replug-usb-bluetooth.sh.new" "$lib/replug-usb-bluetooth.sh"
 
 # 2. The service
 unit=/etc/systemd/system/brilliant-mesh-radio.service
@@ -71,6 +76,8 @@ Wants=bluetooth.service
 User=$user
 Group=$group
 ExecStart=$python $lib/brilliant_mesh_radio.py --socket /run/brilliant-mesh/radio.sock --hci $adapter
+# As root (the +), unsandboxed, after each stop: re-plugs a USB adapter that hung (see the script)
+ExecStopPost=+$lib/replug-usb-bluetooth.sh
 RuntimeDirectory=brilliant-mesh
 RuntimeDirectoryMode=0750
 UMask=0007
