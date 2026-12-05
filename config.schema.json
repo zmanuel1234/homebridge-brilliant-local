@@ -222,6 +222,11 @@
                   "description": "By hand means anything but these rules: the wall switch, Home, the Brilliant app, a scene.",
                   "type": "boolean"
                 },
+                "preview": {
+                  "title": "Preview only: say what this rule would do, switch nothing",
+                  "description": "The log and the Rules tab show what it would have done and when. Brilliant's own motion lighting can stay on for this light meanwhile.",
+                  "type": "boolean"
+                },
                 "profiles": {
                   "title": "When motion switches it on",
                   "description": "The first profile whose sensor saw motion and whose time is now applies.",
@@ -480,6 +485,7 @@
             "motionRules.rules[].mode",
             "motionRules.rules[].holdMinutes",
             "motionRules.rules[].offAfterManual",
+            "motionRules.rules[].preview",
             {
               "key": "motionRules.rules[].profiles",
               "type": "array",

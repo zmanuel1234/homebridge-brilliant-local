@@ -295,7 +295,7 @@
   }
   /** One field of a rule; an empty box means "the default" (the field is taken out). */
   function setRuleField(config, i, key, value) {
-    if (['light', 'mode', 'holdMinutes', 'offAfterManual'].indexOf(key) < 0) throw new Error('not a rule setting');
+    if (['light', 'mode', 'holdMinutes', 'offAfterManual', 'preview'].indexOf(key) < 0) throw new Error('not a rule setting');
     var r = ruleAt(config, i);
     if (value === '' || value === null || value === undefined) delete r[key];
     else r[key] = key === 'holdMinutes' ? Number(value) : value;

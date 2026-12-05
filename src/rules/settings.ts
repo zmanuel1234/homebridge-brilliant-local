@@ -26,6 +26,8 @@ export interface LightRuleSetting {
   mode: LightMode;
   holdMinutes: number;
   offAfterManual: boolean;
+  /** Preview only: the rule says what it would do and switches nothing. */
+  preview: boolean;
   profiles: ProfileSetting[];
 }
 
@@ -129,7 +131,7 @@ function rule(raw: unknown, at: string, errors: string[]): LightRuleSetting | nu
     errors.push(`${at}: a rule needs at least one profile (the sensors that switch the light on, and when)`);
     return null;
   }
-  return { light, mode, holdMinutes, offAfterManual: raw.offAfterManual === true, profiles };
+  return { light, mode, holdMinutes, offAfterManual: raw.offAfterManual === true, preview: raw.preview === true, profiles };
 }
 
 export function parseMotionRules(raw: unknown, errors: string[]): MotionRulesSettings {
@@ -249,7 +251,7 @@ export function resolveRules(settings: MotionRulesSettings, dir: Directory): Res
     }
     seen.add(light.address);
     const name = dir.lights.find((l) => l.address === light.address)?.name ?? String(r.light);
-    rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, profiles });
+    rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, preview: r.preview, profiles });
   });
   return { rules, problems };
 }

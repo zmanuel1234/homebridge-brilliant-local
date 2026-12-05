@@ -154,7 +154,7 @@ export class MotionRulesRunner {
     if (this.engine) {
       this.engine.setRules(rules);
       this.publish();
-      log.info(`Motion rules: ${rules.length} light(s): ${rules.map((r) => r.name).join(', ')}.`);
+      log.info(`Motion rules: ${rules.length} light(s): ${this.describe(rules)}.`);
       return;
     }
     const names = new Map<number, string>();
@@ -208,9 +208,14 @@ export class MotionRulesRunner {
 
     this.publish();
     log.info(
-      `Motion rules: ${rules.length} light(s): ${rules.map((r) => r.name).join(', ')}. ` +
-        "Brilliant's own motion lighting should be off for these lights, or both will switch them.",
+      `Motion rules: ${rules.length} light(s): ${this.describe(rules)}. ` +
+        (rules.some((r) => r.preview !== true) ? "Brilliant's own motion lighting should be off for the lights that aren't preview only, or both will switch them." : 'Preview only: nothing is switched.'),
     );
+  }
+
+  /** The rules' lights for the log, with "(preview)" after those that only say what they would do. */
+  private describe(rules: Array<{ name: string; preview?: boolean }>): string {
+    return rules.map((r) => (r.preview === true ? `${r.name} (preview)` : r.name)).join(', ');
   }
 
   /** Once per light that has a rule: the panels say Brilliant's own motion lighting is on for it too. */
@@ -220,7 +225,9 @@ export class MotionRulesRunner {
       const b = now.get(rule.light);
       if (!b) continue;
       if (!b.active) this.warnedBrilliant.delete(rule.light);
-      else if (!this.warnedBrilliant.has(rule.light)) {
+      if (rule.preview) continue; // a preview rule switches nothing: both can run side by side
+      if (!b.active) continue;
+      if (!this.warnedBrilliant.has(rule.light)) {
         this.warnedBrilliant.add(rule.light);
         this.o.log.warn(
           `Motion rules: Brilliant's own motion lighting is still on for "${rule.name}" (motion turns it ${b.on && b.off ? 'on and off' : b.on ? 'on' : 'off'}${b.seconds ? `, off after ${Math.round(b.seconds / 6) / 10} min` : ''}). Turn it off in the Brilliant app, or Brilliant and these rules will both switch this light.`,
@@ -276,7 +283,7 @@ export class MotionRulesRunner {
       enabled: settings.enabled,
       lights,
       sensors,
-      rules: this.status().map((r) => ({ light: r.light, name: r.name, on: r.on, waiting: r.waitingForQuiet, lastDecision: r.lastDecision, warning: r.warning })),
+      rules: this.status().map((r) => ({ light: r.light, name: r.name, on: r.on, waiting: r.waitingForQuiet, lastDecision: r.lastDecision, preview: r.preview, activity: r.activity, warning: r.warning })),
       records: [...records],
       brilliant: [...brilliantNow].map(([light, b]) => ({ light, ...b })),
       problems: this.problems,
