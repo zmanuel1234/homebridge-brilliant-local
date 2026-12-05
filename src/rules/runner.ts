@@ -70,7 +70,7 @@ export class MotionRulesRunner {
   private lastPublished = '';
   private lastPublishedAt = 0;
   private settings: MotionRulesSettings;
-  private ruleNames: string[] = [];
+  private ruleLights = new Map<number, string>();
 
   constructor(private readonly o: RunnerOptions) {
     this.settings = o.settings;
@@ -90,11 +90,19 @@ export class MotionRulesRunner {
    */
   update(settings: MotionRulesSettings): void {
     if (this.stopped || JSON.stringify(settings) === JSON.stringify(this.settings)) return;
-    const before = this.ruleNames;
+    const before = this.ruleLights;
+    const previous = this.settings;
     this.settings = settings;
-    this.apply();
-    const removed = before.filter((n) => !this.ruleNames.includes(n));
-    if (removed.length) this.o.log.info(`Motion rules: no rule for ${removed.join(', ')} any more: ${removed.length === 1 ? 'it is' : 'they are'} left as ${removed.length === 1 ? 'it is' : 'they are'}.`);
+    try {
+      this.apply();
+    } catch (err) {
+      this.settings = previous; // so the same settings are tried again, not taken as already applied
+      throw err;
+    }
+    const removed = [...before].filter(([light]) => !this.ruleLights.has(light)).map(([, name]) => name);
+    if (removed.length) {
+      this.o.log.info(`Motion rules: no rule for ${removed.join(', ')} any more. ${removed.length === 1 ? 'It stays' : 'They stay'} as ${removed.length === 1 ? 'it is' : 'they are'} now: if ${removed.length === 1 ? 'it is' : 'they are'} on, ${removed.length === 1 ? 'it stays' : 'they stay'} on until you switch ${removed.length === 1 ? 'it' : 'them'} off.`);
+    }
   }
 
   /** Works out the rules from the current settings: starts the engine the first time, hands the rules to it after that. */
@@ -104,7 +112,7 @@ export class MotionRulesRunner {
     const now = this.o.now ?? Date.now;
     this.problems = [];
     this.sun = null;
-    this.ruleNames = [];
+    this.ruleLights = new Map();
     if (!settings.enabled) {
       this.engine?.setRules([]);
       this.publish();
@@ -123,7 +131,7 @@ export class MotionRulesRunner {
       this.publish();
       return;
     }
-    this.ruleNames = rules.map((r) => r.name);
+    this.ruleLights = new Map(rules.map((r) => [r.light, r.name]));
 
     const zone = this.o.zone === undefined ? systemZone() : this.o.zone;
     const override = settings.latitude !== null && settings.longitude !== null ? { lat: settings.latitude, lon: settings.longitude } : null;
@@ -143,6 +151,12 @@ export class MotionRulesRunner {
       }
     }
 
+    if (this.engine) {
+      this.engine.setRules(rules);
+      this.publish();
+      log.info(`Motion rules: ${rules.length} light(s): ${rules.map((r) => r.name).join(', ')}.`);
+      return;
+    }
     const names = new Map<number, string>();
     for (const s of link.sensors) names.set(s.address, s.name);
     for (const a of [...link.resolved.motionSensors, ...link.resolved.lights]) names.set(a.address, a.name);
@@ -176,12 +190,6 @@ export class MotionRulesRunner {
       sensorName: (address) => names.get(address) ?? null,
       log: { debug: (m) => log.debug(m), info: (m) => log.info(m), warn: (m) => log.warn(m) },
     };
-    if (this.engine) {
-      this.engine.setRules(rules);
-      this.publish();
-      log.info(`Motion rules: ${rules.length} light(s): ${rules.map((r) => r.name).join(', ')}.`);
-      return;
-    }
     const engine = new MotionRules(env, rules, { retryPausesMs: this.o.retryPausesMs });
     this.engine = engine;
 

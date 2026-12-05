@@ -83,7 +83,7 @@ test('live: a removed rule leaves its light alone and says so; switching the rul
   await settle();
   link.client.emit('onoff', 5, true);
   runner.update(rules([{ light: 'Stairs' }]));
-  assert.ok(l.lines.some((x) => /no rule for Hallway any more: it is left as it is/.test(x)), l.lines.join(' / '));
+  assert.ok(l.lines.some((x) => /no rule for Hallway any more\. It stays as it is now/.test(x)), l.lines.join(' / '));
   now += 3_600_000;
   await settle();
   assert.equal(link.client.calls.length, 1, 'the hallway light is not switched off any more');
@@ -105,6 +105,63 @@ test('live: the same settings again change nothing and say nothing', () => {
   const before = l.lines.length;
   runner.update(rules([{ light: 'Hallway' }]));
   assert.equal(l.lines.length, before);
+  runner.stop();
+});
+
+test('live: switching the rules on, off and on again registers the listeners once', () => {
+  const link = fakeLink();
+  const runner = new MotionRulesRunner({ link, settings: NO_RULES, log: logger().log, tickMs: 5 });
+  runner.start();
+  runner.update(rules([{ light: 'Hallway' }]));
+  runner.update(rules([{ light: 'Hallway' }], false));
+  runner.update(rules([{ light: 'Hallway' }, { light: 'Stairs' }]));
+  assert.equal(link.client.listenerCount('motion'), 1);
+  assert.equal(link.client.listenerCount('onoff'), 1);
+  runner.stop();
+  assert.equal(link.client.listenerCount('motion'), 0);
+});
+
+test('live: a light whose rule was removed stays on, and a rule added again starts fresh instead of switching it off at once', async () => {
+  const link = fakeLink();
+  let now = 1_000_000;
+  const l = logger();
+  const runner = new MotionRulesRunner({ link, settings: rules([{ light: 'Hallway', holdMinutes: 1 }]), log: l.log, tickMs: 5, now: () => now });
+  runner.start();
+  link.client.emit('onoff', 5, false);
+  link.client.emit('motion', 7, true);
+  await settle();
+  link.client.emit('onoff', 5, true);
+  runner.update(rules([{ light: 'Stairs' }]));
+  assert.ok(l.lines.some((x) => /no rule for Hallway any more\. It stays as it is now: if it is on, it stays on until you switch it off/.test(x)), l.lines.join(' / '));
+  now += 3 * 3_600_000;
+  await settle();
+  assert.equal(link.client.calls.length, 1, 'never switched off');
+  runner.update(rules([{ light: 'Hallway', holdMinutes: 1 }, { light: 'Stairs' }]));
+  await settle();
+  assert.equal(link.client.calls.length, 1, 'an hours-old "on by the rules" is not remembered');
+  runner.stop();
+});
+
+test('live: a rule that keeps its light but is renamed in the settings is not reported as removed', () => {
+  const link = fakeLink();
+  const l = logger();
+  const runner = new MotionRulesRunner({ link, settings: rules([{ light: 'Hallway' }]), log: l.log, tickMs: 5 });
+  runner.start();
+  runner.update(rules([{ light: '5' }]));
+  assert.ok(!l.lines.some((x) => /any more/.test(x)), l.lines.join(' / '));
+  runner.stop();
+});
+
+test('live: if applying throws, the same settings are tried again, not taken as applied', () => {
+  const link = fakeLink();
+  const runner = new MotionRulesRunner({ link, settings: NO_RULES, log: logger().log, tickMs: 5 });
+  runner.start();
+  const real = link.resolved;
+  Object.defineProperty(link, 'resolved', { get() { throw new Error('boom'); }, configurable: true });
+  assert.throws(() => runner.update(rules([{ light: 'Hallway' }])), /boom/);
+  Object.defineProperty(link, 'resolved', { value: real, configurable: true });
+  runner.update(rules([{ light: 'Hallway' }]));
+  assert.deepEqual(runner.status().map((x) => x.name), ['Hallway']);
   runner.stop();
 });
 
@@ -229,4 +286,46 @@ test('watcher: a real file, saved the way the settings page saves it, is noticed
   writeFileSync(path, file(block(good('Hallway', 8))));
   await settle(120);
   assert.equal(applied.length, 1, 'nothing after stop()');
+});
+
+test('watcher: a file saved with its keys in another order, or with _bridge added, is not "other settings" and not a change', () => {
+  const started = block(good(), { mesh: { enabled: true, keysFile: '/k' } });
+  const { state, live, l } = watcher(started, file(started));
+  live.check(true);
+  state.text = JSON.stringify({ platforms: [{ motionRules: { rules: [{ profiles: [{ when: 'always', sensors: ['Entrance motion'] }], holdMinutes: 5, light: 'Hallway' }], enabled: true }, mesh: { keysFile: '/k', enabled: true }, name: 'Brilliant Local', platform: 'BrilliantLocal', _bridge: { username: 'AA:BB' } }] });
+  live.check();
+  assert.equal(state.applied.length, 0);
+  assert.ok(!l.lines.some((x) => /restart the plugin/.test(x)), l.lines.join(' / '));
+});
+
+test('watcher: when applying throws it is warned, and the same rules are applied at the next change', () => {
+  const started = block(good());
+  let fail = true;
+  const l = logger();
+  const applied: MotionRulesSettings[] = [];
+  let text = file(block(good('Stairs')));
+  const live = new LiveRules({ path: 'config.json', platform: 'BrilliantLocal', startedWith: started, apply: (s) => { if (fail) throw new Error('boom'); applied.push(s); }, log: l.log, read: () => text });
+  live.check();
+  assert.ok(l.lines.some((x) => /couldn't check the settings for changes \(boom\)/.test(x)), l.lines.join(' / '));
+  fail = false;
+  live.check();
+  assert.equal(applied.length, 1);
+  text = file(block(good('Stairs')));
+  live.check();
+  assert.equal(applied.length, 1);
+});
+
+test('watcher: a save caught half-written is looked at again a moment later, with no new change needed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'live-'));
+  const path = join(dir, 'config.json');
+  const started = block(good());
+  writeFileSync(path, '{"platforms": [');
+  const applied: MotionRulesSettings[] = [];
+  const live = new LiveRules({ path, platform: 'BrilliantLocal', startedWith: started, apply: (s) => applied.push(s), log: logger().log, intervalMs: 5000 });
+  live.start(); // the first look finds it half-written
+  assert.equal(applied.length, 0);
+  writeFileSync(path, file(block(good('Stairs', 4))));
+  for (let i = 0; i < 80 && applied.length === 0; i++) await settle(50);
+  live.stop();
+  assert.equal(applied.length, 1);
 });

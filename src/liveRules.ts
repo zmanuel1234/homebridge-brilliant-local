@@ -23,10 +23,17 @@ export interface LiveRulesOptions {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** The block without its rules and without Homebridge's own bookkeeping: what a restart would be needed for. */
+/** JSON with the keys in order, so a file saved with its keys in another order reads as the same. */
+const canon = (v: unknown): string => {
+  if (Array.isArray(v)) return `[${v.map(canon).join(',')}]`;
+  if (isObject(v)) return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}`;
+  return JSON.stringify(v) ?? 'null';
+};
+
+/** The block without its rules and without Homebridge's own bookkeeping (_bridge): what a restart would be needed for. */
 const rest = (block: Record<string, unknown>): string => {
-  const { motionRules: _rules, ...others } = block;
-  return JSON.stringify(others);
+  const { motionRules: _rules, _bridge: _bridgeSettings, ...others } = block;
+  return canon(others);
 };
 
 export class LiveRules {
@@ -35,10 +42,11 @@ export class LiveRules {
   private warnedMany = false;
   private warnedBroken = false;
   private watching = false;
+  private retry: NodeJS.Timeout | null = null;
   private readonly listener = (): void => this.check();
 
   constructor(private readonly o: LiveRulesOptions) {
-    this.applied = JSON.stringify(o.startedWith.motionRules ?? null);
+    this.applied = canon(o.startedWith.motionRules ?? null);
     this.restSeen = rest(o.startedWith);
   }
 
@@ -53,6 +61,8 @@ export class LiveRules {
   stop(): void {
     if (!this.watching) return;
     this.watching = false;
+    if (this.retry) clearTimeout(this.retry);
+    this.retry = null;
     unwatchFile(this.o.path, this.listener);
   }
 
@@ -61,7 +71,7 @@ export class LiveRules {
     try {
       this.look(first);
     } catch (err) {
-      this.o.log.debug(`Motion rules: couldn't check the settings for changes (${(err as Error).message}).`);
+      this.o.log.warn(`Motion rules: couldn't check the settings for changes (${(err as Error).message}).`);
     }
   }
 
@@ -74,6 +84,14 @@ export class LiveRules {
       if (!this.warnedBroken) {
         this.warnedBroken = true;
         this.o.log.warn("Motion rules: config.json can't be read as it is now, so changes to the rules aren't picked up until it is valid again.");
+      }
+      // A save that was still being written when it was read: look once more shortly, without waiting for another change.
+      if (this.watching && !this.retry) {
+        this.retry = setTimeout(() => {
+          this.retry = null;
+          this.check();
+        }, 1000);
+        this.retry.unref?.();
       }
       return;
     }
@@ -97,13 +115,13 @@ export class LiveRules {
       this.restSeen = others;
       this.o.log.info('Settings other than the motion rules changed: restart the plugin (its child bridge) for those to take effect.');
     }
-    const json = JSON.stringify(block.motionRules ?? null);
+    const json = canon(block.motionRules ?? null);
     if (json === this.applied) return;
-    this.applied = json;
     const errors: string[] = [];
     const settings = parseMotionRules(block.motionRules, errors);
     this.o.log.info('Motion rules: the settings changed, applying the rules now.');
     for (const error of errors) this.o.log.warn(`Settings: ${error}`);
-    this.o.apply(settings);
+    this.o.apply(settings); // if this throws, the same rules are tried again at the next change
+    this.applied = json;
   }
 }

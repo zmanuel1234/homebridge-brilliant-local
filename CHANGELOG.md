@@ -2,7 +2,7 @@
 
 ## 0.2.0-beta.56 - 2026-12-05
 
-- **Motion rules you save now take effect within a few seconds, without restarting the plugin.** The plugin watches Homebridge's `config.json`; when its own motion rules change it uses the new ones at once. A light that keeps its rule keeps what the rules know about it (on by the rules, the quiet time counting), so a new quiet time applies to a light that is already on; a light whose rule is removed is left as it is, and the log says so. Only the rules are picked up: other settings still need a restart (the log says so once when they change), and so do rules if the plugin started with the mesh switched off. A `config.json` that can't be read for the moment (being written) is not a change; it's said once in the log.
+- **Motion rules you save now take effect within a few seconds, without restarting the plugin.** The plugin watches Homebridge's `config.json`; when its own motion rules change it uses the new ones at once. A light that keeps its rule keeps what the rules know about it (on by the rules, the quiet time counting), so a new quiet time applies to a light that is already on; a light whose rule is removed is left exactly as it is now (if the rules had switched it on, it stays on until you switch it off), and the log says so. Only the rules are picked up: other settings still need a restart (the log says so once when they change), and so do rules if the plugin started with the mesh switched off. A `config.json` that can't be read for the moment (being written) is not a change; it's said once in the log.
 
 ## 0.2.0-beta.55 - 2026-12-05
 
