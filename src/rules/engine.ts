@@ -159,6 +159,8 @@ export class MotionRules {
   /** New rules take effect at once; the state of each light it already knew is kept. */
   setRules(rules: LightRule[]): void {
     this.rules = new Map(rules.map((r) => [r.light, r]));
+    // A light without a rule is forgotten: if a rule is added again later, it starts from what the light then reports, not from an hours-old "on by the rules".
+    for (const light of [...this.states.keys()]) if (!this.rules.has(light)) this.states.delete(light);
     for (const rule of rules) {
       if (!this.states.has(rule.light)) {
         this.states.set(rule.light, {

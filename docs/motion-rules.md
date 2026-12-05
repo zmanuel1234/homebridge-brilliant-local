@@ -20,6 +20,14 @@ For each light:
 - **Hold time:** how long without motion before the light goes off.
 - **Also switch off a light turned on by hand:** off by default.
 
+**Changing rules while the plugin runs.** When the settings are saved, the plugin notices the change in
+`config.json` within a few seconds and uses the new rules at once, with no restart. A light that keeps
+its rule keeps what the rules know about it (that it is on, the quiet time counting, a wait after a hand
+switch-off), so a new quiet time applies to a light that is already on. A light whose rule is removed is
+left exactly as it is now: if the rules had switched it on, it stays on until you switch it off, and the
+log says so. If the rule is added again later, it starts from what the light reports then. Only the rules are picked up this way: any other setting, and
+rules on a plugin that started with the mesh switched off, need a restart of the child bridge.
+
 ## What they promise
 
 **Safe by default**

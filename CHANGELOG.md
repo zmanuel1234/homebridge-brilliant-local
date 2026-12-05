@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.56 - 2026-12-05
+
+- **Motion rules you save now take effect within a few seconds, without restarting the plugin.** The plugin watches Homebridge's `config.json`; when its own motion rules change it uses the new ones at once. A light that keeps its rule keeps what the rules know about it (on by the rules, the quiet time counting), so a new quiet time applies to a light that is already on; a light whose rule is removed is left exactly as it is now (if the rules had switched it on, it stays on until you switch it off), and the log says so. Only the rules are picked up: other settings still need a restart (the log says so once when they change), and so do rules if the plugin started with the mesh switched off. A `config.json` that can't be read for the moment (being written) is not a change; it's said once in the log.
+
 ## 0.2.0-beta.55 - 2026-12-05
 
 - **The radio service now recovers by itself from a hung USB Bluetooth adapter.** A USB adapter can stop answering without leaving the USB bus (the kernel logs `command tx timeout` again and again); the service kept going for minutes, with every send failing, until the adapter dropped off by itself. Now, when 5 commands in a row get no answer (about 5 seconds), the service stops with a status that names the adapter, and a small root-owned script re-plugs that USB adapter in software (a USB port reset, then its drivers are unbound and bound again) before systemd restarts the service. It does this only for a USB adapter the service itself was using, at most once a minute and five times in ten minutes, and does nothing for a built-in adapter. A built-in adapter that stops answering is now also restarted after about 5 seconds of silence, instead of carrying on. **Run the radio service command again** (Setup tab) for this: it installs the script and adds one line to the service file.

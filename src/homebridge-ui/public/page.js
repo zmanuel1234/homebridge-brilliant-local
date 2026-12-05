@@ -1289,10 +1289,10 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
   };
   function ruleStatusText(r) {
     if (!(config.motionRules && config.motionRules.enabled)) return 'Not running: the motion rules are off.';
-    if (!rulesState) return 'No answer from the plugin yet. Save, then restart its child bridge.';
-    if (!rulesState.enabled) return 'Not running yet: save, then restart the plugin\'s child bridge.';
+    if (!rulesState) return 'No answer from the plugin yet. Save: a running plugin picks the rules up within a few seconds (if it doesn\'t, restart its child bridge).';
+    if (!rulesState.enabled) return 'Not running yet: save, and the plugin picks the rules up within a few seconds.';
     const st = stateOfRule(r);
-    if (!st) return 'Not running: the plugin has no rule for this light (see the notes above, or it was added after the plugin started).';
+    if (!st) return 'Not running: the plugin has no rule for this light (see the notes above, or it was just added: a running plugin picks up saved rules within a few seconds).';
     const now = st.on === null ? 'state not known yet' : st.on ? 'on' : 'off';
     return 'Now: ' + now + (st.waiting ? ', waiting for quiet after being switched off' : '') + '. ' + (st.lastDecision ? 'Last: ' + st.lastDecision + '.' : 'Nothing done yet.') + (st.warning ? ' It keeps failing to switch this light: see the log.' : '');
   }

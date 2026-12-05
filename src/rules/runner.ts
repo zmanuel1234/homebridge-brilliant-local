@@ -69,15 +69,52 @@ export class MotionRulesRunner {
   private readonly warnedBrilliant = new Set<number>();
   private lastPublished = '';
   private lastPublishedAt = 0;
+  private settings: MotionRulesSettings;
+  private ruleLights = new Map<number, string>();
 
-  constructor(private readonly o: RunnerOptions) {}
+  constructor(private readonly o: RunnerOptions) {
+    this.settings = o.settings;
+  }
 
   start(): void {
-    const { link, settings, log } = this.o;
-    const now = this.o.now ?? Date.now;
     this.publishTimer = setInterval(() => this.publish(), 5000);
     this.publishTimer.unref?.();
+    this.apply();
+  }
+
+  /**
+   * New settings while the plugin runs (the rules edited and saved on the settings page): the rules change at
+   * once, and each light that keeps a rule keeps what the rules know about it (on by the rules, the quiet time
+   * counting, a wait after a hand switch-off). A light whose rule is removed is left as it is. Nothing else
+   * changes: the radio, the sensors and the names come from the settings the plugin started with.
+   */
+  update(settings: MotionRulesSettings): void {
+    if (this.stopped || JSON.stringify(settings) === JSON.stringify(this.settings)) return;
+    const before = this.ruleLights;
+    const previous = this.settings;
+    this.settings = settings;
+    try {
+      this.apply();
+    } catch (err) {
+      this.settings = previous; // so the same settings are tried again, not taken as already applied
+      throw err;
+    }
+    const removed = [...before].filter(([light]) => !this.ruleLights.has(light)).map(([, name]) => name);
+    if (removed.length) {
+      this.o.log.info(`Motion rules: no rule for ${removed.join(', ')} any more. ${removed.length === 1 ? 'It stays' : 'They stay'} as ${removed.length === 1 ? 'it is' : 'they are'} now: if ${removed.length === 1 ? 'it is' : 'they are'} on, ${removed.length === 1 ? 'it stays' : 'they stay'} on until you switch ${removed.length === 1 ? 'it' : 'them'} off.`);
+    }
+  }
+
+  /** Works out the rules from the current settings: starts the engine the first time, hands the rules to it after that. */
+  private apply(): void {
+    const { link, log } = this.o;
+    const settings = this.settings;
+    const now = this.o.now ?? Date.now;
+    this.problems = [];
+    this.sun = null;
+    this.ruleLights = new Map();
     if (!settings.enabled) {
+      this.engine?.setRules([]);
       this.publish();
       return;
     }
@@ -90,9 +127,11 @@ export class MotionRulesRunner {
     for (const problem of problems) log.warn(`Motion rules: ${problem}.`);
     if (!rules.length) {
       log.info('Motion rules: on, but there is no rule to run.');
+      this.engine?.setRules([]);
       this.publish();
       return;
     }
+    this.ruleLights = new Map(rules.map((r) => [r.light, r.name]));
 
     const zone = this.o.zone === undefined ? systemZone() : this.o.zone;
     const override = settings.latitude !== null && settings.longitude !== null ? { lat: settings.latitude, lon: settings.longitude } : null;
@@ -112,6 +151,12 @@ export class MotionRulesRunner {
       }
     }
 
+    if (this.engine) {
+      this.engine.setRules(rules);
+      this.publish();
+      log.info(`Motion rules: ${rules.length} light(s): ${rules.map((r) => r.name).join(', ')}.`);
+      return;
+    }
     const names = new Map<number, string>();
     for (const s of link.sensors) names.set(s.address, s.name);
     for (const a of [...link.resolved.motionSensors, ...link.resolved.lights]) names.set(a.address, a.name);
@@ -188,7 +233,8 @@ export class MotionRulesRunner {
   private publish(): void {
     const dir = this.o.stateDir;
     if (!dir || this.stopped) return;
-    const { link, settings } = this.o;
+    const { link } = this.o;
+    const settings = this.settings;
     const nowMs = (this.o.now ?? Date.now)();
     // Every name the settings may use (the rules accept all of these), so the page can tell what a rule means.
     const lightNames = new Map<number, string[]>();

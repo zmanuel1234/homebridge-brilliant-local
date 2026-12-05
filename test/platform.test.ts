@@ -229,13 +229,13 @@ function definePlatformTests(hap: Hap): void {
     ],
   };
 
-  function homebridge(config: Record<string, unknown>, options: { cached?: PlatformAccessory[]; sim?: SimulatedMesh; real?: boolean; devices?: DiscoveredSwitch[] } = {}) {
+  function homebridge(config: Record<string, unknown>, options: { cached?: PlatformAccessory[]; sim?: SimulatedMesh; real?: boolean; devices?: DiscoveredSwitch[]; configFile?: string } = {}) {
     const api = new EventEmitter() as EventEmitter & Record<string, unknown>;
     const calls = { registered: [] as PlatformAccessory[], updated: [] as PlatformAccessory[], unregistered: [] as PlatformAccessory[] };
     const lines: string[] = [];
     api.hap = hap;
     const storage = mkdtempSync(join(tmpdir(), 'hb-'));
-    api.user = { storagePath: () => storage };
+    api.user = { storagePath: () => storage, ...(options.configFile ? { configPath: () => options.configFile } : {}) };
     api.platformAccessory = function (name: string, uuid: string): PlatformAccessory {
       return Object.assign(new hap.Accessory(name, uuid), { context: {}, updateDisplayName: () => {} }) as unknown as PlatformAccessory;
     };
@@ -310,6 +310,32 @@ function definePlatformTests(hap: Hap): void {
     assert.match(text, /,Remote,55,level,9,8,20,/);
     assert.ok(remote.received.every((a) => a[0] === 0xc1 && a[3] === 0x11), 'the companion was only sent property reads');
     assert.doesNotMatch(text, /,Spare,54,/);
+  });
+
+  test('platform: motion rules saved in config.json while the plugin runs are picked up without a restart', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hb-config-'));
+    const configFile = join(dir, 'config.json');
+    const block = (motionRules: unknown) => ({ platform: PLATFORM_NAME, mesh: MESH, motionRules });
+    const rules = { enabled: true, rules: [{ light: 'Main Hallway', holdMinutes: 5, profiles: [{ sensors: [35], when: 'always' }] }] };
+    writeFileSync(configFile, JSON.stringify({ platforms: [block({ enabled: false })] }));
+    const sim = new SimulatedMesh();
+    sim.addSwitch(31);
+    sim.addSwitch(34);
+    const devices: DiscoveredSwitch[] = [
+      { address: 31, name: 'Main Hallway', role: 'light', motion: true },
+      { address: 35, name: 'Stairs Top', role: 'light', motion: true },
+    ];
+    const { platform, lines, storage } = homebridge({ mesh: MESH, motionRules: { enabled: false } }, { sim, configFile, devices });
+    const state = join(storage, 'brilliant-local', 'motion-rules.json');
+    const ruleLights = (): number[] => (existsSync(state) ? (JSON.parse(readFileSync(state, 'utf8')) as { rules: { light: number }[] }).rules.map((r) => r.light) : []);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(ruleLights(), [], 'no rule yet');
+    writeFileSync(configFile, JSON.stringify({ platforms: [block(rules)] }));
+    const end = Date.now() + 8000;
+    while (Date.now() < end && !ruleLights().includes(31)) await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(ruleLights(), [31], lines.join('\n'));
+    assert.match(lines.join('\n'), /the settings changed, applying the rules now/);
+    platform.mesh?.stop();
   });
 
   test('platform: every sensor\'s thresholds are read for the Sensors tab (companions too), and a change asked for by the page reaches the switch', async () => {
