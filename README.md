@@ -537,3 +537,12 @@ exists.
 ## License
 
 Apache-2.0.
+
+## Motion rules (experimental)
+
+Switch a light on when a motion sensor sees someone, and off after a quiet time, all inside the
+plugin. In the settings, turn on **Motion rules (experimental)** and add a rule per light: its
+sensors, when (always, sunset to sunrise, or between two times), brightness, and the quiet time.
+Nothing happens until you do, and a light someone switched on by hand is left alone. Turn Brilliant's
+own motion lighting off for those lights first. Start with one light. What the rules promise, how
+sunset and sunrise are worked out, and what they can't do are in [docs/motion-rules.md](docs/motion-rules.md).

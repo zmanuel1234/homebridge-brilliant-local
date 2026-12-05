@@ -2,6 +2,8 @@
 // Homebridge's settings form validates too, but config.json can be edited by hand, so the
 // plugin checks again and reports every problem in the log instead of failing on the first.
 
+import { parseMotionRules, type MotionRulesSettings } from './rules/settings.js';
+
 /** A Bluetooth mesh unicast address: 1 to 0x7FFF. */
 export type MeshAddress = number;
 
@@ -73,6 +75,8 @@ export interface BrilliantLocalSettings {
   name: string;
   mesh: MeshSettings;
   panels: PanelsSettings;
+  /** Switch lights on from motion and off after a quiet time (off until turned on and given rules). */
+  motionRules: MotionRulesSettings;
 }
 
 export interface ParsedSettings {
@@ -289,5 +293,5 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
     }
   }
 
-  return { settings: { name, mesh, panels: panels(raw.panels, errors) }, errors };
+  return { settings: { name, mesh, panels: panels(raw.panels, errors), motionRules: parseMotionRules(raw.motionRules, errors) }, errors };
 }

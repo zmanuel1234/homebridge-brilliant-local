@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.49 - 2026-12-04
+
+- **Motion rules (experimental, off by default).** Switch a light on when a motion sensor sees someone and off after a quiet time, in the plugin, with no cloud. Settings: **Motion rules (experimental)**: turn it on, then add a rule per light with its sensors, when (always, sunset to sunrise, or a clock window), brightness, mode (switch on and off, vacancy, or only on), the quiet time (30 seconds to 12 hours) and whether to also switch off a light someone turned on by hand. Lights and sensors are named as the log lists them, or by mesh address. Turn Brilliant's own motion lighting off for those lights first, or both will switch them; the log reminds you. Test with one light first.
+
+  What it promises: nothing happens until a rule exists; a light whose state isn't known is left alone; a light switched on by anything but the rules (wall switch, Home, a panel, a scene) is left alone; after you switch a light off the rules wait for the quiet time before motion switches it on again, counted from your off; the quiet time counts from the last motion heard, so missed messages can only make a light go off a little early; a failed command is tried three times, then the rules wait (30 seconds up to 10 minutes) before trying that light again, and three failures in an hour give one warning in the log; someone who walks in while the light is going off gets it back on. Sunset and sunrise are worked out on the Pi from its time zone (or the latitude and longitude you enter), never sent anywhere. Decisions and reasons are in the debug log. The design, the promises and the limits are in `docs/motion-rules.md`.
+
 ## 0.2.0-beta.48 - 2026-12-04
 
 - **Sensors & tuning: "didn't answer" is now accurate and says which switch.** The status light brightness was read with a single try per switch (the thresholds get three), so one dropped message showed as "1 of 9 switches didn't answer" with nothing on the page to say which. It now tries three times, the message names the switches that really didn't answer (up to three; with more it gives the count), and the row shows a red mark (it was only checked for the thresholds, so a missed status light never showed one) until the switch next answers.

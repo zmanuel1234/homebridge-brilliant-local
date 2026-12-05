@@ -1,0 +1,253 @@
+// The motion rules in the plugin's settings (config.schema.json), checked, and then matched to
+// the real lights and sensors. Like the rest of the settings, they are checked again here because
+// config.json can be edited by hand: every problem is reported, and what it concerns is left out.
+import type { NamedAddress } from '../config.js';
+import { parseClock, type LightMode, type LightRule, type Profile, type TimeWindow } from './engine.js';
+
+export const DEFAULT_HOLD_MINUTES = 5;
+export const MIN_HOLD_MINUTES = 0.5;
+export const MAX_HOLD_MINUTES = 720;
+
+export type WhenSetting = 'always' | 'sun' | 'clock';
+
+export interface ProfileSetting {
+  name: string;
+  /** Sensors by name or mesh address. */
+  sensors: Array<string | number>;
+  when: WhenSetting;
+  from: string;
+  to: string;
+  brightness: number;
+}
+
+export interface LightRuleSetting {
+  /** The light by name or mesh address. */
+  light: string | number;
+  mode: LightMode;
+  holdMinutes: number;
+  offAfterManual: boolean;
+  profiles: ProfileSetting[];
+}
+
+export interface MotionRulesSettings {
+  enabled: boolean;
+  /** Where the Pi is, when the time zone's reference point isn't good enough. Both or neither. */
+  latitude: number | null;
+  longitude: number | null;
+  rules: LightRuleSetting[];
+}
+
+export const NO_RULES: MotionRulesSettings = { enabled: false, latitude: null, longitude: null, rules: [] };
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
+const isMeshAddress = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 0x7fff;
+
+/** A name or an address as the settings form gives it ("12" is the address 12). */
+function reference(v: unknown): string | number | undefined {
+  if (typeof v === 'number') return isMeshAddress(v) ? v : undefined;
+  const t = text(v);
+  if (!t) return undefined;
+  return /^\d+$/.test(t) && isMeshAddress(Number(t)) ? Number(t) : t;
+}
+
+function profile(raw: unknown, at: string, index: number, errors: string[]): ProfileSetting | null {
+  if (raw === null || (isObject(raw) && Object.keys(raw).length === 0)) return null; // a blank row from the form
+  if (!isObject(raw)) {
+    errors.push(`${at} must be an object`);
+    return null;
+  }
+  const sensors: Array<string | number> = [];
+  if (raw.sensors !== undefined && !Array.isArray(raw.sensors)) errors.push(`${at}.sensors must be a list`);
+  for (const s of Array.isArray(raw.sensors) ? raw.sensors : []) {
+    const ref = reference(s);
+    if (ref !== undefined) sensors.push(ref);
+    else if (s !== null && s !== '') errors.push(`${at}.sensors: ${JSON.stringify(s)} is not a sensor's name or address`);
+  }
+  if (!sensors.length) {
+    errors.push(`${at}: list at least one sensor`);
+    return null;
+  }
+  const when = raw.when === undefined ? 'always' : raw.when;
+  if (when !== 'always' && when !== 'sun' && when !== 'clock') {
+    errors.push(`${at}.when must be always, sun or clock`);
+    return null;
+  }
+  const from = text(raw.from) ?? '';
+  const to = text(raw.to) ?? '';
+  if (when === 'clock' && (parseClock(from) === null || parseClock(to) === null)) {
+    errors.push(`${at}: a clock window needs "from" and "to" as HH:MM (such as 19:00 and 06:00)`);
+    return null;
+  }
+  if (when === 'clock' && from === to) {
+    errors.push(`${at}: "from" and "to" are the same time; use "always" for all day`);
+    return null;
+  }
+  let brightness = 100;
+  if (raw.brightness !== undefined) {
+    if (Number.isInteger(raw.brightness) && (raw.brightness as number) >= 1 && (raw.brightness as number) <= 100) brightness = raw.brightness as number;
+    else errors.push(`${at}.brightness must be a whole number from 1 to 100; using 100`);
+  }
+  return { name: text(raw.name) ?? `Profile ${index + 1}`, sensors, when, from, to, brightness };
+}
+
+function rule(raw: unknown, at: string, errors: string[]): LightRuleSetting | null {
+  if (raw === null || (isObject(raw) && Object.keys(raw).length === 0)) return null;
+  if (!isObject(raw)) {
+    errors.push(`${at} must be an object`);
+    return null;
+  }
+  if (isObject(raw) && raw.light === undefined && raw.profiles === undefined) return null; // a blank row from the form
+  const light = reference(raw.light);
+  if (light === undefined) {
+    errors.push(`${at}: the light's name or address is missing`);
+    return null;
+  }
+  let mode: LightMode = 'auto';
+  if (raw.mode !== undefined) {
+    if (raw.mode === 'auto' || raw.mode === 'vacancy' || raw.mode === 'onOnly') mode = raw.mode;
+    else errors.push(`${at}.mode must be auto, vacancy or onOnly; using auto`);
+  }
+  let holdMinutes = DEFAULT_HOLD_MINUTES;
+  if (raw.holdMinutes !== undefined) {
+    const h = raw.holdMinutes;
+    if (typeof h === 'number' && Number.isFinite(h) && h >= MIN_HOLD_MINUTES && h <= MAX_HOLD_MINUTES) holdMinutes = h;
+    else errors.push(`${at}.holdMinutes must be from ${MIN_HOLD_MINUTES} to ${MAX_HOLD_MINUTES}; using ${DEFAULT_HOLD_MINUTES}`);
+  }
+  if (raw.profiles !== undefined && !Array.isArray(raw.profiles)) {
+    errors.push(`${at}.profiles must be a list`);
+    return null;
+  }
+  const profiles: ProfileSetting[] = [];
+  (Array.isArray(raw.profiles) ? raw.profiles : []).forEach((p: unknown, i: number) => {
+    const parsed = profile(p, `${at}.profiles[${i}]`, i, errors);
+    if (parsed) profiles.push(parsed);
+  });
+  if (!profiles.length) {
+    errors.push(`${at}: a rule needs at least one profile (the sensors that switch the light on, and when)`);
+    return null;
+  }
+  return { light, mode, holdMinutes, offAfterManual: raw.offAfterManual === true, profiles };
+}
+
+export function parseMotionRules(raw: unknown, errors: string[]): MotionRulesSettings {
+  if (raw === undefined) return NO_RULES;
+  if (!isObject(raw)) {
+    errors.push('motionRules must be an object');
+    return NO_RULES;
+  }
+  let latitude: number | null = null;
+  let longitude: number | null = null;
+  const lat = raw.latitude;
+  const lon = raw.longitude;
+  if ((lat !== undefined && lat !== null) || (lon !== undefined && lon !== null)) {
+    if (typeof lat === 'number' && typeof lon === 'number' && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+      latitude = lat;
+      longitude = lon;
+    } else errors.push('motionRules: latitude (-90 to 90) and longitude (-180 to 180) must be given together; using the time zone instead');
+  }
+  if (raw.rules !== undefined && !Array.isArray(raw.rules)) errors.push('motionRules.rules must be a list');
+  const rules: LightRuleSetting[] = [];
+  (Array.isArray(raw.rules) ? raw.rules : []).forEach((r: unknown, i: number) => {
+    const parsed = rule(r, `motionRules.rules[${i}]`, errors);
+    if (parsed) rules.push(parsed);
+  });
+  return { enabled: raw.enabled === true, latitude, longitude, rules };
+}
+
+/** What the rules can be matched against: the plugin's lights and the switches that report motion. */
+export interface Directory {
+  lights: NamedAddress[];
+  sensors: Array<{ address: number; name: string; brilliant: string | null }>;
+  /** Other names a switch goes by (its motion sensor's name in Home). */
+  extraNames?: NamedAddress[];
+}
+
+export interface ResolvedRules {
+  rules: LightRule[];
+  problems: string[];
+}
+
+const key = (name: string) => name.trim().toLowerCase();
+
+/** Names (and addresses) to mesh addresses. A name that two switches share is refused rather than guessed. */
+function lookup(entries: Array<{ address: number; names: string[] }>, what: { all: string; one: string }): (ref: string | number) => { address: number } | { problem: string } {
+  const byName = new Map<string, Set<number>>();
+  const known = new Set<number>();
+  for (const e of entries) {
+    known.add(e.address);
+    for (const n of e.names) {
+      if (!n) continue;
+      const set = byName.get(key(n)) ?? new Set<number>();
+      set.add(e.address);
+      byName.set(key(n), set);
+    }
+  }
+  return (ref) => {
+    if (typeof ref === 'number') return known.has(ref) ? { address: ref } : { problem: `address ${ref} isn't one of ${what.all}` };
+    const found = byName.get(key(ref));
+    if (!found) return { problem: `"${ref}" isn't the name of ${what.one}` };
+    if (found.size > 1) return { problem: `"${ref}" is the name of more than one of ${what.all}; use its address` };
+    return { address: [...found][0] };
+  };
+}
+
+export function resolveRules(settings: MotionRulesSettings, dir: Directory): ResolvedRules {
+  const problems: string[] = [];
+  const lightIds = lookup(
+    dir.lights.map((l) => ({
+      address: l.address,
+      names: [l.name, dir.sensors.find((s) => s.address === l.address)?.brilliant ?? ''],
+    })),
+    { all: "the plugin's lights", one: 'a light' },
+  );
+  const sensorIds = lookup(
+    dir.sensors.map((s) => ({
+      address: s.address,
+      names: [
+        s.name,
+        s.brilliant ?? '',
+        dir.lights.find((l) => l.address === s.address)?.name ?? '',
+        ...(dir.extraNames ?? []).filter((n) => n.address === s.address).map((n) => n.name),
+      ],
+    })),
+    { all: 'the switches', one: 'a switch' },
+  );
+  const rules: LightRule[] = [];
+  const seen = new Set<number>();
+  settings.rules.forEach((r, i) => {
+    const at = `motionRules.rules[${i}]`;
+    const light = lightIds(r.light);
+    if ('problem' in light) {
+      problems.push(`${at}: ${light.problem}; rule left out`);
+      return;
+    }
+    if (seen.has(light.address)) {
+      problems.push(`${at}: the light ${JSON.stringify(r.light)} already has a rule; this one is left out (put all its profiles in the first)`);
+      return;
+    }
+    const profiles: Profile[] = [];
+    r.profiles.forEach((p, j) => {
+      const addresses: number[] = [];
+      for (const ref of p.sensors) {
+        const s = sensorIds(ref);
+        if ('problem' in s) problems.push(`${at}.profiles[${j}]: ${s.problem}; sensor left out`);
+        else if (!addresses.includes(s.address)) addresses.push(s.address);
+      }
+      if (!addresses.length) {
+        problems.push(`${at}.profiles[${j}]: none of its sensors was found; profile left out`);
+        return;
+      }
+      const when: TimeWindow = p.when === 'clock' ? { kind: 'clock', from: p.from, to: p.to } : { kind: p.when };
+      profiles.push({ name: p.name, sensors: addresses, when, brightness: p.brightness });
+    });
+    if (!profiles.length) {
+      problems.push(`${at}: no profile is left, so the rule for ${JSON.stringify(r.light)} is left out`);
+      return;
+    }
+    seen.add(light.address);
+    const name = dir.lights.find((l) => l.address === light.address)?.name ?? String(r.light);
+    rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, profiles });
+  });
+  return { rules, problems };
+}

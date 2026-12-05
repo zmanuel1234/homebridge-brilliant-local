@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { MeshLight, MeshMotionSensor, type MeshAccessoryContext } from './accessories.js';
 import { parseSettings, type BrilliantLocalSettings } from './config.js';
 import { MeshLink, type MeshLinkOptions } from './meshLink.js';
+import { MotionRulesRunner } from './rules/runner.js';
 import { PanelLight, PanelMotion, type PanelAccessoryContext } from './panels/accessories.js';
 import { PanelClient, type PanelLoad, type PanelState } from './panels/client.js';
 import { DeviceDetails } from './details.js';
@@ -56,6 +57,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   /** The names the panels are called in the settings, in the order of `panelClients`. */
   private readonly panelNames: string[] = [];
   private details: DeviceDetails | null = null;
+  private rules: MotionRulesRunner | null = null;
   private tuning: DeviceTuning | null = null;
   private panelSelf: PanelSelf | null = null;
   /** Lights whose new state is about to be told to the panels (the last state for a light wins), by mesh address (by name when there is none). */
@@ -142,6 +144,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       if (added.length) this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, added);
       this.log.info(`Mesh: ${lights.length} light(s) and ${motionSensors.length} motion sensor(s), plugin address ${mesh.address}.`);
       link.start();
+      this.rules = new MotionRulesRunner({ link, settings: this.settings.motionRules, log: this.log });
+      this.rules.start();
     }
 
     if (panels.enabled) {
@@ -470,6 +474,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       }
     };
     if (this.refreshTimer) clearInterval(this.refreshTimer);
+    each(() => this.rules?.stop());
     each(() => this.details?.stop());
     each(() => this.tuning?.stop());
     each(() => this.panelSelf?.stop());

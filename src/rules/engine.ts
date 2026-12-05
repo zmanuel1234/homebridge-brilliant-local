@@ -1,0 +1,390 @@
+// The motion rules: when a sensor sees someone, switch a light on (at the brightness of the time
+// profile that fits), and switch it off again once nobody has been seen for a while. It knows
+// nothing about Bluetooth or Home: it is told what happened (motion, a light's state) and asks
+// for what it wants done through `RulesEnv`, so it can be tested with a fake clock and fake lights.
+//
+// The rules it follows:
+//  - Each light has a hold time. Any motion from any of the light's sensors restarts it; it runs
+//    from the last motion heard, because a missed "motion started" or "cleared" message is normal.
+//  - A light the rules switched on is switched off after the hold time. A light switched on by
+//    anything else (the wall switch, Home, the panel, a scene) counts as "by hand" and is left
+//    alone, unless the light's rule says otherwise or it is in vacancy mode.
+//  - After a light is switched off by anything but the rules, they don't switch it on again until
+//    the area has been quiet for the hold time, so a light you just turned off doesn't come back.
+//  - A command that fails is tried again a few times; a light that keeps failing is flagged.
+
+/** However the settings were edited, a hold time is kept between these: shorter would make lights flap, longer would leave them on all day. */
+export const MIN_HOLD_SECONDS = 30;
+export const MAX_HOLD_SECONDS = 12 * 3600;
+
+export type TimeWindow =
+  | { kind: 'always' }
+  /** From sunset to sunrise. */
+  | { kind: 'sun' }
+  /** "HH:MM" to "HH:MM" on the clock; it may pass midnight (19:00 to 06:00). */
+  | { kind: 'clock'; from: string; to: string };
+
+/** What to do when one of `sensors` sees motion during `when`. The first profile that fits wins. */
+export interface Profile {
+  name: string;
+  /** Mesh addresses of the sensors (switches, or panels) this profile listens to. */
+  sensors: number[];
+  when: TimeWindow;
+  /** 1 to 100. */
+  brightness: number;
+}
+
+/**
+ * auto: switches on and off by itself. vacancy: never switches on, switches off after the hold
+ * time (also a light turned on by hand). onOnly: switches on, never off.
+ */
+export type LightMode = 'auto' | 'vacancy' | 'onOnly';
+
+export interface LightRule {
+  /** The light's mesh address. */
+  light: number;
+  name: string;
+  mode: LightMode;
+  /** How long without motion before the light goes off, in seconds. */
+  holdSeconds: number;
+  /** In auto mode: also switch off a light that was turned on by hand. */
+  offAfterManual: boolean;
+  profiles: Profile[];
+}
+
+export interface RulesEnv {
+  now(): number;
+  /** Minutes since midnight on the clock at the Pi. */
+  localMinutes(ms: number): number;
+  /** True from sunset to sunrise; null when the place isn't known. */
+  isDark(ms: number): boolean | null;
+  turnOn(light: number, brightness: number): Promise<void>;
+  turnOff(light: number): Promise<void>;
+  sleep(ms: number): Promise<void>;
+  /** A sensor's name for the log and the status, when known. */
+  sensorName?(address: number): string | null;
+  log: { debug(m: string): void; info(m: string): void; warn(m: string): void };
+}
+
+export interface RulesOptions {
+  /** Pauses between the tries of a command (so 3 tries with these 2 pauses). */
+  retryPausesMs?: number[];
+  /** How long after a command the matching report from the light is still taken as its own echo. */
+  echoMs?: number;
+  /** This many failed commands on one light within `failureWindowMs` raise a warning. */
+  failuresForWarning?: number;
+  failureWindowMs?: number;
+  /** After a command has failed, how long before the next one (the nth failure in a row waits the nth value, the last one from then on). */
+  backoffMs?: number[];
+}
+
+export interface LightStatus {
+  light: number;
+  name: string;
+  on: boolean | null;
+  /** Who switched it on: the rules, or someone by hand (null when off or unknown). */
+  origin: 'rule' | 'manual' | null;
+  /** Switched off by hand: the rules wait for the area to be quiet. */
+  waitingForQuiet: boolean;
+  lastMotionAt: number | null;
+  /** What the rules last did to this light, and why, in plain words (null before they did anything). */
+  lastDecision: string | null;
+  /** Failed commands recently, and whether that is enough to warn about. */
+  recentFailures: number;
+  warning: boolean;
+}
+
+interface LightState {
+  on: boolean | null;
+  origin: 'rule' | 'manual' | null;
+  /** When the light was last seen to come on (or first seen on). */
+  onSince: number;
+  lastMotion: number;
+  blocked: boolean;
+  busy: boolean;
+  expected: { on: boolean; until: number } | null;
+  failures: number[];
+  warned: boolean;
+  lastDecision: string | null;
+  /** Commands failed in a row, and when the next one may be tried. */
+  streak: number;
+  retryAt: number;
+  /** When the light was switched off by something else (the quiet time counts from then, or from the last motion if later). */
+  blockedAt: number;
+  /** Counts the reports that weren't the rules' own: a command that finishes after one of them doesn't overwrite it. */
+  gen: number;
+  /** The sensor behind the last motion. */
+  lastSensor: number | null;
+}
+
+const DEFAULTS: Required<RulesOptions> = {
+  retryPausesMs: [3000, 6000],
+  echoMs: 15_000,
+  failuresForWarning: 3,
+  failureWindowMs: 60 * 60_000,
+  backoffMs: [30_000, 60_000, 120_000, 300_000, 600_000],
+};
+
+export function holdMs(rule: LightRule): number {
+  const seconds = Number.isFinite(rule.holdSeconds) ? rule.holdSeconds : 300;
+  return Math.min(MAX_HOLD_SECONDS, Math.max(MIN_HOLD_SECONDS, seconds)) * 1000;
+}
+
+export function parseClock(text: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(text.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  return h <= 23 && min <= 59 ? h * 60 + min : null;
+}
+
+export class MotionRules {
+  private rules = new Map<number, LightRule>();
+  private readonly states = new Map<number, LightState>();
+  private readonly opts: Required<RulesOptions>;
+  private warnedNoPlace = false;
+  private readonly warnedClocks = new Set<string>();
+  private stopped = false;
+
+  constructor(
+    private readonly env: RulesEnv,
+    rules: LightRule[],
+    options: RulesOptions = {},
+  ) {
+    // An option that is present but undefined must not wipe out its default.
+    this.opts = { ...DEFAULTS, ...Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined)) };
+    this.setRules(rules);
+  }
+
+  /** New rules take effect at once; the state of each light it already knew is kept. */
+  setRules(rules: LightRule[]): void {
+    this.rules = new Map(rules.map((r) => [r.light, r]));
+    for (const rule of rules) {
+      if (!this.states.has(rule.light)) {
+        this.states.set(rule.light, {
+          on: null,
+          origin: null,
+          onSince: 0,
+          lastMotion: 0,
+          blocked: false,
+          busy: false,
+          expected: null,
+          failures: [],
+          warned: false,
+          lastDecision: null,
+          streak: 0,
+          retryAt: 0,
+          blockedAt: 0,
+          gen: 0,
+          lastSensor: null,
+        });
+      }
+    }
+  }
+
+  /** A sensor saw motion (a "motion started" message, or any other sign of it). */
+  onMotion(sensor: number): void {
+    if (this.stopped) return;
+    const now = this.env.now();
+    for (const rule of this.rules.values()) {
+      if (!rule.profiles.some((p) => p.sensors.includes(sensor))) continue;
+      const state = this.states.get(rule.light);
+      if (!state) continue;
+      state.lastMotion = now;
+      state.lastSensor = sensor;
+      this.maybeSwitchOn(rule, state, sensor, now);
+    }
+  }
+
+  private maybeSwitchOn(rule: LightRule, state: LightState, sensor: number, now: number): void {
+    if (rule.mode === 'vacancy' || state.on !== false || state.blocked || state.busy || now < state.retryAt) return;
+    const profile = rule.profiles.find((p) => p.sensors.includes(sensor) && this.windowActive(p.when, now));
+    if (!profile) return;
+    this.fire(this.command(rule, state, true, profile.brightness, `motion at ${this.sensorLabel(sensor)}, profile "${profile.name}"`));
+  }
+
+  /** What a light reports (on or off), whoever caused it, including the echo of the rules' own commands. */
+  onLightState(light: number, on: boolean): void {
+    if (this.stopped) return;
+    const state = this.states.get(light);
+    if (!state) return;
+    const now = this.env.now();
+    const before = state.on;
+    state.on = on;
+    if (state.expected && state.expected.on === on && now <= state.expected.until) {
+      state.expected = null;
+      if (on && before !== true) state.onSince = now;
+      return;
+    }
+    if (before === on) return; // the same state again (a repeat, or a poll): nothing happened
+    state.gen++;
+    if (on && before !== true) {
+      // Turned on by something else, or found on: by hand, so the rules leave it alone.
+      state.origin = 'manual';
+      state.onSince = now;
+      state.blocked = false;
+      const r = this.rules.get(light);
+      const timesOut = r !== undefined && (r.offAfterManual || r.mode === 'vacancy');
+      state.lastDecision = `${this.clock(now)} on, not switched on by the rules: ${timesOut ? 'goes off after the quiet time' : 'left alone'}`;
+    } else if (!on) {
+      if (before === true) {
+        state.blocked = true; // switched off by hand: wait for the area to be quiet
+        state.blockedAt = now;
+        state.lastDecision = `${this.clock(now)} switched off, not by the rules: waiting for ${Math.round(this.holdFor(light) / 6000) / 10} quiet minutes before motion switches it on again`;
+      }
+      state.origin = null;
+    }
+  }
+
+  /** Looks at every light: ends a wait for quiet, and switches off what has been quiet long enough. */
+  tick(): void {
+    if (this.stopped) return;
+    const now = this.env.now();
+    for (const rule of this.rules.values()) {
+      const state = this.states.get(rule.light);
+      if (!state) continue;
+      const hold = holdMs(rule);
+      if (state.blocked && now - Math.max(state.lastMotion, state.blockedAt) >= hold) state.blocked = false;
+      if (state.on !== true || state.busy || now < state.retryAt || rule.mode === 'onOnly') continue;
+      const mayTurnOff = state.origin === 'rule' || rule.mode === 'vacancy' || rule.offAfterManual;
+      if (!mayTurnOff) continue;
+      if (now - Math.max(state.lastMotion, state.onSince) >= hold) {
+        this.fire(this.command(rule, state, false, 100, `no motion for ${Math.round((hold / 60000) * 10) / 10} min`));
+      }
+    }
+  }
+
+  /** A command runs on its own; if it ever fails in a way nobody planned for, that is logged, never thrown into the process. */
+  private fire(work: Promise<void>): void {
+    work.catch((err: unknown) => this.env.log.warn(`Motion rules: ${err instanceof Error ? err.message : 'something went wrong'}.`));
+  }
+
+  private sensorLabel(address: number): string {
+    return this.env.sensorName?.(address) ?? `sensor ${address}`;
+  }
+
+  private holdFor(light: number): number {
+    const r = this.rules.get(light);
+    return r ? holdMs(r) : MIN_HOLD_SECONDS * 1000;
+  }
+
+  private clock(ms: number): string {
+    const m = this.env.localMinutes(ms);
+    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  }
+
+  /** Ends everything: no more decisions, and a command that is retrying gives up. */
+  stop(): void {
+    this.stopped = true;
+  }
+
+  status(): LightStatus[] {
+    const now = this.env.now();
+    return [...this.rules.values()].map((rule) => {
+      const s = this.states.get(rule.light) as LightState;
+      const recent = s.failures.filter((t) => now - t <= this.opts.failureWindowMs).length;
+      return {
+        light: rule.light,
+        name: rule.name,
+        on: s.on,
+        origin: s.on ? s.origin : null,
+        waitingForQuiet: s.blocked,
+        lastMotionAt: s.lastMotion || null,
+        lastDecision: s.lastDecision,
+        recentFailures: recent,
+        warning: recent >= this.opts.failuresForWarning,
+      };
+    });
+  }
+
+  private windowActive(window: TimeWindow, now: number): boolean {
+    if (window.kind === 'always') return true;
+    if (window.kind === 'sun') {
+      const dark = this.env.isDark(now);
+      if (dark === null) {
+        if (!this.warnedNoPlace) {
+          this.warnedNoPlace = true;
+          this.env.log.warn("Motion rules: where the Pi is isn't known, so \"sunset to sunrise\" counts as always. Set the latitude and longitude in the settings.");
+        }
+        return true;
+      }
+      return dark;
+    }
+    const from = parseClock(window.from);
+    const to = parseClock(window.to);
+    if (from === null || to === null || from === to) {
+      const text = `${window.from}-${window.to}`;
+      if (!this.warnedClocks.has(text)) {
+        this.warnedClocks.add(text);
+        this.env.log.warn(`Motion rules: the clock window "${window.from}" to "${window.to}" isn't two different times as HH:MM, so it counts as always.`);
+      }
+      return true;
+    }
+    const minutes = this.env.localMinutes(now);
+    return from < to ? minutes >= from && minutes < to : minutes >= from || minutes < to;
+  }
+
+  private async command(rule: LightRule, state: LightState, on: boolean, brightness: number, why: string): Promise<void> {
+    brightness = Number.isFinite(brightness) ? Math.min(100, Math.max(1, Math.round(brightness))) : 100;
+    const startedAt = this.env.now();
+    const gen = state.gen;
+    state.busy = true;
+    state.expected = { on, until: startedAt + this.opts.echoMs };
+    const pauses = [0, ...this.opts.retryPausesMs];
+    let error: unknown = null;
+    try {
+      for (let attempt = 0; attempt < pauses.length; attempt++) {
+        if (pauses[attempt] > 0) await this.env.sleep(pauses[attempt]);
+        if (this.stopped) {
+          error = new Error('the plugin is stopping');
+          break;
+        }
+        try {
+          if (on) await this.env.turnOn(rule.light, brightness);
+          else await this.env.turnOff(rule.light);
+          error = null;
+          break;
+        } catch (err) {
+          error = err;
+        }
+      }
+    } finally {
+      state.busy = false;
+    }
+    const now = this.env.now();
+    // The light's own report said it got there, so the command worked whatever the radio said about it.
+    if (error !== null && !this.stopped && state.on === on && state.gen === gen) error = null;
+    if (error === null) {
+      state.streak = 0;
+      state.retryAt = 0;
+      state.warned = false;
+      if (state.gen !== gen) {
+        // Something else changed the light while the command was running: that report is the newer truth.
+        this.env.log.debug(`Motion rules: "${rule.name}" was changed by something else while the rules were switching it ${on ? 'on' : 'off'}; that stands.`);
+        state.expected = null;
+        return;
+      }
+      state.on = on;
+      state.origin = on ? 'rule' : null;
+      if (on) state.onSince = now;
+      state.lastDecision = `${this.clock(now)} switched ${on ? `on at ${brightness} %` : 'off'}: ${why}`;
+      this.env.log.debug(`Motion rules: "${rule.name}" ${on ? `on at ${brightness} %` : 'off'} (${why}).`);
+      // Someone walked in while it was being switched off: switch it back on, don't leave them in the dark.
+      if (!on && state.lastSensor !== null && state.lastMotion >= startedAt) this.maybeSwitchOn(rule, state, state.lastSensor, now);
+      return;
+    }
+    state.expected = null;
+    if (this.stopped) return;
+    state.streak++;
+    state.retryAt = now + this.opts.backoffMs[Math.min(state.streak, this.opts.backoffMs.length) - 1];
+    state.failures = state.failures.filter((t) => now - t <= this.opts.failureWindowMs);
+    state.failures.push(now);
+    const message = error instanceof Error ? error.message : typeof error === 'string' ? error : 'unknown error';
+    state.lastDecision = `${this.clock(now)} tried to switch ${on ? 'on' : 'off'} (${why}) but the light didn't answer`;
+    this.env.log.debug(`Motion rules: "${rule.name}" couldn't be switched ${on ? 'on' : 'off'} after ${pauses.length} tries: ${message}.`);
+    if (state.failures.length >= this.opts.failuresForWarning && !state.warned) {
+      state.warned = true;
+      this.env.log.warn(`Motion rules: "${rule.name}" has failed to switch ${state.failures.length} times in the last hour (${message}).`);
+    }
+  }
+}
