@@ -2,7 +2,7 @@
 
 ## 0.2.0-beta.52 - 2026-12-05
 
-- **Installing the panel agent waits longer before saying it isn't running.** The agent needs up to 20 s or more to connect to the panel's message bus on a busy panel, and the installer gave up after 15 s with "installed but isn't running yet" even though the agent started a few seconds later. It now waits up to 45 s.
+- **Installing the panel agent waits longer before saying it isn't running.** The agent needs up to 20 s or more to connect to the panel's message bus on a busy panel, and the installer gave up after 15 s with "installed but isn't running yet" even though the agent started a few seconds later. It now waits up to 45 s, and an agent that is alive but never says it is listening is reported as not running.
 
 ## 0.2.0-beta.51 - 2026-12-05
 

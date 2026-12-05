@@ -82,7 +82,9 @@ while [ \$i -lt 45 ]; do
   i=\$((i + 1))
   journalctl -u brilliant-local-agent --since \"\$since\" --no-pager -o cat 2>/dev/null | grep -q 'listening on port' && break
 done
-echo \"agent: \$(systemctl is-active brilliant-local-agent)\"
+state=\$(systemctl is-active brilliant-local-agent)
+journalctl -u brilliant-local-agent --since \"\$since\" --no-pager -o cat 2>/dev/null | grep -q 'listening on port' || state=\"\$state-not-listening\"
+echo \"agent: \$state\"
 journalctl -u brilliant-local-agent -n 4 --no-pager -o cat || true"
 
 if timeout 5 bash -c "exec 3<>/dev/tcp/$host/$port" 2>/dev/null; then

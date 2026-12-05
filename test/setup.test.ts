@@ -417,3 +417,13 @@ test('panel name: the script reads the name on the panel stand-ins and prints it
   const shell = localShell({ PYTHONPATH: join(root, 'test', 'agent', 'stubs') });
   assert.equal(await readPanelName(shell), 'Family Room Control');
 });
+
+test('agent install: the in-plugin installer and the script wait the same time and treat "never listening" as not running', () => {
+  const root = join(import.meta.dirname, '..');
+  const ts = readFileSync(join(root, 'src', 'setup', 'panel.ts'), 'utf8');
+  const sh = readFileSync(join(root, 'scripts', 'install-panel-agent.sh'), 'utf8');
+  for (const text of [ts, sh]) {
+    assert.match(text, /-lt 45\b/);
+    assert.match(text, /not-listening/);
+  }
+});

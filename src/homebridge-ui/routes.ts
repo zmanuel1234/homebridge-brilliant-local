@@ -276,7 +276,7 @@ export class SetupRoutes {
         answer.agent = agent.active;
         answer.agentLog = agent.log;
       }
-      const parts = [answer.switches ? `found ${(answer.switches as unknown[]).length} switches` : '', answer.agent === true ? 'the agent is running' : answer.agent === false ? "the agent was installed but wasn't running after 45 s (reload this tab in a minute: a slow panel can take longer)" : ''].filter(Boolean);
+      const parts = [answer.switches ? `found ${(answer.switches as unknown[]).length} switches` : '', answer.agent === true ? 'the agent is running' : answer.agent === false ? "the agent was installed but wasn't running after 45 s (a slow panel can take longer: the Setup tab checks again by itself)" : ''].filter(Boolean);
       answer.message = `Done: ${parts.join(', ')}. Now turn Root SSH off again in the Brilliant app, press Save at the bottom, and restart the plugin's child bridge.`;
       return answer;
     } catch (err) {
