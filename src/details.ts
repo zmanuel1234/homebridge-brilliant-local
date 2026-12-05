@@ -130,7 +130,8 @@ export class DeviceDetails {
 
   /** What each panel last said (for the motion rules: Brilliant's own motion lighting). */
   panelsNow(): readonly PanelDetailEntry[] {
-    return this.state.panels;
+    // A panel whose last read failed may have changed since: its old reading says nothing now.
+    return this.state.panels.filter((p) => !p.error);
   }
 
   /** What the last run left, for the switches still there (as of when they were read). */

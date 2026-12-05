@@ -1297,13 +1297,19 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     return 'Now: ' + now + (st.waiting ? ', waiting for quiet after being switched off' : '') + '. ' + (st.lastDecision ? 'Last: ' + st.lastDecision + '.' : 'Nothing done yet.') + (st.warning ? ' It keeps failing to switch this light: see the log.' : '');
   }
   // What the panels say about Brilliant's own motion lighting for the rule's light: [text, kind].
+  const clock = (secs) => (secs === null || secs === undefined ? '?' : String(Math.floor(secs / 3600)).padStart(2, '0') + ':' + String(Math.floor((secs % 3600) / 60)).padStart(2, '0'));
+  // The windows exactly as the panel stores them, to compare with the app (the type codes aren't translated).
+  function windowText(b) {
+    const w = (b.windows || []).map((x) => (x.days.length === 7 ? 'every day' : 'days ' + x.days.join(',') + ' (as stored)') + ' ' + x.ranges.map((g) => clock(g.start) + ' (code ' + g.startType + ') to ' + clock(g.end) + ' (code ' + g.endType + ')').join(' and '));
+    return w.length ? ' [window as stored: ' + w.join('; ') + ']' : '';
+  }
   function brilliantLine(r) {
     const light = rulesState ? findLight(r && r.light !== undefined ? r.light : '') : undefined;
     const b = light && rulesState.brilliant ? rulesState.brilliant.find((x) => x.light === light.address) : undefined;
-    if (!b) return ["Brilliant's own motion lighting: can't tell for this light. This needs the panels connected in the plugin (the Setup tab). Check the light's Motion settings in the Brilliant app, and turn motion lighting off there.", 'unknown'];
+    if (!b) return ["Brilliant's own motion lighting: can't tell for this light (the panels aren't connected in the plugin, the panel helper is an older version, or the panel didn't say clearly). Check the light's Motion settings in the Brilliant app and turn motion lighting off there.", 'unknown'];
     if (!b.active) return ["Brilliant's own motion lighting is off for this light (as the panel stores it).", 'off'];
     const what = b.on && b.off ? 'turns it on and off' : b.on ? 'turns it on' : 'turns it off';
-    return ["Brilliant's own motion lighting is ON for this light: motion " + what + (b.seconds ? ', off after ' + Math.round(b.seconds / 6) / 10 + ' min' : '') + (b.limited ? ', only in a time window' : '') + '. Turn it off in the Brilliant app, or Brilliant and these rules will both switch this light.', 'on'];
+    return ["Brilliant's own motion lighting is ON for this light: motion " + what + (b.seconds ? ', off after ' + Math.round(b.seconds / 6) / 10 + ' min' : '') + (b.limited ? ', only in a time window' : '') + windowText(b) + '. Turn it off in the Brilliant app, or Brilliant and these rules will both switch this light.', 'on'];
   }
   function showBrilliant(node, r) {
     const [text, kind] = brilliantLine(r);
@@ -1368,7 +1374,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     manual.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'offAfterManual', manual.checked)));
     const status = el('div', { class: 'small bl-muted mb-2', text: ruleStatusText(r) });
     ruleStatusEls.set(i, status);
-    const brilliant = el('div', { role: 'status' });
+    const brilliant = el('div');
     showBrilliant(brilliant, r);
     ruleBrilliantEls.set(i, brilliant);
     const card = el('div', { class: 'border rounded p-2 mb-2' });

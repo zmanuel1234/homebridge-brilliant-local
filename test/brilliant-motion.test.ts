@@ -30,10 +30,10 @@ const switches = [
 
 test('brilliant motion: active only when motion turns it on or off; a light controlled from two switches counts both; default records are off', () => {
   const m = brilliantMotionFor([{ details: { lightMotion: records } }], switches);
-  assert.deepEqual(m.get(1), { active: true, on: true, off: true, seconds: 300, limited: false });
-  assert.deepEqual(m.get(2), { active: true, on: true, off: true, seconds: 600, limited: false }, 'Hall: the Entrance switch controls it');
-  assert.deepEqual(m.get(3), { active: true, on: true, off: true, seconds: 300, limited: true });
-  assert.deepEqual(m.get(4), { active: false, on: false, off: false, seconds: null, limited: false });
+  assert.deepEqual(m.get(1), { active: true, on: true, off: true, seconds: 300, limited: false, windows: [] });
+  assert.deepEqual(m.get(2), { active: true, on: true, off: true, seconds: 600, limited: false, windows: [] }, 'Hall: the Entrance switch controls it');
+  assert.deepEqual(m.get(3), { active: true, on: true, off: true, seconds: 300, limited: true, windows: [] });
+  assert.deepEqual(m.get(4), { active: false, on: false, off: false, seconds: null, limited: false, windows: [] });
 });
 
 test('brilliant motion: no record, no name or an unclear name is unknown, never "off"', () => {
@@ -48,11 +48,23 @@ test('brilliant motion: no record, no name or an unclear name is unknown, never 
   assert.equal(two.get(2)?.active, true, 'any panel saying it is on counts');
 });
 
+test('brilliant motion: a record that could not be read, or a twin name anywhere, makes it unknown, never off', () => {
+  const bad = { switch: 'Entrance (Line)', light: 'Hall', on: false, off: false, seconds: null, limited: false, unreadable: true };
+  const dflt = { switch: 'Hall', light: 'Hall', on: false, off: false, seconds: 600, limited: false };
+  const sw = [{ address: 2, brilliant: 'Hall' }];
+  assert.equal(brilliantMotionFor([{ details: { lightMotion: [dflt, bad] } }], sw).has(2), false, 'default + unreadable: unknown');
+  assert.equal(brilliantMotionFor([{ details: { lightMotion: [dflt] } }], sw).get(2)?.active, false, 'default alone: off');
+  assert.equal(brilliantMotionFor([{ details: { lightMotion: [bad, { ...dflt, on: true, off: true }] } }], sw).get(2)?.active, true, 'a readable ON record still counts');
+  assert.equal(brilliantMotionFor([{ details: { lightMotion: [dflt] } }], sw, ['Hall', 'hall ']).has(2), false, 'a hidden twin with the same name');
+  const two = brilliantMotionFor([{ details: { lightMotion: [{ ...dflt, on: true, seconds: 900 }, { ...dflt, on: true, seconds: 300 }] } }], sw);
+  assert.equal(two.get(2)?.seconds, 300, 'the shortest of the active timeouts');
+});
+
 test('brilliant motion: the panel\'s answer is checked', () => {
   const base = { sensor: { low: 1, high: 2, level: 3 }, temps: { modules: [] } };
   const d = parsePanelDetails({ ...base, lightMotion: [...records, { light: '' }, { light: 'x', on: 'yes', off: true }, 7, null, { light: 'Z', on: true, off: false, seconds: 1e9, limited: 'x' }] });
   assert.equal(d?.lightMotion?.length, records.length + 1);
-  assert.deepEqual(d?.lightMotion?.at(-1), { switch: '', light: 'Z', on: true, off: false, seconds: null, limited: false });
+  assert.deepEqual(d?.lightMotion?.at(-1), { switch: '', light: 'Z', on: true, off: false, seconds: null, limited: false, window: null });
   assert.equal(parsePanelDetails(base)?.lightMotion, null, 'an older agent: not read');
 });
 
@@ -83,4 +95,12 @@ test('runner: warns once when Brilliant\'s own motion lighting is on for a light
   assert.equal(state.brilliant.find((b) => b.light === 1)?.active, true);
   assert.equal(state.brilliant.find((b) => b.light === 4)?.active, false);
   runner.stop();
+});
+
+test('brilliant motion: the stored time window is passed on as stored, and checked', () => {
+  const w = { days: [0, 1, 2, 3, 4, 5, 6], ranges: [{ start: 64800, end: 25200, startType: 1, endType: 2 }] };
+  const m = brilliantMotionFor([{ details: { lightMotion: [{ ...records[3], window: w }] } }], [{ address: 3, brilliant: 'Chandelier' }]);
+  assert.deepEqual(m.get(3)?.windows, [w]);
+  const d = parsePanelDetails({ sensor: { low: 1, high: 2, level: 3 }, temps: { modules: [] }, lightMotion: [{ ...records[3], window: { days: [1, 9, 'x'], ranges: [{ start: 1, end: 1e9, startType: 0, endType: 3 }, 5] } }] });
+  assert.deepEqual(d?.lightMotion?.[0].window, { days: [1], ranges: [{ start: 1, end: null, startType: 0, endType: 3 }, { start: null, end: null, startType: null, endType: null }] });
 });

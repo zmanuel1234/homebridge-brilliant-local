@@ -4,7 +4,7 @@
 // A panel keeps, for each switch, a record per light its motion controls: whether motion turns the
 // light on, whether it turns it off, and after how long. A record with both false is only the
 // app's stored default, so it counts as off. Nothing here is read from or sent to Brilliant's cloud.
-import type { PanelDetails } from '../panels/client.js';
+import type { MotionWindow, PanelDetails } from '../panels/client.js';
 
 export interface BrilliantMotion {
   /** On when motion turns the light on and/or off, as stored on a panel. */
@@ -15,6 +15,8 @@ export interface BrilliantMotion {
   seconds: number | null;
   /** Every active record is limited to a time window. */
   limited: boolean;
+  /** The time windows stored for it, as stored (for checking against the app). */
+  windows: MotionWindow[];
 }
 
 const norm = (s: string): string => s.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -28,23 +30,29 @@ const norm = (s: string): string => s.trim().replace(/\s+/g, ' ').toLowerCase();
 export function brilliantMotionFor(
   panels: ReadonlyArray<{ details?: Pick<PanelDetails, 'lightMotion'> | undefined }>,
   switches: ReadonlyArray<{ address: number; brilliant?: string | null }>,
+  /** Every Brilliant name in the keys file, hidden and non-motion switches too, so a twin can't hide. */
+  allNames: readonly (string | null | undefined)[] = [],
 ): Map<number, BrilliantMotion> {
   const out = new Map<number, BrilliantMotion>();
   const records = panels.flatMap((p) => p.details?.lightMotion ?? []);
   if (!records.length) return out;
   const count = new Map<string, number>();
-  for (const s of switches) if (s.brilliant) count.set(norm(s.brilliant), (count.get(norm(s.brilliant)) ?? 0) + 1);
+  const names = allNames.length ? allNames : switches.map((s) => s.brilliant);
+  for (const n of names) if (n) count.set(norm(n), (count.get(norm(n)) ?? 0) + 1);
   for (const s of switches) {
     if (!s.brilliant || count.get(norm(s.brilliant)) !== 1) continue;
     const mine = records.filter((r) => norm(r.light) === norm(s.brilliant ?? ''));
     if (!mine.length) continue;
-    const active = mine.filter((r) => r.on || r.off);
+    const active = mine.filter((r) => (r.on || r.off) && !r.unreadable);
+    // A record that couldn't be read might have been the active one: unless another says ON, unknown.
+    if (!active.length && mine.some((r) => r.unreadable)) continue;
     out.set(s.address, {
       active: active.length > 0,
       on: active.some((r) => r.on),
       off: active.some((r) => r.off),
-      seconds: active.length ? (active.find((r) => r.seconds !== null)?.seconds ?? null) : null,
+      seconds: active.length ? (Math.min(...active.map((r) => r.seconds ?? Infinity)) === Infinity ? null : Math.min(...active.map((r) => r.seconds ?? Infinity))) : null,
       limited: active.length > 0 && active.every((r) => r.limited),
+      windows: active.flatMap((r) => (r.window ? [r.window] : [])),
     });
   }
   return out;

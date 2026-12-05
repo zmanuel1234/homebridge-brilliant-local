@@ -42,6 +42,11 @@ export interface PanelDetails {
   panelAll: PanelEntry[] | null;
 }
 
+export interface MotionWindow {
+  days: number[];
+  ranges: Array<{ start: number | null; end: number | null; startType: number | null; endType: number | null }>;
+}
+
 export interface LightMotionEntry {
   /** The switch whose motion sensor it is, and the light it controls, by their names in the Brilliant app. */
   switch: string;
@@ -52,6 +57,10 @@ export interface LightMotionEntry {
   seconds: number | null;
   /** A time window limits it. */
   limited: boolean;
+  /** The time window as stored: weekdays (0-6) and ranges (seconds into the day, and the two type codes as stored). */
+  window?: MotionWindow | null;
+  /** The record couldn't be read cleanly, or the light's name isn't unique: what it says is unknown (never "off"). */
+  unreadable?: boolean;
 }
 
 export type PanelEntry = { device: string; id: string; name: string; vars: { k: string; v: string; s: boolean }[] };
@@ -69,12 +78,23 @@ function parseEntries(list: unknown): PanelEntry[] | null {
   });
 }
 
+function parseWindow(w: unknown): MotionWindow | null {
+  const x = w as { days?: unknown; ranges?: unknown } | null;
+  if (!x || !Array.isArray(x.ranges) || !x.ranges.length) return null;
+  const days = (Array.isArray(x.days) ? x.days : []).filter((d): d is number => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6).slice(0, 7);
+  const ranges = x.ranges.slice(0, 6).map((r: unknown) => {
+    const y = (r ?? {}) as Record<string, unknown>;
+    return { start: num(y.start, 0, 86_400), end: num(y.end, 0, 86_400), startType: num(y.startType, 0, 99), endType: num(y.endType, 0, 99) };
+  });
+  return { days, ranges };
+}
+
 function parseLightMotion(list: unknown): LightMotionEntry[] | null {
   if (!Array.isArray(list)) return null;
-  return list.slice(0, 80).flatMap((m: unknown) => {
-    const x = m as { switch?: unknown; light?: unknown; on?: unknown; off?: unknown; seconds?: unknown; limited?: unknown } | null;
+  return list.slice(0, 300).flatMap((m: unknown) => {
+    const x = m as { switch?: unknown; light?: unknown; on?: unknown; off?: unknown; seconds?: unknown; limited?: unknown; unreadable?: unknown } | null;
     if (!x || typeof x.light !== 'string' || !x.light || typeof x.on !== 'boolean' || typeof x.off !== 'boolean') return [];
-    return [{ switch: typeof x.switch === 'string' ? x.switch.slice(0, 60) : '', light: x.light.slice(0, 60), on: x.on, off: x.off, seconds: num(x.seconds, 0, 86_400), limited: x.limited === true }];
+    return [{ switch: typeof x.switch === 'string' ? x.switch.slice(0, 60) : '', light: x.light.slice(0, 60), on: x.on, off: x.off, seconds: num(x.seconds, 0, 86_400), limited: x.limited === true, window: parseWindow((x as { window?: unknown }).window), ...(x.unreadable === true ? { unreadable: true } : {}) }];
   });
 }
 
