@@ -226,3 +226,18 @@ test('runner: a panel\'s own motion sensor can be named in a rule, reaches the e
   assert.deepEqual(state.problems, []);
   runner.stop();
 });
+
+test('runner: a panel sensor keeps its place when the rules are changed while running, and cannot be named by its stand-in number', async () => {
+  const link = fakeLink();
+  const b = logger();
+  const mk = (sensors: Array<string | number>) => parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', preview: true, profiles: [{ sensors, when: 'always' }] }] }, []);
+  const runner = new MotionRulesRunner({ link, settings: mk(['Bedroom Panel Motion']), log: b.log, tickMs: 5, panelSensors: () => [{ id: 'bed', name: 'Bedroom Panel Motion' }] });
+  runner.start();
+  runner.update(mk(['Bedroom Panel Motion', 5]));
+  runner.onPanelMotion('bed');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(b.lines.some((l) => /would switch on/.test(l)), b.lines.join(' / '));
+  runner.update(mk([-1]));
+  assert.ok(b.lines.some((l) => /no rule to run/.test(l)), b.lines.join(' / ')); // -1 was not taken for the panel's sensor
+  runner.stop();
+});
