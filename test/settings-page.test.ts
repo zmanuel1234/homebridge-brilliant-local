@@ -786,10 +786,20 @@ test('rules tab: the page reads what the plugin published (and only a file that 
   assert.equal((routes.rules() as unknown as { state: unknown }).state, null);
   const state = { updated: 'x', enabled: true, lights: [{ address: 5, name: 'Hallway', names: ['Hallway'] }], sensors: [], rules: [], problems: [], sun: null };
   writeFileSync(join(storagePath, 'brilliant-local', 'motion-rules.json'), JSON.stringify(state));
-  assert.equal(JSON.stringify((routes.rules() as unknown as { state: unknown }).state), JSON.stringify({ ...state, brilliant: [] }), 'an older state file: nothing known about Brilliant');
+  assert.equal(JSON.stringify((routes.rules() as unknown as { state: unknown }).state), JSON.stringify({ ...state, brilliant: [], records: [] }), 'an older state file: nothing known about Brilliant');
   const html = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8');
   const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
   assert.match(html, /id="tabRules"[^>]*aria-controls="bl-rules"/);
   assert.match(script, /ask\('\/rules'\)/);
   assert.match(readFileSync(join(root, 'src', 'homebridge-ui', 'server.ts'), 'utf8'), /onRequest\('\/rules'/);
+});
+
+test('rules tab: Brilliant\'s own motion lighting is listed for every light, with its window worded as the app words it', () => {
+  const html = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8');
+  const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
+  assert.match(html, /id="bl-rules-brilliant"/);
+  assert.match(script, /function renderBrilliantList/);
+  assert.match(script, /type === 1 \? 'sunrise' : type === 2 \? 'sunset'/);
+  assert.match(script, /stored under/);
+  assert.doesNotMatch(script, /bl-rules-brilliant'\)\.innerHTML/);
 });

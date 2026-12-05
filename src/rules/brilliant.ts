@@ -4,7 +4,7 @@
 // A panel keeps, for each switch, a record per light its motion controls: whether motion turns the
 // light on, whether it turns it off, and after how long. A record with both false is only the
 // app's stored default, so it counts as off. Nothing here is read from or sent to Brilliant's cloud.
-import type { MotionWindow, PanelDetails } from '../panels/client.js';
+import type { LightMotionEntry, MotionWindow, PanelDetails } from '../panels/client.js';
 
 export interface BrilliantMotion {
   /** On when motion turns the light on and/or off, as stored on a panel. */
@@ -56,4 +56,17 @@ export function brilliantMotionFor(
     });
   }
   return out;
+}
+
+/** Every record the panels hold, once each (two panels holding the same record count once), for the page to list. */
+export function brilliantRecordsOf(panels: ReadonlyArray<{ details?: Pick<PanelDetails, 'lightMotion'> | undefined }>): LightMotionEntry[] {
+  const seen = new Set<string>();
+  const out: LightMotionEntry[] = [];
+  for (const r of panels.flatMap((p) => p.details?.lightMotion ?? [])) {
+    const key = JSON.stringify(r);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(r);
+  }
+  return out.slice(0, 300);
 }

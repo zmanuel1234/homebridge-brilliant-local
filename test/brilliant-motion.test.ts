@@ -104,3 +104,11 @@ test('brilliant motion: the stored time window is passed on as stored, and check
   const d = parsePanelDetails({ sensor: { low: 1, high: 2, level: 3 }, temps: { modules: [] }, lightMotion: [{ ...records[3], window: { days: [1, 9, 'x'], ranges: [{ start: 1, end: 1e9, startType: 0, endType: 3 }, 5] } }] });
   assert.deepEqual(d?.lightMotion?.[0].window, { days: [1], ranges: [{ start: 1, end: null, startType: 0, endType: 3 }, { start: null, end: null, startType: null, endType: null }] });
 });
+
+test('brilliant motion: every record is listed once, with the switch it is stored under', async () => {
+  const { brilliantRecordsOf } = await import('../src/rules/brilliant.js');
+  const a = { switch: 'Entrance (Line)', light: 'Hall', on: true, off: true, seconds: 600, limited: false, window: null };
+  const out = brilliantRecordsOf([{ details: { lightMotion: [a, { ...a, switch: 'Hall', on: false, off: false }] } }, { details: { lightMotion: [a] } }, {}]);
+  assert.equal(out.length, 2, 'the same record on two panels counts once');
+  assert.equal(out[0].switch, 'Entrance (Line)');
+});

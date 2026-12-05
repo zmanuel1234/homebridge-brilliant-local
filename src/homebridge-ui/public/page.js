@@ -1298,10 +1298,11 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
   }
   // What the panels say about Brilliant's own motion lighting for the rule's light: [text, kind].
   const clock = (secs) => (secs === null || secs === undefined ? '?' : String(Math.floor(secs / 3600)).padStart(2, '0') + ':' + String(Math.floor((secs % 3600) / 60)).padStart(2, '0'));
-  // The windows exactly as the panel stores them, to compare with the app (the type codes aren't translated).
+  // A window end as the Brilliant app words it: code 0 is a clock time, 1 sunrise, 2 sunset (checked against the app); any other code is shown as stored.
+  const windowEnd = (secs, type) => (type === 0 ? clock(secs) : type === 1 ? 'sunrise' : type === 2 ? 'sunset' : 'code ' + type + ' (' + clock(secs) + ')');
   function windowText(b) {
-    const w = (b.windows || []).map((x) => (x.days.length === 7 ? 'every day' : 'days ' + x.days.join(',') + ' (as stored)') + ' ' + x.ranges.map((g) => clock(g.start) + ' (code ' + g.startType + ') to ' + clock(g.end) + ' (code ' + g.endType + ')').join(' and '));
-    return w.length ? ' [window as stored: ' + w.join('; ') + ']' : '';
+    const w = (b.windows || []).map((x) => (x.days.length === 7 ? 'every day' : 'days ' + x.days.join(',') + ' (as stored)') + ' ' + x.ranges.map((g) => windowEnd(g.start, g.startType) + ' to ' + windowEnd(g.end, g.endType)).join(' and '));
+    return w.length ? ' [' + w.join('; ') + ']' : '';
   }
   function brilliantLine(r) {
     const light = rulesState ? findLight(r && r.light !== undefined ? r.light : '') : undefined;
@@ -1321,7 +1322,32 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     for (const [i, node] of ruleStatusEls) if (rs[i]) node.textContent = ruleStatusText(rs[i]);
     for (const [i, node] of ruleBrilliantEls) if (rs[i]) showBrilliant(node, rs[i]);
   }
+  // Every record the panels hold, grouped by light: where it is stored (probably the switch whose sensor triggers it, not confirmed) and what it says. Nothing is changed here.
+  function renderBrilliantList() {
+    const box = $('bl-rules-brilliant');
+    box.replaceChildren();
+    const records = rulesState && Array.isArray(rulesState.records) ? rulesState.records : [];
+    if (!records.length) {
+      box.append(el('span', { class: 'bl-muted', text: "No panel has told the plugin yet (update the panel helper on the Setup tab, then wait about 10 minutes), so for every light: can't tell." }));
+      return;
+    }
+    const byLight = new Map();
+    for (const r of records) byLight.set(r.light, [...(byLight.get(r.light) || []), r]);
+    for (const light of [...byLight.keys()].sort((a, b) => a.localeCompare(b))) {
+      const wrap = el('div', { class: 'mb-2' });
+      wrap.append(el('div', { class: 'fw-semibold', text: light }));
+      for (const r of byLight.get(light)) {
+        const active = (r.on || r.off) && !r.unreadable;
+        const what = r.unreadable ? "can't tell (the record couldn't be read, or two lights share this name)"
+          : !active ? 'off (the stored default)'
+            : 'ON: motion ' + (r.on && r.off ? 'turns it on and off' : r.on ? 'turns it on' : 'turns it off') + (r.seconds ? ', off after ' + Math.round(r.seconds / 6) / 10 + ' min' : '') + windowText({ windows: r.window ? [r.window] : [] });
+        wrap.append(el('div', { class: active ? 'text-danger ms-3' : 'bl-muted ms-3', text: 'stored under "' + (r.switch || '?') + '": ' + what }));
+      }
+      box.append(wrap);
+    }
+  }
   function renderRules() {
+    renderBrilliantList();
     const cfg = edits.rulesCfg(config);
     $('bl-rules-on').checked = cfg.enabled === true;
     const notes = [];
@@ -1444,6 +1470,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     const after = rulesState ? JSON.stringify([rulesState.lights, rulesState.sensors]) : '';
     if (before !== after && !$('bl-rules-list').contains(document.activeElement)) renderRules();
     else updateRuleStatuses();
+    renderBrilliantList();
   }
   $('bl-rules-on').addEventListener('change', () => mutate((c) => edits.setRulesEnabled(c, $('bl-rules-on').checked)));
   $('bl-rules-add').addEventListener('click', () => mutate((c) => edits.addRule(c, '')));
