@@ -10,61 +10,73 @@ import { parsePanelDetails } from '../src/panels/client.js';
 import { MotionRulesRunner, type RulesLink } from '../src/rules/runner.js';
 import { parseMotionRules } from '../src/rules/settings.js';
 
-// Shaped after one real panel's answer (names changed): some records are the app's stored default (both false).
+// Shaped after one real panel's answer (names changed): the record is stored under the switch whose
+// sensor it is, for a light that a (hosting) switch carries; some records are the app's stored default.
+const rec = (switchName: string, light: string, host: string, on: boolean, seconds = 600, extra: object = {}) => ({ switch: switchName, light, host, on, off: on, seconds, limited: false, ...extra });
 const records = [
-  { switch: 'Corridor', light: 'Corridor', on: true, off: true, seconds: 300, limited: false },
-  { switch: 'Entrance (Line)', light: 'Hall', on: true, off: true, seconds: 600, limited: false },
-  { switch: 'Hall', light: 'Hall', on: false, off: false, seconds: 600, limited: false },
-  { switch: 'Chandelier (Line)', light: 'Chandelier', on: true, off: true, seconds: 300, limited: true },
-  { switch: 'Chandelier', light: 'Chandelier', on: false, off: false, seconds: 600, limited: false },
-  { switch: 'Landing', light: 'Landing', on: false, off: false, seconds: 600, limited: false },
+  rec('Corridor Switch', 'Corridor Light', 'Corridor Switch', true, 300),
+  rec('Hallway Entrance', 'Halway Light', 'Hallway Living', true, 600),
+  rec('Hallway Living', 'Halway Light', 'Hallway Living', false),
+  rec('Stairs Chandelier Upstairs', 'Stairway Chandelier', 'Stairs Chandelier Downstairs', true, 300, { limited: true }),
+  rec('Stairs Chandelier Downstairs', 'Stairway Chandelier', 'Stairs Chandelier Downstairs', false),
+  rec('Landing', 'Landing Light', 'Landing', false),
 ];
-const switches = [
-  { address: 1, brilliant: 'Corridor' },
-  { address: 2, brilliant: ' hall ' },
-  { address: 3, brilliant: 'Chandelier' },
+const devices = [
+  { address: 1, brilliant: 'Corridor Switch' },
+  { address: 2, brilliant: ' hallway  living ' },
+  { address: 3, brilliant: 'Stairs Chandelier Downstairs' },
   { address: 4, brilliant: 'Landing' },
   { address: 5, brilliant: 'Porch' }, // no record on any panel
   { address: 6, brilliant: null },
+  { address: 7, brilliant: 'Hallway Entrance' }, // a companion: it holds a record, but hosts no light
 ];
 
-test('brilliant motion: active only when motion turns it on or off; a light controlled from two switches counts both; default records are off', () => {
-  const m = brilliantMotionFor([{ details: { lightMotion: records } }], switches);
+test('brilliant motion: matched by the switch that hosts the light; active only when motion turns it on or off; default records are off', () => {
+  const m = brilliantMotionFor([{ details: { lightMotion: records } }], devices);
   assert.deepEqual(m.get(1), { active: true, on: true, off: true, seconds: 300, limited: false, windows: [] });
-  assert.deepEqual(m.get(2), { active: true, on: true, off: true, seconds: 600, limited: false, windows: [] }, 'Hall: the Entrance switch controls it');
+  assert.deepEqual(m.get(2), { active: true, on: true, off: true, seconds: 600, limited: false, windows: [] }, 'the light on Hallway Living is switched by the Hallway Entrance sensor');
   assert.deepEqual(m.get(3), { active: true, on: true, off: true, seconds: 300, limited: true, windows: [] });
   assert.deepEqual(m.get(4), { active: false, on: false, off: false, seconds: null, limited: false, windows: [] });
 });
 
-test('brilliant motion: no record, no name or an unclear name is unknown, never "off"', () => {
-  const m = brilliantMotionFor([{ details: { lightMotion: records } }], switches);
+test('brilliant motion: no record, no name, an unclear name or an older panel helper is unknown, never "off"', () => {
+  const m = brilliantMotionFor([{ details: { lightMotion: records } }], devices);
   assert.equal(m.has(5), false);
   assert.equal(m.has(6), false);
-  assert.equal(brilliantMotionFor([{ details: { lightMotion: null } }, {}], switches).size, 0);
-  assert.equal(brilliantMotionFor([], switches).size, 0);
-  const twins = brilliantMotionFor([{ details: { lightMotion: records } }], [{ address: 1, brilliant: 'Corridor' }, { address: 9, brilliant: 'corridor' }]);
+  assert.equal(m.has(7), false, 'a companion hosts no light');
+  assert.equal(brilliantMotionFor([{ details: { lightMotion: null } }, {}], devices).size, 0);
+  assert.equal(brilliantMotionFor([], devices).size, 0);
+  const twins = brilliantMotionFor([{ details: { lightMotion: records } }], [{ address: 1, brilliant: 'Corridor Switch' }, { address: 9, brilliant: 'corridor switch' }]);
   assert.equal(twins.size, 0, 'two switches with one name: which is meant is unknown');
-  const two = brilliantMotionFor([{ details: { lightMotion: [records[2]] } }, { details: { lightMotion: [records[1]] } }], [{ address: 2, brilliant: 'Hall' }]);
+  const old = records.map(({ host: _host, ...r }) => r);
+  assert.equal(brilliantMotionFor([{ details: { lightMotion: old } }], devices).size, 0, 'records without a host switch (older helper) say nothing');
+  const two = brilliantMotionFor([{ details: { lightMotion: [records[2]] } }, { details: { lightMotion: [records[1]] } }], [{ address: 2, brilliant: 'Hallway Living' }]);
   assert.equal(two.get(2)?.active, true, 'any panel saying it is on counts');
 });
 
-test('brilliant motion: a record that could not be read, or a twin name anywhere, makes it unknown, never off', () => {
-  const bad = { switch: 'Entrance (Line)', light: 'Hall', on: false, off: false, seconds: null, limited: false, unreadable: true };
-  const dflt = { switch: 'Hall', light: 'Hall', on: false, off: false, seconds: 600, limited: false };
-  const sw = [{ address: 2, brilliant: 'Hall' }];
-  assert.equal(brilliantMotionFor([{ details: { lightMotion: [dflt, bad] } }], sw).has(2), false, 'default + unreadable: unknown');
-  assert.equal(brilliantMotionFor([{ details: { lightMotion: [dflt] } }], sw).get(2)?.active, false, 'default alone: off');
-  assert.equal(brilliantMotionFor([{ details: { lightMotion: [bad, { ...dflt, on: true, off: true }] } }], sw).get(2)?.active, true, 'a readable ON record still counts');
-  assert.equal(brilliantMotionFor([{ details: { lightMotion: [dflt] } }], sw, ['Hall', 'hall ']).has(2), false, 'a hidden twin with the same name');
-  const two = brilliantMotionFor([{ details: { lightMotion: [{ ...dflt, on: true, seconds: 900 }, { ...dflt, on: true, seconds: 300 }] } }], sw);
+test('brilliant motion: a record that could not be read makes it unknown unless another says ON; one with no host makes every light unknown', () => {
+  const bad = rec('Hallway Entrance', 'Halway Light', 'Hallway Living', false, 0, { seconds: null, unreadable: true });
+  const dflt = records[2];
+  const dev = [{ address: 2, brilliant: 'Hallway Living' }];
+  assert.equal(brilliantMotionFor([{ details: { lightMotion: [dflt, bad] } }], dev).has(2), false, 'default + unreadable: unknown');
+  assert.equal(brilliantMotionFor([{ details: { lightMotion: [dflt] } }], dev).get(2)?.active, false, 'default alone: off');
+  assert.equal(brilliantMotionFor([{ details: { lightMotion: [bad, records[1]] } }], dev).get(2)?.active, true, 'a readable ON record still counts');
+  assert.equal(brilliantMotionFor([{ details: { lightMotion: [dflt, { ...bad, host: '' }] } }], dev).size, 0, 'nothing says which light the unreadable one is for');
+  const two = brilliantMotionFor([{ details: { lightMotion: [{ ...records[1], seconds: 900 }, { ...records[1], seconds: 300 }] } }], dev);
   assert.equal(two.get(2)?.seconds, 300, 'the shortest of the active timeouts');
+});
+
+test('brilliant motion: one panel unable to place a record makes every light unknown, whatever another panel says', () => {
+  const lost = rec('Hallway Entrance', '(a light this panel does not list)', '', false, 0, { seconds: null, unreadable: true });
+  const m = brilliantMotionFor([{ details: { lightMotion: [lost] } }, { details: { lightMotion: records } }], devices);
+  assert.equal(m.size, 0);
 });
 
 test('brilliant motion: the panel\'s answer is checked', () => {
   const base = { sensor: { low: 1, high: 2, level: 3 }, temps: { modules: [] } };
   const d = parsePanelDetails({ ...base, lightMotion: [...records, { light: '' }, { light: 'x', on: 'yes', off: true }, 7, null, { light: 'Z', on: true, off: false, seconds: 1e9, limited: 'x' }] });
   assert.equal(d?.lightMotion?.length, records.length + 1);
-  assert.deepEqual(d?.lightMotion?.at(-1), { switch: '', light: 'Z', on: true, off: false, seconds: null, limited: false, window: null });
+  assert.deepEqual(d?.lightMotion?.at(-1), { switch: '', light: 'Z', host: '', on: true, off: false, seconds: null, limited: false, window: null });
   assert.equal(parsePanelDetails(base)?.lightMotion, null, 'an older agent: not read');
 });
 
@@ -84,7 +96,7 @@ test('runner: warns once when Brilliant\'s own motion lighting is on for a light
   const publish = () => (runner as unknown as { publish(): void }).publish();
   publish();
   assert.equal(lines.filter((l) => /Brilliant's own motion lighting/.test(l)).length, 0, 'nothing known: no claim');
-  known = brilliantMotionFor([{ details: { lightMotion: records } }], switches);
+  known = brilliantMotionFor([{ details: { lightMotion: records } }], devices);
   publish();
   publish();
   const warned = lines.filter((l) => /Brilliant's own motion lighting is still on for "Corridor"/.test(l));
@@ -99,7 +111,7 @@ test('runner: warns once when Brilliant\'s own motion lighting is on for a light
 
 test('brilliant motion: the stored time window is passed on as stored, and checked', () => {
   const w = { days: [0, 1, 2, 3, 4, 5, 6], ranges: [{ start: 64800, end: 25200, startType: 1, endType: 2 }] };
-  const m = brilliantMotionFor([{ details: { lightMotion: [{ ...records[3], window: w }] } }], [{ address: 3, brilliant: 'Chandelier' }]);
+  const m = brilliantMotionFor([{ details: { lightMotion: [{ ...records[3], window: w }] } }], [{ address: 3, brilliant: 'Stairs Chandelier Downstairs' }]);
   assert.deepEqual(m.get(3)?.windows, [w]);
   const d = parsePanelDetails({ sensor: { low: 1, high: 2, level: 3 }, temps: { modules: [] }, lightMotion: [{ ...records[3], window: { days: [1, 9, 'x'], ranges: [{ start: 1, end: 1e9, startType: 0, endType: 3 }, 5] } }] });
   assert.deepEqual(d?.lightMotion?.[0].window, { days: [1], ranges: [{ start: 1, end: null, startType: 0, endType: 3 }, { start: null, end: null, startType: null, endType: null }] });
@@ -122,7 +134,7 @@ test('runner: the records the panels hold reach the page\'s state file, and a fa
   (good as unknown as { publish(): void }).publish();
   const state = JSON.parse(readFileSync(join(dir, 'motion-rules.json'), 'utf8')) as { records: Array<{ switch: string }> };
   assert.equal(state.records.length, records.length);
-  assert.equal(state.records[1].switch, 'Entrance (Line)');
+  assert.equal(state.records[1].switch, 'Hallway Entrance');
   good.stop();
   const dir2 = mkdtempSync(join(tmpdir(), 'hb-rules-'));
   const bad = new MotionRulesRunner({ link: fakeLink(), settings, log, stateDir: dir2, brilliantRecords: () => { throw new Error('x'); } });

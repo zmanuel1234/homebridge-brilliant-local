@@ -51,6 +51,8 @@ export interface LightMotionEntry {
   /** The switch whose motion sensor it is, and the light it controls, by their names in the Brilliant app. */
   switch: string;
   light: string;
+  /** The switch that hosts the light (its name in the app); the light is that switch's. Empty or missing: unknown. */
+  host?: string;
   /** Motion turns the light on / off. A record with both false is only the app's stored default: Brilliant's motion lighting is not active. */
   on: boolean;
   off: boolean;
@@ -92,9 +94,9 @@ function parseWindow(w: unknown): MotionWindow | null {
 function parseLightMotion(list: unknown): LightMotionEntry[] | null {
   if (!Array.isArray(list)) return null;
   return list.slice(0, 300).flatMap((m: unknown) => {
-    const x = m as { switch?: unknown; light?: unknown; on?: unknown; off?: unknown; seconds?: unknown; limited?: unknown; unreadable?: unknown } | null;
+    const x = m as { switch?: unknown; light?: unknown; host?: unknown; on?: unknown; off?: unknown; seconds?: unknown; limited?: unknown; unreadable?: unknown } | null;
     if (!x || typeof x.light !== 'string' || !x.light || typeof x.on !== 'boolean' || typeof x.off !== 'boolean') return [];
-    return [{ switch: typeof x.switch === 'string' ? x.switch.slice(0, 60) : '', light: x.light.slice(0, 60), on: x.on, off: x.off, seconds: num(x.seconds, 0, 86_400), limited: x.limited === true, window: parseWindow((x as { window?: unknown }).window), ...(x.unreadable === true ? { unreadable: true } : {}) }];
+    return [{ switch: typeof x.switch === 'string' ? x.switch.slice(0, 60) : '', light: x.light.slice(0, 60), host: typeof x.host === 'string' ? x.host.slice(0, 60) : '', on: x.on, off: x.off, seconds: num(x.seconds, 0, 86_400), limited: x.limited === true, window: parseWindow((x as { window?: unknown }).window), ...(x.unreadable === true ? { unreadable: true } : {}) }];
   });
 }
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0-beta.54 - 2026-12-05
+
+- **Brilliant's own motion lighting is now matched to the right switches and lights.** The panel keeps two entries per switch: the switch itself (named as the switch is in the app, e.g. "Master Hallway Entrance") and its light (named as the light is, e.g. "Master Hallway"). The panel helper used the light's name where it said "switch", so records for switches whose name differs from their light's never matched ("can't tell"). It now reads the switch's own name, the light's name and the switch that hosts the light, and the plugin matches a record to a light by the hosting switch's name. **Update the panel helper on each panel** (Setup tab) for this; an older helper's records are ignored (shown as "can't tell", never "off"). A record with no clear hosting switch, or whose switch name is shared by two switches, is "can't tell".
+- **The Rules tab lists switches by their names in the app**, each with the lights its motion sensor controls in Brilliant, what that says, and a line for the plugin's devices no panel has a record for.
+
 ## 0.2.0-beta.53 - 2026-12-05
 
 - **Rules tab lists every motion record the panels hold**, grouped by light and with the switch each is stored under (probably the sensor that triggers it; not confirmed), as the panels store it (on, off, minutes, and the time window: clock times, or sunrise and sunset), so you can compare with the Brilliant app without making a rule first. "Can't tell" is never "off".

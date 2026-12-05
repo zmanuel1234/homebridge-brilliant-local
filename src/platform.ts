@@ -146,7 +146,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       this.log.info(`Mesh: ${lights.length} light(s) and ${motionSensors.length} motion sensor(s), plugin address ${mesh.address}.`);
       link.start();
       this.rules = new MotionRulesRunner({ link, settings: this.settings.motionRules, log: this.log, stateDir: join(this.api.user.storagePath(), LIMITS_FOLDER), brilliantRecords: () => brilliantRecordsOf(this.details?.panelsNow() ?? []),
-        brilliantMotion: () => brilliantMotionFor(this.details?.panelsNow() ?? [], link.sensors, link.switchNames) });
+        brilliantMotion: () => brilliantMotionFor(this.details?.panelsNow() ?? [], link.deviceNames) });
       try {
         this.rules.start();
       } catch (err) {

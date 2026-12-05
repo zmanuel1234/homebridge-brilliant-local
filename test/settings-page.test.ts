@@ -800,8 +800,9 @@ test('rules tab: Brilliant\'s own motion lighting is listed for every light, wit
   assert.match(html, /id="bl-rules-brilliant"/);
   assert.match(script, /function renderBrilliantList/);
   assert.match(script, /type === 1 \? 'sunrise' \+ offset : type === 2 \? 'sunset' \+ offset/);
-  assert.match(script, /stored under/);
+  assert.match(script, /No record from any panel for/);
   assert.match(script, /hours not read/);
+  assert.match(script, /older than beta\.54/);
   assert.match(script, /kind not read/);
   assert.doesNotMatch(script, /bl-rules-brilliant'\)\.innerHTML/);
 });

@@ -1325,29 +1325,37 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     for (const [i, node] of ruleStatusEls) if (rs[i]) node.textContent = ruleStatusText(rs[i]);
     for (const [i, node] of ruleBrilliantEls) if (rs[i]) showBrilliant(node, rs[i]);
   }
-  // Every record the panels hold, grouped by light: where it is stored (probably the switch whose sensor triggers it, not confirmed) and what it says. Nothing is changed here.
+  // Every switch the panels hold motion records for (by the switch's name in the Brilliant app), with the light each record is for
+  // and what it says, then the plugin's devices no panel says anything about. Nothing is changed here.
   function renderBrilliantList() {
     const box = $('bl-rules-brilliant');
     box.replaceChildren();
     const records = rulesState && Array.isArray(rulesState.records) ? rulesState.records : [];
-    if (!records.length) {
-      box.append(el('span', { class: 'bl-muted', text: "No motion records from any panel yet (older panel helper, panels not read yet, or none stored): can't tell for any light. Update the helper on the Setup tab and wait about 10 minutes." }));
-      return;
-    }
-    const byLight = new Map();
-    for (const r of records) byLight.set(r.light, [...(byLight.get(r.light) || []), r]);
-    for (const light of [...byLight.keys()].sort((a, b) => a.localeCompare(b))) {
+    const norm = (t) => String(t || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const bySwitch = new Map();
+    for (const r of records) bySwitch.set(r.switch || '?', [...(bySwitch.get(r.switch || '?') || []), r]);
+    for (const sw of [...bySwitch.keys()].sort((x, y) => x.localeCompare(y))) {
       const wrap = el('div', { class: 'mb-2' });
-      wrap.append(el('div', { class: 'fw-semibold', text: light }));
-      for (const r of byLight.get(light)) {
+      wrap.append(el('div', { class: 'fw-semibold', text: sw }));
+      for (const r of bySwitch.get(sw)) {
         const active = (r.on || r.off) && !r.unreadable;
-        const what = r.unreadable ? "can't tell (the record couldn't be read, or two lights share this name)"
+        const own = r.host && norm(r.host) === norm(sw);
+        const target = 'light "' + r.light + '"' + (r.host && !own ? ' (on switch "' + r.host + '")' : '');
+        const what = r.unreadable ? "can't tell (the record couldn't be read, or the light's switch has no clear name)"
+          : !r.host ? "can't tell (the panel helper is older than beta.54: update it on the Setup tab)"
           : !active ? 'off (the stored default)'
-            : 'ON: motion ' + (r.on && r.off ? 'turns it on and off' : r.on ? 'turns it on' : 'turns it off') + (r.seconds ? ', off after ' + Math.round(r.seconds / 6) / 10 + ' min' : '') + (r.limited && !r.window ? ', only in a time window (hours not read)' : '') + windowText({ windows: r.window ? [r.window] : [] });
-        wrap.append(el('div', { class: active ? 'text-danger ms-3' : 'bl-muted ms-3', text: 'stored under "' + (r.switch || '?') + '": ' + what }));
+            : 'ON: motion turns it on' + (r.on && r.off ? ' and off' : r.off ? ' (off only)' : '') + (r.seconds ? ', off after ' + Math.round(r.seconds / 6) / 10 + ' min' : '') + (r.limited && !r.window ? ', only in a time window (hours not read)' : '') + windowText({ windows: r.window ? [r.window] : [] });
+        wrap.append(el('div', { class: active ? 'text-danger ms-3' : 'bl-muted ms-3', text: target + ': ' + what }));
       }
       box.append(wrap);
     }
+    // The plugin's own devices (by every name it knows) that no record is stored under or points to.
+    const seen = new Set(records.flatMap((r) => [norm(r.switch), norm(r.host)]));
+    const devices = [...(rulesState ? rulesState.lights : []), ...(rulesState ? rulesState.sensors : [])]
+      .filter((d, i, all) => all.findIndex((o) => o.address === d.address) === i)
+      .filter((d) => !d.names.some((n) => seen.has(norm(n))));
+    if (!records.length) box.append(el('div', { class: 'bl-muted mb-2', text: "No motion records from any panel yet (older panel helper, panels not read yet, or none stored): can't tell for any light. Update the helper on the Setup tab and wait about 10 minutes." }));
+    if (devices.length) box.append(el('div', { class: 'bl-muted', text: 'No record from any panel for: ' + devices.map((d) => d.name).sort((x, y) => x.localeCompare(y)).join(', ') + '.' }));
   }
   function renderRules() {
     renderBrilliantList();

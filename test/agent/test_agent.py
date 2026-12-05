@@ -1007,52 +1007,72 @@ def _window(start, end):
 
 class LightMotionTest(unittest.TestCase):
     LID = lambda self, n: '%032x' % n
+    # id -> (the light's name, the switch's own name): each mesh switch has both under one id
+    NAMES = {1: ('Halway Light', 'Hallway Living'), 2: ('Stairway Chandelier', 'Stairs Chandelier Downstairs'), 3: ('Master Hallway', 'Master Hallway Entrance'), 4: ('Line entry', 'Hallway Entrance')}
 
-    def mesh(self, records):
+    def mesh(self, records, names=None):
         peripherals = {}
-        for n, name in ((1, 'Hall'), (2, 'Stairs'), (3, 'Porch')):
-            peripherals[self.LID(n)] = periph(27, display_name=name)
+        for n, (light, switch) in (names or self.NAMES).items():
+            peripherals[self.LID(n)] = periph(27, display_name=light)
+            peripherals['switch_config:' + self.LID(n)] = periph(72, display_name=switch)
         for (switch, light), value in records.items():
-            peripherals.setdefault('switch_config:' + self.LID(switch), periph(0, display_name=peripherals[self.LID(switch)].variables['display_name'].value))
             peripherals['switch_config:' + self.LID(switch)].variables['light_config:ble_mesh:' + self.LID(light)] = var(value)
         return NS(id='ble_mesh', peripherals=peripherals)
 
     def fields(self, on, off, seconds, extra=()):
         return [(1, 11, b'ble_mesh'), (2, 11, b'x' * 32), (3, 2, on), (4, 2, off), (5, 8, seconds), *extra]
 
-    def test_reads_what_the_panel_stores_and_nothing_else(self):
+    def test_the_switch_is_named_as_the_switch_and_the_light_as_the_light(self):
         mesh = self.mesh({
-            (1, 1): _record(self.fields(True, True, 300)),
-            (2, 1): _record(self.fields(False, False, 600)),
-            (2, 2): _record(self.fields(True, True, 300, [(6, 12, _window(28800, 82800))])),
+            (4, 1): _record(self.fields(True, True, 600)),
+            (3, 3): _record(self.fields(True, True, 300, [(6, 12, _window(28800, 82800))])),
+            (1, 1): _record(self.fields(False, False, 600)),
         })
-        got = a.light_motion_of(mesh)
-        self.assertEqual(got, [
-            {'switch': 'Hall', 'light': 'Hall', 'on': True, 'off': True, 'seconds': 300, 'limited': False, 'window': None},
-            {'switch': 'Stairs', 'light': 'Hall', 'on': False, 'off': False, 'seconds': 600, 'limited': False, 'window': None},
-            {'switch': 'Stairs', 'light': 'Stairs', 'on': True, 'off': True, 'seconds': 300, 'limited': True,
-             'window': {'days': [0, 1, 2, 3, 4, 5, 6], 'ranges': [{'start': 28800, 'end': 82800, 'startType': None, 'endType': None}]}},
-        ])
-        for row in got:
-            self.assertEqual(sorted(row), ['light', 'limited', 'off', 'on', 'seconds', 'switch', 'window'])
+        got = {(r['switch'], r['light']): r for r in a.light_motion_of(mesh)}
+        r = got[('Hallway Entrance', 'Halway Light')]
+        self.assertEqual((r['host'], r['on'], r['off'], r['seconds'], r['limited']), ('Hallway Living', True, True, 600, False))
+        r = got[('Master Hallway Entrance', 'Master Hallway')]
+        self.assertEqual((r['host'], r['limited']), ('Master Hallway Entrance', True))
+        self.assertEqual(r['window'], {'days': [0, 1, 2, 3, 4, 5, 6], 'ranges': [{'start': 28800, 'end': 82800, 'startType': None, 'endType': None}]})
+        self.assertFalse(got[('Hallway Living', 'Halway Light')]['on'])
+        for row in got.values():
+            self.assertEqual(sorted(row), ['host', 'light', 'limited', 'off', 'on', 'seconds', 'switch', 'window'])
 
     def test_a_record_that_cannot_be_read_cleanly_is_marked_unreadable(self):
         mesh = self.mesh({(1, 1): 'not base64 at all!', (2, 2): _record([(3, 11, b'text'), (4, 2, True), (5, 8, 5)]), (3, 3): _record(self.fields(True, False, 90000))})
         got = a.light_motion_of(mesh)
-        self.assertEqual([(r['light'], r['seconds'], bool(r.get('unreadable'))) for r in got], [('Hall', None, True), ('Stairs', None, True), ('Porch', None, False)])
+        self.assertEqual([(r['switch'], r['seconds'], bool(r.get('unreadable'))) for r in got],
+                         [('Hallway Living', None, True), ('Stairs Chandelier Downstairs', None, True), ('Master Hallway Entrance', None, False)])
         self.assertEqual(a.light_motion_of(NS(id='ble_mesh', peripherals={})), [])
         self.assertEqual(a.light_motion_of(NS(id='ble_mesh')), [])
 
-    def test_unreadable_is_reported_not_dropped(self):
-        mesh = self.mesh({(1, 1): _record(self.fields(False, False, 600)), (2, 1): 'garbage!'})
-        got = a.light_motion_of(mesh)
-        self.assertEqual([(r['switch'], bool(r.get('unreadable'))) for r in got], [('Hall', False), ('Stairs', True)])
-        self.assertFalse(any(r['on'] or r['off'] for r in got))
+    def test_two_switches_with_one_name_make_the_light_unreadable(self):
+        names = dict(self.NAMES)
+        names[9] = ('Other light', 'Hallway Living')
+        got = a.light_motion_of(self.mesh({(4, 1): _record(self.fields(True, True, 300))}, names))
+        self.assertTrue(got[0].get('unreadable'))
 
-    def test_two_lights_with_one_name_are_unreadable(self):
-        mesh = self.mesh({(1, 1): _record(self.fields(True, True, 300))})
-        mesh.peripherals[self.LID(9)] = periph(27, display_name='Hall')
-        self.assertTrue(a.light_motion_of(mesh)[0].get('unreadable'))
+    def test_a_light_without_a_named_host_switch_is_unreadable(self):
+        mesh = self.mesh({(4, 1): _record(self.fields(True, True, 300))})
+        del mesh.peripherals['switch_config:' + self.LID(1)]
+        mesh.peripherals['switch_config:' + self.LID(4)].variables['light_config:ble_mesh:' + self.LID(1)] = var(_record(self.fields(True, True, 300)))
+        got = a.light_motion_of(mesh)
+        self.assertTrue(got[0].get('unreadable'))
+        self.assertEqual(got[0]['host'], '')
+
+    def test_a_record_for_a_light_this_panel_cannot_name_is_kept_as_unreadable(self):
+        mesh = self.mesh({(4, 1): _record(self.fields(True, True, 300))})
+        mesh.peripherals['switch_config:' + self.LID(4)].variables['light_config:ble_mesh:' + self.LID(99)] = var(_record(self.fields(True, True, 300)))
+        got = [r for r in a.light_motion_of(mesh) if r['host'] == '']
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0]['unreadable'])
+
+    def test_names_that_differ_only_in_spacing_or_case_are_the_same_name(self):
+        names = dict(self.NAMES)
+        names[9] = ('Other light', 'hallway   LIVING')
+        got = a.light_motion_of(self.mesh({(4, 1): _record(self.fields(True, True, 300))}, names))
+        self.assertTrue(got[0].get('unreadable'))
+        self.assertEqual(got[0]['host'], 'Hallway Living')
 
     def test_too_many_records_report_nothing(self):
         mesh = self.mesh({(1, 1): _record(self.fields(True, True, 300))})
@@ -1065,6 +1085,7 @@ class LightMotionTest(unittest.TestCase):
     def test_bad_shapes(self):
         for bad in (_record(self.fields(True, True, 300)) + 'AA', _record([(3, 2, True), (4, 2, True), (5, 2, True)])):
             self.assertTrue(a.light_motion_of(self.mesh({(1, 1): bad}))[0].get('unreadable'))
+
 
 if __name__ == '__main__':
     unittest.main()
