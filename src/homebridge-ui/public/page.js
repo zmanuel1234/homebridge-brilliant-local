@@ -1367,6 +1367,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     // The plugin's own devices (by every name it knows) that no record is stored under or points to.
     const seen = new Set(records.flatMap((r) => [norm(r.switch), norm(r.host)]));
     const devices = [...(rulesState ? rulesState.lights : []), ...(rulesState ? rulesState.sensors : [])]
+      .filter((d) => d.address > 0) // a panel's own sensor has no switch record to look for
       .filter((d, i, all) => all.findIndex((o) => o.address === d.address) === i)
       .filter((d) => !d.names.some((n) => seen.has(norm(n))));
     if (!records.length) box.append(el('div', { class: 'bl-muted mb-2', text: "No motion records from any panel yet (older panel helper, panels not read yet, or none stored): can't tell for any light. Update the helper on the Setup tab and wait about 10 minutes." }));

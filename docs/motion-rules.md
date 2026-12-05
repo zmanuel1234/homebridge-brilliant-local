@@ -28,6 +28,10 @@ left exactly as it is now: if the rules had switched it on, it stays on until yo
 log says so. If the rule is added again later, it starts from what the light reports then. Only the rules are picked up this way: any other setting, and
 rules on a plugin that started with the mesh switched off, need a restart of the child bridge.
 
+## Sensors a rule can use
+
+Any switch that sends motion, and each panel's own motion sensor (a panel with its `motion` option on, named "<panel name> Motion" as in Home). A panel's sensor is read from the panel's agent, so it needs the panel connected; a profile that lists it still works from its other sensors when the panel is down.
+
 ## Trying a rule first: preview only
 
 Tick "Preview only" on a rule to see what it would do before it does it. It reads the sensors, picks the profile and counts the quiet time like a live rule, but switches nothing. Each decision is logged as `Motion rules (preview): ... would switch on at 100 % ...` and shown on the rule's card ("would have switched on at 100 %: motion at ..."), with the last few under "Recent". A preview rule keeps its own pretend on/off state, so it can say when it would switch off; it ignores what the real light does. Brilliant's own motion lighting can stay on meanwhile, which makes it easy to compare. A preview can't show a vacancy rule, or "also switch it off when switched on by hand": both start from someone switching the light on, and a preview ignores the real light. Unticking the box makes the rule live within a few seconds (see below), starting from what the light then reports.

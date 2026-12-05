@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.58 - 2026-12-05
+
+- **A panel's own motion sensor can switch a light in a motion rule.** A panel whose motion sensor is on (the `motion` option under the panel, shown in Home as "<panel name> Motion") now appears in the sensor list of a rule's profile, with the switches' sensors. Every report of motion from the panel counts, like a switch's. It follows the panel's name as it was when the plugin started; rules saved while it runs can use it at once.
+
 ## 0.2.0-beta.57 - 2026-12-05
 
 - **Preview only for a motion rule.** Tick "Preview only" on a rule and it decides as usual (motion, profile, quiet time) but switches nothing: the log says `Motion rules (preview): "Hall" would switch on at 100 % (...); nothing was switched.`, and the Rules tab shows "would have switched on/off" with the time. The rule keeps its own pretend on/off state, so it also says when it would switch off, and it doesn't look at what the real light does. Brilliant's own motion lighting can stay on for a preview light (no warning). Untick it to make the rule live, with no restart. Each rule card also lists its last few decisions under "Recent".

@@ -75,6 +75,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private copies: PanelCopies | null = null;
   private readonly panelLights = new Map<string, PanelLight>();
   private readonly panelMotion = new Map<string, PanelMotion>();
+  /** What each panel's motion sensor showed last (a rule is told only when it goes from false to true; null: not known since it connected). */
+  private readonly panelMotionLast = new Map<string, boolean | null>();
 
   constructor(
     public readonly log: Logging,
@@ -165,7 +167,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       this.log.info(`Mesh: ${lights.length} light(s) and ${motionSensors.length} motion sensor(s), plugin address ${mesh.address}.`);
       link.start();
       this.rules = new MotionRulesRunner({ link, settings: this.settings.motionRules, log: this.log, stateDir: join(this.api.user.storagePath(), LIMITS_FOLDER), brilliantRecords: () => brilliantRecordsOf(this.details?.panelsNow() ?? []),
-        brilliantMotion: () => brilliantMotionFor(this.details?.panelsNow() ?? [], link.deviceNames) });
+        brilliantMotion: () => brilliantMotionFor(this.details?.panelsNow() ?? [], link.deviceNames),
+        panelSensors: () => this.settings.panels.devices.filter((p) => p.motion).map((p) => ({ id: p.id, name: `${p.name} Motion` })) });
       try {
         this.rules.start();
       } catch (err) {
@@ -409,6 +412,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       this.log.info(`[${panel.name}] Connected to the panel agent.`);
       this.details?.onPanelUp();
     });
+    client.on('down', () => this.panelMotionLast.set(panel.id, null));
     client.on('down', (reason) => this.log.warn(`[${panel.name}] Not connected to the panel agent (${reason}); its lights show as not responding until it's back.`));
     client.on('state', (state) => this.panelState(panel, client, state));
     client.start();
@@ -461,6 +465,9 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         added.push(accessory);
       }
       motion.update(state.motion);
+      // A state is a level, not an event (it also arrives on connect and with every change to a light): only a rise counts.
+      if (state.motion === true && this.panelMotionLast.get(panel.id) === false) this.rules?.onPanelMotion(panel.id);
+      this.panelMotionLast.set(panel.id, state.motion);
     } else if (panel.motion) {
       // The panel didn't report its motion sensor this time: No Response, not removed.
       this.panelMotion.get(this.panelUuid('panel-motion', panel.id, ''))?.markMissing();

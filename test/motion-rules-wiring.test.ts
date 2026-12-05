@@ -207,3 +207,37 @@ test('runner: the page is told every name a rule may use, and the file is rewrit
   assert.notEqual(readFileSync(file, 'utf8'), text, 'but now and then, to show the plugin is alive');
   runner.stop();
 });
+
+test('runner: a panel\'s own motion sensor can be named in a rule, reaches the engine, and is listed for the Rules tab', async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'hb-rules-'));
+  const link = fakeLink();
+  const b = logger();
+  const settings = parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', preview: true, profiles: [{ sensors: ['Bedroom Panel Motion', 'bedroom panel motion'], when: 'always' }] }] }, []);
+  const runner = new MotionRulesRunner({ link, settings, log: b.log, stateDir, tickMs: 5, panelSensors: () => [{ id: 'bed', name: 'Bedroom Panel Motion' }] });
+  runner.start();
+  runner.onPanelMotion('nobody'); // not a panel with a sensor: ignored
+  assert.ok(!b.lines.some((l) => /would switch/.test(l)));
+  runner.onPanelMotion('bed');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(b.lines.some((l) => /preview.*would switch on at 100 %.*motion at Bedroom Panel Motion/.test(l)), b.lines.join(' / '));
+  assert.deepEqual(link.client.calls, []);
+  const state = JSON.parse(readFileSync(join(stateDir, 'motion-rules.json'), 'utf8')) as { sensors: Array<{ name: string; address: number }>; problems: string[] };
+  assert.ok(state.sensors.some((s) => s.name === 'Bedroom Panel Motion' && s.address < 0));
+  assert.deepEqual(state.problems, []);
+  runner.stop();
+});
+
+test('runner: a panel sensor keeps its place when the rules are changed while running, and cannot be named by its stand-in number', async () => {
+  const link = fakeLink();
+  const b = logger();
+  const mk = (sensors: Array<string | number>) => parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', preview: true, profiles: [{ sensors, when: 'always' }] }] }, []);
+  const runner = new MotionRulesRunner({ link, settings: mk(['Bedroom Panel Motion']), log: b.log, tickMs: 5, panelSensors: () => [{ id: 'bed', name: 'Bedroom Panel Motion' }] });
+  runner.start();
+  runner.update(mk(['Bedroom Panel Motion', 5]));
+  runner.onPanelMotion('bed');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(b.lines.some((l) => /would switch on/.test(l)), b.lines.join(' / '));
+  runner.update(mk([-1]));
+  assert.ok(b.lines.some((l) => /no rule to run/.test(l)), b.lines.join(' / ')); // -1 was not taken for the panel's sensor
+  runner.stop();
+});
