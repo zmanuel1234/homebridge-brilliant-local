@@ -42,6 +42,8 @@ export interface RunnerOptions {
   brilliantMotion?: () => ReadonlyMap<number, BrilliantMotion>;
   /** Every motion record the panels hold (where each is stored included), for the settings page. */
   brilliantRecords?: () => readonly LightMotionEntry[];
+  /** The panels' own motion sensors a rule may listen to (the panels whose motion sensor is on), by the name the settings use. */
+  panelSensors?: () => ReadonlyArray<{ id: string; name: string }>;
 }
 
 const readTabFile = (file: string): string | null => {
@@ -71,9 +73,36 @@ export class MotionRulesRunner {
   private lastPublishedAt = 0;
   private settings: MotionRulesSettings;
   private ruleLights = new Map<number, string>();
+  /** A panel's motion sensor has no mesh address: it gets a negative number here (never a real address), kept for as long as the plugin runs. */
+  private readonly panelAddress = new Map<string, number>();
 
   constructor(private readonly o: RunnerOptions) {
     this.settings = o.settings;
+  }
+
+  /** The panels' motion sensors as sensors a rule can use (negative numbers stand in for addresses). */
+  private panelEntries(): Array<{ address: number; name: string; brilliant: null }> {
+    let list: ReadonlyArray<{ id: string; name: string }> = [];
+    try {
+      list = this.o.panelSensors?.() ?? [];
+    } catch {
+      // none
+    }
+    return list.map((p) => {
+      let address = this.panelAddress.get(p.id);
+      if (address === undefined) {
+        address = -(this.panelAddress.size + 1);
+        this.panelAddress.set(p.id, address);
+      }
+      return { address, name: p.name, brilliant: null };
+    });
+  }
+
+  /** A panel's own motion sensor reports motion (`id` is the panel's id in the settings). */
+  onPanelMotion(id: string): void {
+    const address = this.panelAddress.get(id);
+    if (address === undefined || !this.engine) return;
+    this.safely(() => this.engine?.onMotion(address));
   }
 
   start(): void {
@@ -120,7 +149,7 @@ export class MotionRulesRunner {
     }
     const { rules, problems } = resolveRules(settings, {
       lights: link.resolved.lights,
-      sensors: link.sensors,
+      sensors: [...link.sensors, ...this.panelEntries()],
       extraNames: link.resolved.motionSensors,
     });
     this.problems = problems;
@@ -159,7 +188,7 @@ export class MotionRulesRunner {
     }
     const names = new Map<number, string>();
     for (const s of link.sensors) names.set(s.address, s.name);
-    for (const a of [...link.resolved.motionSensors, ...link.resolved.lights]) names.set(a.address, a.name);
+    for (const a of [...link.resolved.motionSensors, ...link.resolved.lights, ...this.panelEntries()]) names.set(a.address, a.name);
     const lightNames = new Map(link.resolved.lights.map((l) => [l.address, l.name]));
 
     const env: RulesEnv = {
@@ -262,7 +291,9 @@ export class MotionRulesRunner {
     for (const m of link.resolved.motionSensors) add(sensorNames, m.address, m.name);
     const entry = (map: Map<number, string[]>, address: number, name: string) => ({ address, name, names: [name, ...(map.get(address) ?? []).filter((n) => n !== name)] });
     const lights = link.resolved.lights.map((l) => entry(lightNames, l.address, l.name));
-    const sensors = [...link.sensors.map((x) => ({ address: x.address, name: x.name })), ...link.resolved.motionSensors.map((x) => ({ address: x.address, name: x.name }))]
+    const panels = this.panelEntries();
+    for (const x of panels) add(sensorNames, x.address, x.name);
+    const sensors = [...link.sensors.map((x) => ({ address: x.address, name: x.name })), ...link.resolved.motionSensors.map((x) => ({ address: x.address, name: x.name })), ...panels.map((x) => ({ address: x.address, name: x.name }))]
       .filter((x, i, all) => all.findIndex((o) => o.address === x.address) === i)
       .map((x) => entry(sensorNames, x.address, x.name));
     let brilliantNow: ReadonlyMap<number, BrilliantMotion> = new Map();

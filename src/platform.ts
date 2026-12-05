@@ -165,7 +165,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       this.log.info(`Mesh: ${lights.length} light(s) and ${motionSensors.length} motion sensor(s), plugin address ${mesh.address}.`);
       link.start();
       this.rules = new MotionRulesRunner({ link, settings: this.settings.motionRules, log: this.log, stateDir: join(this.api.user.storagePath(), LIMITS_FOLDER), brilliantRecords: () => brilliantRecordsOf(this.details?.panelsNow() ?? []),
-        brilliantMotion: () => brilliantMotionFor(this.details?.panelsNow() ?? [], link.deviceNames) });
+        brilliantMotion: () => brilliantMotionFor(this.details?.panelsNow() ?? [], link.deviceNames),
+        panelSensors: () => this.settings.panels.devices.filter((p) => p.motion).map((p) => ({ id: p.id, name: `${p.name} Motion` })) });
       try {
         this.rules.start();
       } catch (err) {
@@ -461,6 +462,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         added.push(accessory);
       }
       motion.update(state.motion);
+      if (state.motion === true) this.rules?.onPanelMotion(panel.id);
     } else if (panel.motion) {
       // The panel didn't report its motion sensor this time: No Response, not removed.
       this.panelMotion.get(this.panelUuid('panel-motion', panel.id, ''))?.markMissing();
