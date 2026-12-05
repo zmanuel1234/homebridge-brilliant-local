@@ -142,6 +142,16 @@ class FakeController(threading.Thread):
 
 SYS_BLUETOOTH = '/sys/class/bluetooth'
 
+SILENT_LIMIT = 5  # commands in a row without an answer (about 5 s) before the adapter counts as hung
+REPLUG_BASE = 10  # exit status REPLUG_BASE + N: adapter hciN (USB) hung, re-plug it before restarting
+
+
+def exit_status(index, replug):
+    """3 (restart), or REPLUG_BASE + the adapter's number when a USB adapter needs re-plugging."""
+    if replug and isinstance(index, int) and 0 <= index <= 9:
+        return REPLUG_BASE + index
+    return 3
+
 
 def adapters(root=SYS_BLUETOOTH):
     """[(index, usb)] for each Bluetooth adapter, lowest number first. An adapter's number can
@@ -209,6 +219,12 @@ class Radio:
         # A whole send, or a whole re-setup, at a time: re-applying the settings turns advertising
         # off, so it must never land inside a send's advertising window.
         self.op_lock = threading.Lock()
+        # A dongle can hang without leaving the USB bus: every command then goes unanswered. After
+        # this many in a row the helper exits, asking (exit status REPLUG_BASE + adapter number) for
+        # the dongle to be re-plugged: see tools/replug-usb-bluetooth.sh.
+        self.silent = 0
+        self.silent_limit = SILENT_LIMIT
+        self.index = None  # the adapter's number, set for a real USB adapter only
 
     def reader(self):
         while True:
@@ -244,13 +260,20 @@ class Radio:
             while True:
                 left = end - time.monotonic()
                 if left <= 0:
-                    return None
+                    return self.unanswered()
                 try:
                     got_op, status = self.results.get(timeout=left)
                 except queue.Empty:
-                    return None
+                    return self.unanswered()
                 if got_op == op:
+                    self.silent = 0
                     return status
+
+    def unanswered(self):
+        self.silent += 1
+        if self.silent >= self.silent_limit:
+            self.fatal('the Bluetooth adapter has not answered %d commands in a row' % self.silent, replug=True)
+        return None
 
     def start_scanning(self):
         with self.op_lock:
@@ -283,11 +306,12 @@ class Radio:
                     self.fatal('the Bluetooth adapter stopped answering: %s' % e)
                 self.last_report = time.monotonic()
 
-    def fatal(self, why):
+    def fatal(self, why, replug=False):
         """The adapter is gone or was reset (its scan and advertising settings with it): exit, so
-        systemd restarts the helper and everything is set up again. Replaced in tests."""
+        systemd restarts the helper and everything is set up again. With replug (a hung USB
+        adapter) the exit status says which adapter to re-plug first. Replaced in tests."""
         self.log(why)
-        os._exit(3)
+        os._exit(exit_status(self.index, replug))
 
     def send(self, pdu):
         """Advertises one PDU for advertise_ms; returns an error message or None."""
@@ -465,6 +489,8 @@ def main(argv=None):
             return 2
     hci.settimeout(0.5)
     radio = Radio(hci, log, args.interval_ms, args.advertise_ms)
+    if not args.fake_controller and any(i == args.hci and usb for i, usb in adapters()):
+        radio.index = args.hci
     threading.Thread(target=radio.reader, daemon=True).start()
     try:
         radio.start_scanning()
