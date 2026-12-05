@@ -768,6 +768,7 @@ test('rules tab: its edits give settings the plugin accepts, keep everything els
   assert.equal('holdMinutes' in (c.motionRules as { rules: object[] }).rules[0], false);
   assert.deepEqual(clean(c).errors, []);
   assert.equal(edits.profileHasSensor({ sensors: [7] }, { name: 'Entrance motion', address: 7 }), true);
+  assert.equal(edits.profileHasSensor({ sensors: ['Entrance motion'] }, { name: 'Entrance', address: 7, names: ['Entrance', 'Entrance motion'] } as never), true, 'any name the plugin accepts counts');
   assert.equal(edits.profileHasSensor({ sensors: ['Other'] }, { name: 'Entrance motion', address: 7 }), false);
   edits.removeProfile(c, 0, 1);
   edits.removeRule(c, 0);
@@ -783,7 +784,7 @@ test('rules tab: the page reads what the plugin published (and only a file that 
   mkdirSync(join(storagePath, 'brilliant-local'), { recursive: true });
   writeFileSync(join(storagePath, 'brilliant-local', 'motion-rules.json'), '{"nope":1}');
   assert.equal((routes.rules() as { state: unknown }).state, null);
-  const state = { updated: 'x', enabled: true, lights: [{ address: 5, name: 'Hallway' }], sensors: [], rules: [], problems: [], sun: null };
+  const state = { updated: 'x', enabled: true, lights: [{ address: 5, name: 'Hallway', names: ['Hallway'] }], sensors: [], rules: [], problems: [], sun: null };
   writeFileSync(join(storagePath, 'brilliant-local', 'motion-rules.json'), JSON.stringify(state));
   assert.deepEqual((routes.rules() as { state: unknown }).state, state);
   const html = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8');

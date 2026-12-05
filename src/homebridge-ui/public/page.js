@@ -63,7 +63,7 @@
     checkSettings();
     renderPanels();
     renderSwitches();
-    if (typeof renderRules === 'function' && tab === 'rules') renderRules();
+    if (tab === 'rules') renderRules();
     // Changed on the Settings tab: the command and the check follow it.
     if (((config.mesh && config.mesh.adapter) || 'builtin') !== adapterBefore) refresh();
   });
@@ -1279,10 +1279,11 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
   let rulesState = null; // what the plugin published: its lights and sensors, and what each rule did lately
   const ruleStatusEls = new Map(); // rule index -> the line that says what it did last
   const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  const findLight = (ref) => (rulesState ? rulesState.lights.find((l) => String(l.address) === String(ref).trim() || l.names.some((n) => sameText(n, ref))) : undefined);
   const stateOfRule = (r) => {
     if (!rulesState) return null;
     const ref = r && r.light !== undefined ? r.light : '';
-    const light = rulesState.lights.find((l) => sameText(l.name, ref) || String(l.address) === String(ref).trim());
+    const light = findLight(ref);
     return light ? rulesState.rules.find((x) => x.light === light.address) || null : null;
   };
   function ruleStatusText(r) {
@@ -1315,17 +1316,28 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
       rules.forEach((r, i) => box.append(ruleCard(r, i)));
     });
   }
-  const mutate = (change) => save((c) => { change(c); }).then(renderRules);
+  // One change at a time: a second click before the redraw would act on the old buttons and their old places in the list.
+  let mutating = false;
+  const mutate = async (change) => {
+    if (mutating) return;
+    mutating = true;
+    try {
+      await save((c) => { change(c); });
+    } finally {
+      mutating = false;
+      renderRules();
+    }
+  };
   const field = (label, control, help) => el('div', { class: 'mb-2' }, el('label', { class: 'form-label small mb-1', text: label }), control, help ? el('div', { class: 'form-text', text: help }) : null);
   function ruleCard(r, i) {
     const lights = rulesState ? rulesState.lights : [];
     const sensors = rulesState ? rulesState.sensors : [];
     const current = r.light === undefined ? '' : String(r.light);
     const lightSel = el('select', { class: 'form-select form-select-sm', 'aria-label': 'Light' });
-    const names = lights.map((l) => l.name);
-    if (!current || !names.some((n) => sameText(n, current))) lightSel.append(el('option', { value: current, text: current ? current + ' (not found)' : 'Choose a light…' }));
-    for (const n of names) lightSel.append(el('option', { value: n, text: n }));
-    lightSel.value = current && !names.some((n) => sameText(n, current)) ? current : names.find((n) => sameText(n, current)) || current;
+    const found = findLight(current);
+    if (!found) lightSel.append(el('option', { value: current, text: current ? current + ' (not found)' : 'Choose a light…' }));
+    for (const l of lights) lightSel.append(el('option', { value: l.name, text: l.name }));
+    lightSel.value = found ? found.name : current;
     lightSel.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'light', lightSel.value)));
     const mode = el('select', { class: 'form-select form-select-sm', 'aria-label': 'What it does' });
     for (const [v, t] of [['auto', 'Switch on with motion, off after the quiet time'], ['vacancy', 'Vacancy: I switch it on, it goes off after the quiet time'], ['onOnly', 'Only switch on, never off']]) mode.append(el('option', { value: v, text: t }));
@@ -1398,10 +1410,12 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
   }
   async function loadRules() {
     const answer = await ask('/rules');
+    const before = rulesState ? JSON.stringify([rulesState.lights, rulesState.sensors]) : '';
     if (answer.ok) rulesState = answer.state;
     if (tab !== 'rules') return;
-    // Only the status lines follow the plugin; the form is redrawn only for the person's own changes.
-    if (!ruleStatusEls.size && !(config.motionRules && config.motionRules.rules && config.motionRules.rules.length)) renderRules();
+    // The lists the form offers are drawn again when they change (not while someone is typing in it); otherwise only the status lines follow the plugin.
+    const after = rulesState ? JSON.stringify([rulesState.lights, rulesState.sensors]) : '';
+    if (before !== after && !$('bl-rules-list').contains(document.activeElement)) renderRules();
     else updateRuleStatuses();
   }
   $('bl-rules-on').addEventListener('change', () => mutate((c) => edits.setRulesEnabled(c, $('bl-rules-on').checked)));

@@ -525,19 +525,19 @@ export class SetupRoutes {
     }
   }
 
-  /** The Tuning tab's switches as the plugin last read them (null: it hasn't yet). */
   /** What the plugin's motion rules published for the Rules tab (null before the plugin wrote it). */
   rules(): Answer {
     let state: RulesState | null = null;
     try {
       const parsed = JSON.parse(readFileSync(join(this.d.storagePath, LIMITS_FOLDER, RULES_FILE), 'utf8')) as RulesState;
-      if (parsed && Array.isArray(parsed.lights) && Array.isArray(parsed.sensors) && Array.isArray(parsed.rules)) state = parsed;
+      if (parsed && Array.isArray(parsed.lights) && Array.isArray(parsed.sensors) && Array.isArray(parsed.rules) && Array.isArray(parsed.problems) && parsed.lights.every((l) => Array.isArray(l?.names)) && parsed.sensors.every((x) => Array.isArray(x?.names))) state = parsed;
     } catch {
       // not written yet
     }
     return { ok: true, message: '', state };
   }
 
+  /** The Tuning tab's switches as the plugin last read them (null: it hasn't yet). */
   tuning(): Answer {
     let state: TuningState | null = null;
     try {

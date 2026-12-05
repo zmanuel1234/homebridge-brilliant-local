@@ -312,7 +312,7 @@
     if (['name', 'when', 'from', 'to', 'brightness'].indexOf(key) < 0) throw new Error('not a profile setting');
     var p = profileAt(config, i, j);
     if (value === '' || value === null || value === undefined) delete p[key];
-    else p[key] = key === 'brightness' ? Number(value) : value;
+    else p[key] = key === 'brightness' ? Math.round(Number(value)) : value;
   }
   /** Ticks or unticks a sensor (by the name the plugin gives it) in a profile. */
   function setProfileSensor(config, i, j, name, on) {
@@ -323,7 +323,8 @@
   }
   /** Whether a profile listens to a sensor (the settings may name it by address). */
   function profileHasSensor(p, sensor) {
-    return list(p && p.sensors).some(function (s) { return sameName(s, sensor.name) || String(s).trim() === String(sensor.address); });
+    var names = list(sensor.names).concat([sensor.name]);
+    return list(p && p.sensors).some(function (s) { return String(s).trim() === String(sensor.address) || names.some(function (n) { return sameName(s, n); }); });
   }
 
   root.BrilliantEdits = {

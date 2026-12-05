@@ -1,6 +1,6 @@
 // What the settings page's Rules tab shows. Like the other tabs, the page's server and the plugin
 // share only Homebridge's storage folder, so the plugin writes this small file there and the page
-// reads it. It holds names and the rules' own state; no keys, addresses of the home or places.
+// reads it. It holds names and the rules' own state; no keys, no coordinates and no addresses of the home.
 export const RULES_FILE = 'motion-rules.json';
 
 export interface RulesState {
@@ -8,8 +8,9 @@ export interface RulesState {
   /** Whether the rules are turned on in the settings. */
   enabled: boolean;
   /** The lights and sensors a rule can use, by the names the plugin gives them. */
-  lights: Array<{ address: number; name: string }>;
-  sensors: Array<{ address: number; name: string }>;
+  /** `name` is the one the page shows; `names` is every name the settings may use for it (the plugin accepts any of them). */
+  lights: Array<{ address: number; name: string; names: string[] }>;
+  sensors: Array<{ address: number; name: string; names: string[] }>;
   /** What each running rule has done lately, in words. */
   rules: Array<{ light: number; name: string; on: boolean | null; waiting: boolean; lastDecision: string | null; warning: boolean }>;
   /** Things in the settings the rules couldn't use (an unknown light or sensor, and so on). */

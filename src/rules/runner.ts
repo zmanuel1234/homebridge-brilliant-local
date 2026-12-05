@@ -2,6 +2,7 @@
 // engine decides goes out as commands to the lights. Nothing here is on unless the settings turn the
 // rules on and list at least one rule.
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Logging } from 'homebridge';
 
 import type { NamedAddress } from '../config.js';
@@ -59,6 +60,8 @@ export class MotionRulesRunner {
   private problems: string[] = [];
   private sun: string | null = null;
   private publishTimer: NodeJS.Timeout | null = null;
+  private lastPublished = '';
+  private lastPublishedAt = 0;
 
   constructor(private readonly o: RunnerOptions) {}
 
@@ -158,24 +161,49 @@ export class MotionRulesRunner {
     );
   }
 
-  /** Writes what the Rules tab shows. A failure to write is never the rules' problem. */
+  /** Writes what the Rules tab shows: when it changed, and now and then to show the plugin is alive. A failure to write is never the rules' problem. */
   private publish(): void {
     const dir = this.o.stateDir;
     if (!dir || this.stopped) return;
     const { link, settings } = this.o;
+    const nowMs = (this.o.now ?? Date.now)();
+    // Every name the settings may use (the rules accept all of these), so the page can tell what a rule means.
+    const lightNames = new Map<number, string[]>();
+    const sensorNames = new Map<number, string[]>();
+    const add = (m: Map<number, string[]>, address: number, name: string | null | undefined) => {
+      if (!name) return;
+      const list = m.get(address) ?? [];
+      if (!list.some((n) => n.toLowerCase() === name.toLowerCase())) list.push(name);
+      m.set(address, list);
+    };
+    for (const l of link.resolved.lights) add(lightNames, l.address, l.name);
+    for (const s of link.sensors) {
+      add(lightNames, s.address, s.brilliant);
+      add(sensorNames, s.address, s.name);
+      add(sensorNames, s.address, s.brilliant);
+    }
+    for (const l of link.resolved.lights) add(sensorNames, l.address, l.name);
+    for (const m of link.resolved.motionSensors) add(sensorNames, m.address, m.name);
+    const entry = (map: Map<number, string[]>, address: number, name: string) => ({ address, name, names: [name, ...(map.get(address) ?? []).filter((n) => n !== name)] });
+    const lights = link.resolved.lights.map((l) => entry(lightNames, l.address, l.name));
+    const sensors = [...link.sensors.map((x) => ({ address: x.address, name: x.name })), ...link.resolved.motionSensors.map((x) => ({ address: x.address, name: x.name }))]
+      .filter((x, i, all) => all.findIndex((o) => o.address === x.address) === i)
+      .map((x) => entry(sensorNames, x.address, x.name));
     const state: RulesState = {
-      updated: new Date((this.o.now ?? Date.now)()).toISOString(),
+      updated: new Date(nowMs).toISOString(),
       enabled: settings.enabled,
-      lights: link.resolved.lights.map((l) => ({ address: l.address, name: l.name })),
-      sensors: [...link.sensors.map((s) => ({ address: s.address, name: s.name })), ...link.resolved.motionSensors.map((s) => ({ address: s.address, name: s.name }))].filter(
-        (s, i, all) => all.findIndex((o) => o.address === s.address) === i,
-      ),
+      lights,
+      sensors,
       rules: this.status().map((r) => ({ light: r.light, name: r.name, on: r.on, waiting: r.waitingForQuiet, lastDecision: r.lastDecision, warning: r.warning })),
       problems: this.problems,
       sun: this.sun,
     };
+    const content = JSON.stringify({ ...state, updated: '' });
+    if (content === this.lastPublished && nowMs - this.lastPublishedAt < 10 * 60 * 1000) return; // nothing new: don't wear the SD card
     try {
-      writePrivate(`${dir}/${RULES_FILE}`, JSON.stringify(state, null, 2) + '\n');
+      writePrivate(join(dir, RULES_FILE), JSON.stringify(state, null, 2) + '\n');
+      this.lastPublished = content;
+      this.lastPublishedAt = nowMs;
     } catch (err) {
       this.o.log.debug(`Motion rules: couldn't write the page's state file: ${(err as Error).message}`);
     }
