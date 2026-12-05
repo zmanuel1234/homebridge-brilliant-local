@@ -267,6 +267,15 @@ interface Edits {
   setPanelLightHidden(c: Config, host: string, light: string, hidden: boolean, id?: string): void;
   setPanelMotion(c: Config, host: string, on: boolean): void;
   detailsSummary(d: unknown): { text: string; missing: string[] };
+  setRulesEnabled(c: Config, on: boolean): void;
+  addRule(c: Config, light: string): void;
+  removeRule(c: Config, i: number): void;
+  setRuleField(c: Config, i: number, key: string, value: unknown): void;
+  addProfile(c: Config, i: number): void;
+  removeProfile(c: Config, i: number, j: number): void;
+  setProfileField(c: Config, i: number, j: number, key: string, value: unknown): void;
+  setProfileSensor(c: Config, i: number, j: number, name: string, on: boolean): void;
+  profileHasSensor(p: unknown, sensor: { name: string; address: number }): boolean;
   panelReads(d: unknown): Record<string, string | null>;
   panelLedOfLight(meshAll: unknown, lightName: string): number | null;
   PANEL_SELF: { key: string; min: number; max: number }[];
@@ -729,4 +738,57 @@ test('settings page: a change that took stays shown until the panel was read wel
   // Without a time for the change (older plugin): any newer reading counts.
   assert.equal(edits.selfShownCurrent({ value: 3, read: 'a', until: 0 }, 'a'), true);
   assert.equal(edits.selfShownCurrent({ value: 3, read: 'a', until: 0 }, 'b'), false);
+});
+
+test('rules tab: its edits give settings the plugin accepts, keep everything else, and an empty box means the default', () => {
+  const c: Config = { name: 'Brilliant Local', other: { keep: true } };
+  edits.setRulesEnabled(c, true);
+  edits.addRule(c, 'Hallway');
+  edits.setProfileSensor(c, 0, 0, 'Entrance motion', true);
+  edits.setProfileSensor(c, 0, 0, 'entrance MOTION', true); // once only
+  edits.setProfileField(c, 0, 0, 'when', 'clock');
+  edits.setProfileField(c, 0, 0, 'from', '19:00');
+  edits.setProfileField(c, 0, 0, 'to', '06:00');
+  edits.setProfileField(c, 0, 0, 'brightness', '40');
+  edits.setRuleField(c, 0, 'holdMinutes', '2.5');
+  edits.addProfile(c, 0);
+  edits.setProfileSensor(c, 0, 1, 'Hall motion', true);
+  const errors = clean(c).errors;
+  assert.deepEqual(errors, []);
+  const parsed = clean(c).settings.motionRules;
+  assert.equal(parsed.enabled, true);
+  assert.equal(parsed.rules[0].holdMinutes, 2.5);
+  assert.equal(parsed.rules[0].profiles.length, 2);
+  assert.deepEqual(parsed.rules[0].profiles[0].sensors, ['Entrance motion']);
+  assert.equal(parsed.rules[0].profiles[0].brightness, 40);
+  assert.deepEqual(c.other, { keep: true });
+  // Emptied boxes are taken out, so the defaults apply; a ticked sensor listed by address counts as ticked.
+  edits.setRuleField(c, 0, 'holdMinutes', '');
+  edits.setProfileField(c, 0, 0, 'brightness', '');
+  assert.equal('holdMinutes' in (c.motionRules as { rules: object[] }).rules[0], false);
+  assert.deepEqual(clean(c).errors, []);
+  assert.equal(edits.profileHasSensor({ sensors: [7] }, { name: 'Entrance motion', address: 7 }), true);
+  assert.equal(edits.profileHasSensor({ sensors: ['Other'] }, { name: 'Entrance motion', address: 7 }), false);
+  edits.removeProfile(c, 0, 1);
+  edits.removeRule(c, 0);
+  assert.equal(JSON.stringify((c.motionRules as { rules: unknown[] }).rules), '[]');
+  assert.throws(() => edits.setRuleField(c, 3, 'light', 'x'));
+  edits.addRule(c, '');
+  assert.throws(() => edits.setRuleField(c, 0, 'rm', 'x'), /not a rule setting/);
+});
+
+test('rules tab: the page reads what the plugin published (and only a file that has the right shape)', () => {
+  const { routes, storagePath } = setup();
+  assert.equal((routes.rules() as { state: unknown }).state, null);
+  mkdirSync(join(storagePath, 'brilliant-local'), { recursive: true });
+  writeFileSync(join(storagePath, 'brilliant-local', 'motion-rules.json'), '{"nope":1}');
+  assert.equal((routes.rules() as { state: unknown }).state, null);
+  const state = { updated: 'x', enabled: true, lights: [{ address: 5, name: 'Hallway' }], sensors: [], rules: [], problems: [], sun: null };
+  writeFileSync(join(storagePath, 'brilliant-local', 'motion-rules.json'), JSON.stringify(state));
+  assert.deepEqual((routes.rules() as { state: unknown }).state, state);
+  const html = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8');
+  const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
+  assert.match(html, /id="tabRules"[^>]*aria-controls="bl-rules"/);
+  assert.match(script, /ask\('\/rules'\)/);
+  assert.match(readFileSync(join(root, 'src', 'homebridge-ui', 'server.ts'), 'utf8'), /onRequest\('\/rules'/);
 });

@@ -10,6 +10,8 @@ import { percentToLevel } from '../mesh/messages.js';
 import type { MeshLink } from '../meshLink.js';
 import { MotionRules, type LightStatus, type RulesEnv } from './engine.js';
 import { resolveRules, type MotionRulesSettings } from './settings.js';
+import { RULES_FILE, type RulesState } from './state.js';
+import { writePrivate } from '../limits.js';
 import { isDark, placeFor, sunEvents, systemZone, type Place } from './sun.js';
 
 /** What the runner needs from the mesh link (a fake one does for the tests). */
@@ -31,6 +33,8 @@ export interface RunnerOptions {
   readTab?: (file: string) => string | null;
   tickMs?: number;
   retryPausesMs?: number[];
+  /** The folder the settings page reads (the plugin's own folder in Homebridge's storage). Without one nothing is written. */
+  stateDir?: string;
 }
 
 const readTabFile = (file: string): string | null => {
@@ -52,21 +56,31 @@ export class MotionRulesRunner {
   private stopped = false;
   private place: Place | null = null;
   private readonly listeners: Array<() => void> = [];
+  private problems: string[] = [];
+  private sun: string | null = null;
+  private publishTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly o: RunnerOptions) {}
 
   start(): void {
     const { link, settings, log } = this.o;
-    if (!settings.enabled) return;
     const now = this.o.now ?? Date.now;
+    this.publishTimer = setInterval(() => this.publish(), 5000);
+    this.publishTimer.unref?.();
+    if (!settings.enabled) {
+      this.publish();
+      return;
+    }
     const { rules, problems } = resolveRules(settings, {
       lights: link.resolved.lights,
       sensors: link.sensors,
       extraNames: link.resolved.motionSensors,
     });
+    this.problems = problems;
     for (const problem of problems) log.warn(`Motion rules: ${problem}.`);
     if (!rules.length) {
       log.info('Motion rules: on, but there is no rule to run.');
+      this.publish();
       return;
     }
 
@@ -77,11 +91,13 @@ export class MotionRulesRunner {
     if (usesSun) {
       if (this.place) {
         const { sunrise, sunset } = sunEvents(now(), this.place);
+        this.sun = override ? 'the latitude and longitude in the settings' : `the time zone ${zone}`;
         log.info(
           `Motion rules: sunset to sunrise follows ${override ? 'the latitude and longitude in the settings' : `the time zone ${zone}`}; ` +
             `next sunset ${sunset ? clock(sunset) : 'none'}, next sunrise ${sunrise ? clock(sunrise) : 'none'}.`,
         );
       } else {
+        this.sun = 'unknown: sunset to sunrise counts as always';
         log.warn(`Motion rules: where this computer is isn't known (time zone ${zone ?? 'unknown'}), so "sunset to sunrise" counts as always. Set the latitude and longitude in the settings.`);
       }
     }
@@ -135,10 +151,34 @@ export class MotionRulesRunner {
     this.timer = setInterval(() => this.safely(() => engine.tick()), this.o.tickMs ?? 1000);
     this.timer.unref?.();
 
+    this.publish();
     log.info(
       `Motion rules: ${rules.length} light(s): ${rules.map((r) => r.name).join(', ')}. ` +
         "Brilliant's own motion lighting should be off for these lights, or both will switch them.",
     );
+  }
+
+  /** Writes what the Rules tab shows. A failure to write is never the rules' problem. */
+  private publish(): void {
+    const dir = this.o.stateDir;
+    if (!dir || this.stopped) return;
+    const { link, settings } = this.o;
+    const state: RulesState = {
+      updated: new Date((this.o.now ?? Date.now)()).toISOString(),
+      enabled: settings.enabled,
+      lights: link.resolved.lights.map((l) => ({ address: l.address, name: l.name })),
+      sensors: [...link.sensors.map((s) => ({ address: s.address, name: s.name })), ...link.resolved.motionSensors.map((s) => ({ address: s.address, name: s.name }))].filter(
+        (s, i, all) => all.findIndex((o) => o.address === s.address) === i,
+      ),
+      rules: this.status().map((r) => ({ light: r.light, name: r.name, on: r.on, waiting: r.waitingForQuiet, lastDecision: r.lastDecision, warning: r.warning })),
+      problems: this.problems,
+      sun: this.sun,
+    };
+    try {
+      writePrivate(`${dir}/${RULES_FILE}`, JSON.stringify(state, null, 2) + '\n');
+    } catch (err) {
+      this.o.log.debug(`Motion rules: couldn't write the page's state file: ${(err as Error).message}`);
+    }
   }
 
   status(): LightStatus[] {
@@ -148,6 +188,8 @@ export class MotionRulesRunner {
   stop(): void {
     this.stopped = true;
     this.engine?.stop();
+    if (this.publishTimer) clearInterval(this.publishTimer);
+    this.publishTimer = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     for (const off of this.listeners.splice(0)) {

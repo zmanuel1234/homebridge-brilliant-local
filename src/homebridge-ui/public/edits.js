@@ -262,7 +262,81 @@
     return out;
   }
 
+
+  // ---- motion rules (the Rules tab edits the same settings as the Settings tab's form)
+
+  function rulesCfg(config) {
+    if (!config.motionRules || typeof config.motionRules !== 'object') config.motionRules = {};
+    if (!Array.isArray(config.motionRules.rules)) config.motionRules.rules = [];
+    return config.motionRules;
+  }
+  function ruleAt(config, i) {
+    var r = rulesCfg(config).rules[i];
+    if (!r || typeof r !== 'object') throw new Error('no such rule');
+    if (!Array.isArray(r.profiles)) r.profiles = [];
+    return r;
+  }
+  function profileAt(config, i, j) {
+    var p = ruleAt(config, i).profiles[j];
+    if (!p || typeof p !== 'object') throw new Error('no such profile');
+    if (!Array.isArray(p.sensors)) p.sensors = [];
+    return p;
+  }
+  function setRulesEnabled(config, on) {
+    rulesCfg(config).enabled = !!on;
+  }
+  /** A new rule for a light, off nothing: one profile that listens to no sensor yet and switches on at 100 %. */
+  function addRule(config, light) {
+    rulesCfg(config).rules.push({ light: light || '', mode: 'auto', holdMinutes: 5, offAfterManual: false, profiles: [{ name: 'Motion', sensors: [], when: 'always', brightness: 100 }] });
+  }
+  function removeRule(config, i) {
+    ruleAt(config, i);
+    rulesCfg(config).rules.splice(i, 1);
+  }
+  /** One field of a rule; an empty box means "the default" (the field is taken out). */
+  function setRuleField(config, i, key, value) {
+    if (['light', 'mode', 'holdMinutes', 'offAfterManual'].indexOf(key) < 0) throw new Error('not a rule setting');
+    var r = ruleAt(config, i);
+    if (value === '' || value === null || value === undefined) delete r[key];
+    else r[key] = key === 'holdMinutes' ? Number(value) : value;
+  }
+  function addProfile(config, i) {
+    var r = ruleAt(config, i);
+    r.profiles.push({ name: 'Profile ' + (r.profiles.length + 1), sensors: [], when: 'always', brightness: 100 });
+  }
+  function removeProfile(config, i, j) {
+    profileAt(config, i, j);
+    ruleAt(config, i).profiles.splice(j, 1);
+  }
+  function setProfileField(config, i, j, key, value) {
+    if (['name', 'when', 'from', 'to', 'brightness'].indexOf(key) < 0) throw new Error('not a profile setting');
+    var p = profileAt(config, i, j);
+    if (value === '' || value === null || value === undefined) delete p[key];
+    else p[key] = key === 'brightness' ? Number(value) : value;
+  }
+  /** Ticks or unticks a sensor (by the name the plugin gives it) in a profile. */
+  function setProfileSensor(config, i, j, name, on) {
+    var p = profileAt(config, i, j);
+    var has = p.sensors.some(function (s) { return sameName(s, name); });
+    if (on && !has) p.sensors.push(name);
+    if (!on) p.sensors = p.sensors.filter(function (s) { return !sameName(s, name); });
+  }
+  /** Whether a profile listens to a sensor (the settings may name it by address). */
+  function profileHasSensor(p, sensor) {
+    return list(p && p.sensors).some(function (s) { return sameName(s, sensor.name) || String(s).trim() === String(sensor.address); });
+  }
+
   root.BrilliantEdits = {
+    rulesCfg: rulesCfg,
+    setRulesEnabled: setRulesEnabled,
+    addRule: addRule,
+    removeRule: removeRule,
+    setRuleField: setRuleField,
+    addProfile: addProfile,
+    removeProfile: removeProfile,
+    setProfileField: setProfileField,
+    setProfileSensor: setProfileSensor,
+    profileHasSensor: profileHasSensor,
     PANEL_SELF: PANEL_SELF,
     panelSelfValues: panelSelfValues,
     selfShownCurrent: selfShownCurrent,

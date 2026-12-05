@@ -1,4 +1,4 @@
-// The settings page: its tabs, the Setup steps, Sensors & tuning and Details. Loaded by index.html
+// The settings page: its tabs, the Setup steps, Sensors & tuning, Rules and Details. Loaded by index.html
 // after edits.js (the settings edits) and after Homebridge has set up `window.homebridge`.
 (async () => {
   const { homebridge, BrilliantEdits: edits } = window;
@@ -63,6 +63,7 @@
     checkSettings();
     renderPanels();
     renderSwitches();
+    if (typeof renderRules === 'function' && tab === 'rules') renderRules();
     // Changed on the Settings tab: the command and the check follow it.
     if (((config.mesh && config.mesh.adapter) || 'builtin') !== adapterBefore) refresh();
   });
@@ -1273,7 +1274,141 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
   // Tabs: Setup and Sensors (each a card alone, so the page stays short) and Settings (the settings form alone).
   // The form shows the settings as the card left them, saved or not.
   let tab = 'setup';
-  const TABS = ['setup', 'sensors', 'details', 'settings'];
+  // ---------------------------------------------------------------- rules (motion lighting)
+
+  let rulesState = null; // what the plugin published: its lights and sensors, and what each rule did lately
+  const ruleStatusEls = new Map(); // rule index -> the line that says what it did last
+  const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  const stateOfRule = (r) => {
+    if (!rulesState) return null;
+    const ref = r && r.light !== undefined ? r.light : '';
+    const light = rulesState.lights.find((l) => sameText(l.name, ref) || String(l.address) === String(ref).trim());
+    return light ? rulesState.rules.find((x) => x.light === light.address) || null : null;
+  };
+  function ruleStatusText(r) {
+    if (!(config.motionRules && config.motionRules.enabled)) return 'Not running: the motion rules are off.';
+    if (!rulesState) return 'No answer from the plugin yet. Save, then restart its child bridge.';
+    if (!rulesState.enabled) return 'Not running yet: save, then restart the plugin\'s child bridge.';
+    const st = stateOfRule(r);
+    if (!st) return 'Not running: the plugin has no rule for this light (see the notes above, or it was added after the plugin started).';
+    const now = st.on === null ? 'state not known yet' : st.on ? 'on' : 'off';
+    return 'Now: ' + now + (st.waiting ? ', waiting for quiet after being switched off' : '') + '. ' + (st.lastDecision ? 'Last: ' + st.lastDecision + '.' : 'Nothing done yet.') + (st.warning ? ' It keeps failing to switch this light: see the log.' : '');
+  }
+  function updateRuleStatuses() {
+    const rs = (config.motionRules && config.motionRules.rules) || [];
+    for (const [i, node] of ruleStatusEls) if (rs[i]) node.textContent = ruleStatusText(rs[i]);
+  }
+  function renderRules() {
+    const cfg = edits.rulesCfg(config);
+    $('bl-rules-on').checked = cfg.enabled === true;
+    const notes = [];
+    if (rulesState && rulesState.problems.length) notes.push(...rulesState.problems.map((p) => 'Not used: ' + p + '.'));
+    if (rulesState && rulesState.sun) notes.push('Sunset and sunrise follow ' + rulesState.sun + '.');
+    if (!rulesState || (!rulesState.lights.length && !rulesState.sensors.length)) notes.push('The plugin has not told this page which lights and sensors it has yet. Start the plugin with the switches on (Setup tab), then reload; until then type their names.');
+    message($('bl-rules-note'), true, notes.join(' '), 'info');
+    const box = $('bl-rules-list');
+    ruleStatusEls.clear();
+    keepFocus(box, () => {
+      box.replaceChildren();
+      const rules = cfg.rules;
+      if (!rules.length) box.append(el('p', { class: 'small bl-muted', text: 'No rules yet. Add one for a light.' }));
+      rules.forEach((r, i) => box.append(ruleCard(r, i)));
+    });
+  }
+  const mutate = (change) => save((c) => { change(c); }).then(renderRules);
+  const field = (label, control, help) => el('div', { class: 'mb-2' }, el('label', { class: 'form-label small mb-1', text: label }), control, help ? el('div', { class: 'form-text', text: help }) : null);
+  function ruleCard(r, i) {
+    const lights = rulesState ? rulesState.lights : [];
+    const sensors = rulesState ? rulesState.sensors : [];
+    const current = r.light === undefined ? '' : String(r.light);
+    const lightSel = el('select', { class: 'form-select form-select-sm', 'aria-label': 'Light' });
+    const names = lights.map((l) => l.name);
+    if (!current || !names.some((n) => sameText(n, current))) lightSel.append(el('option', { value: current, text: current ? current + ' (not found)' : 'Choose a light…' }));
+    for (const n of names) lightSel.append(el('option', { value: n, text: n }));
+    lightSel.value = current && !names.some((n) => sameText(n, current)) ? current : names.find((n) => sameText(n, current)) || current;
+    lightSel.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'light', lightSel.value)));
+    const mode = el('select', { class: 'form-select form-select-sm', 'aria-label': 'What it does' });
+    for (const [v, t] of [['auto', 'Switch on with motion, off after the quiet time'], ['vacancy', 'Vacancy: I switch it on, it goes off after the quiet time'], ['onOnly', 'Only switch on, never off']]) mode.append(el('option', { value: v, text: t }));
+    mode.value = r.mode || 'auto';
+    mode.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'mode', mode.value)));
+    const hold = el('input', { class: 'form-control form-control-sm', type: 'number', min: '0.5', max: '720', step: '0.5', placeholder: '5', 'aria-label': 'Quiet time in minutes' });
+    hold.value = r.holdMinutes === undefined ? '' : String(r.holdMinutes);
+    hold.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'holdMinutes', hold.value)));
+    const manual = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-rule-manual-' + i });
+    manual.checked = r.offAfterManual === true;
+    manual.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'offAfterManual', manual.checked)));
+    const status = el('div', { class: 'small bl-muted mb-2', text: ruleStatusText(r) });
+    ruleStatusEls.set(i, status);
+    const card = el('div', { class: 'border rounded p-2 mb-2' });
+    card.append(
+      el('div', { class: 'd-flex gap-2 align-items-end mb-2' }, el('div', { class: 'flex-grow-1' }, field('Light', lightSel)), el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0 mb-2', text: 'Remove rule', onclick: () => mutate((c) => edits.removeRule(c, i)) })),
+      status,
+      field('What it does', mode),
+      field('Quiet time before it goes off (minutes, 0.5 to 720; empty means 5)', hold),
+      el('div', { class: 'form-check mb-2' }, manual, el('label', { class: 'form-check-label small', for: 'bl-rule-manual-' + i, text: 'Also switch it off after the quiet time when it was switched on by hand (wall switch, Home, the Brilliant app)' })),
+      el('div', { class: 'fw-semibold small mb-1', text: 'When motion switches it on' }),
+    );
+    (Array.isArray(r.profiles) ? r.profiles : []).forEach((p, j) => card.append(profileCard(p, i, j, sensors, (r.profiles || []).length)));
+    card.append(el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'Add a profile', onclick: () => mutate((c) => edits.addProfile(c, i)) }));
+    return card;
+  }
+  function profileCard(p, i, j, sensors, count) {
+    const box = el('div', { class: 'border-start ps-2 mb-2' });
+    const name = el('input', { class: 'form-control form-control-sm', type: 'text', 'aria-label': 'Profile name' });
+    name.value = p.name || '';
+    name.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'name', name.value.trim())));
+    box.append(el('div', { class: 'd-flex gap-2 align-items-end' }, el('div', { class: 'flex-grow-1' }, field('Profile name', name)), count > 1 ? el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0 mb-2', text: 'Remove profile', onclick: () => mutate((c) => edits.removeProfile(c, i, j)) }) : null));
+    box.append(el('div', { class: 'small mb-1', text: 'Sensors (any of them switches the light on):' }));
+    const extra = (Array.isArray(p.sensors) ? p.sensors : []).filter((n) => !sensors.some((s) => edits.profileHasSensor({ sensors: [n] }, s)));
+    for (const s of sensors) {
+      const id = 'bl-ps-' + i + '-' + j + '-' + s.address;
+      const cb = el('input', { class: 'form-check-input', type: 'checkbox', id });
+      cb.checked = edits.profileHasSensor(p, s);
+      cb.addEventListener('change', () => mutate((c) => {
+        if (cb.checked) {
+          edits.setProfileSensor(c, i, j, s.name, true);
+          return;
+        }
+        // Unticked: every entry that means this sensor goes (it may be listed by address or in other capitals).
+        for (const n of [...(edits.rulesCfg(c).rules[i].profiles[j].sensors || [])]) if (edits.profileHasSensor({ sensors: [n] }, s)) edits.setProfileSensor(c, i, j, n, false);
+      }));
+      box.append(el('div', { class: 'form-check' }, cb, el('label', { class: 'form-check-label small', for: id, text: s.name })));
+    }
+    for (const n of extra) box.append(el('div', { class: 'small text-danger', text: String(n) + ' (not found among the plugin\'s sensors; it will be left out)' }));
+    if (!sensors.length) box.append(el('div', { class: 'small bl-muted', text: 'No sensors known yet: use the Settings tab to type their names.' }));
+    const when = el('select', { class: 'form-select form-select-sm', 'aria-label': 'When' });
+    for (const [v, t] of [['always', 'Always'], ['sun', 'From sunset to sunrise'], ['clock', 'Between two times']]) when.append(el('option', { value: v, text: t }));
+    when.value = p.when || 'always';
+    when.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'when', when.value)));
+    box.append(field('When', when));
+    if ((p.when || 'always') === 'clock') {
+      const from = el('input', { class: 'form-control form-control-sm', type: 'time', 'aria-label': 'From' });
+      from.value = p.from || '';
+      from.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'from', from.value)));
+      const to = el('input', { class: 'form-control form-control-sm', type: 'time', 'aria-label': 'To' });
+      to.value = p.to || '';
+      to.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'to', to.value)));
+      box.append(el('div', { class: 'd-flex gap-2' }, el('div', {}, field('From', from)), el('div', {}, field('To', to))));
+    }
+    const bright = el('input', { class: 'form-control form-control-sm', type: 'number', min: '1', max: '100', step: '1', placeholder: '100', 'aria-label': 'Brightness in percent' });
+    bright.value = p.brightness === undefined ? '' : String(p.brightness);
+    bright.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'brightness', bright.value)));
+    box.append(field('Brightness (%, 1 to 100; empty means 100)', bright));
+    return box;
+  }
+  async function loadRules() {
+    const answer = await ask('/rules');
+    if (answer.ok) rulesState = answer.state;
+    if (tab !== 'rules') return;
+    // Only the status lines follow the plugin; the form is redrawn only for the person's own changes.
+    if (!ruleStatusEls.size && !(config.motionRules && config.motionRules.rules && config.motionRules.rules.length)) renderRules();
+    else updateRuleStatuses();
+  }
+  $('bl-rules-on').addEventListener('change', () => mutate((c) => edits.setRulesEnabled(c, $('bl-rules-on').checked)));
+  $('bl-rules-add').addEventListener('click', () => mutate((c) => edits.addRule(c, '')));
+  setInterval(() => { if (tab === 'rules' && !document.hidden) loadRules().catch(() => {}); }, 5000);
+
+  const TABS = ['setup', 'sensors', 'rules', 'details', 'settings'];
   const tabButton = (name) => $('tab' + name[0].toUpperCase() + name.slice(1));
   // While the Details tab is open, the panels are read again every few seconds (a quick read of the panels only, by the plugin)
   // so what was changed in the Brilliant app shows without pressing "Read again". The switches are read over Bluetooth, which is slow: those stay as they are.
@@ -1309,6 +1444,8 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     $('bl-setup').classList.toggle('d-none', which !== 'setup');
     $('bl-sensors').classList.toggle('d-none', which !== 'sensors');
     $('bl-details').classList.toggle('d-none', which !== 'details');
+    $('bl-rules').classList.toggle('d-none', which !== 'rules');
+    if (which === 'rules') loadRules().then(renderRules);
     if (which === 'sensors') { loadLimits(); loadDetails().then(() => loadTuning()); }
     $('bl-tuning').classList.toggle('d-none', which !== 'sensors');
     if (which === 'details') { loadDetails(); refreshPanelsSoon(); }
@@ -1325,6 +1462,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
   });
   $('tabSetup').addEventListener('click', () => showTab('setup'));
   $('tabSensors').addEventListener('click', () => showTab('sensors'));
+  $('tabRules').addEventListener('click', () => showTab('rules'));
   $('tabDetails').addEventListener('click', () => showTab('details'));
   $('tabSettings').addEventListener('click', () => showTab('settings'));
   // Applied again when Homebridge reports the page ready (harmless if it already took effect).
