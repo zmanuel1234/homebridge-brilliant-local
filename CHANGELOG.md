@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.62 - 2026-12-05
+
+- **Two lights of the same other kind under a panel's sensor (two Kasa plugs, say) are listed as two lines.** They had the same label and the same settings, so the Rules tab showed them as one; each is now numbered ("a light of another kind: tplink 1", "… 2"). **Update the panel helper on each panel** (Setup tab).
+- **A light of an external integration (Kasa) is named as the panel names it.** The panel keeps those lights, with their names, in its own `tplink` device; the helper reads them (read only) and the Rules tab shows "Laundry Room Light" instead of "a light of another kind". A light the panel has no name for shows its model ("tplink ES20M"), and unnamed ones are still numbered.
+- **A light of another panel under a panel's sensor is no longer given the wrong name.** The key carries the id of the panel the light belongs to; a light of a different panel was named from this panel's own list (a Master Bedroom light showed as "Dining Wall Light"). It is now listed as "a light of another panel".
+
 ## 0.2.0-beta.61 - 2026-12-05
 
 - **Every record under a panel's own motion sensor is listed, whatever the light.** The panel helper reads the name of a record's key in any layout: a light of the panel itself, a mesh light (the panel's id may come first), or a light of another kind (such as an external integration, listed as "a light of another kind: <kind>"). None is dropped, and a record that can't be read stays "can't tell", never "off". **Update the panel helper on each panel** (Setup tab).

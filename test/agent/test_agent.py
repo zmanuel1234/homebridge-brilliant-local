@@ -1097,10 +1097,10 @@ class PanelSensorRecordsTest(LightMotionTest):
             peripherals['gangbox_peripheral_%d' % n] = periph(27, display_name=name)
         for key, value in records.items():
             peripherals['motion_detection_config_peripheral'].variables[key] = var(value)
-        return NS(id='own', peripherals=peripherals)
+        return NS(id=self.PANEL, peripherals=peripherals)
 
-    def read(self, own, mesh=None):
-        return [r for r in a.light_motion_of(mesh or self.mesh({}), own) if r.get('panelSensor')]
+    def read(self, own, mesh=None, external=None):
+        return [r for r in a.light_motion_of(mesh or self.mesh({}), own, None, external) if r.get('panelSensor')]
 
     def rec(self, on=True, off=True, seconds=300, window=None):
         return _record(self.fields(on, off, seconds, [(6, 12, window)] if window else []))
@@ -1134,6 +1134,18 @@ class PanelSensorRecordsTest(LightMotionTest):
         got = self.read(self.own({'light_config:%s:gangbox_peripheral_7' % self.PANEL: self.rec(), 'light_config:%s:gangbox_peripheral_0' % self.PANEL: self.rec()}, ['  ']))
         self.assertEqual([r['light'] for r in got], ['(a light on this panel)'] * 2)
 
+    def test_a_light_of_another_panel_is_not_named_from_this_panels_lights(self):
+        other = '019c8d2364f00003a5f18a1bca165bc9'
+        got = self.read(self.own({'light_config:%s:gangbox_peripheral_0' % other: self.rec(True, True, 300),
+                                  'light_config:gangbox_peripheral_0:%s' % other: self.rec(),
+                                  'light_config:%s:gangbox_peripheral_0' % self.PANEL: self.rec()}, ['Dining Wall Light']))
+        self.assertEqual(sorted(r['light'] for r in got), ['(a light of another panel)', '(a light of another panel)', 'Dining Wall Light'])
+        self.assertTrue(all(r['panelLight'] for r in got))
+        self.assertFalse(any(other in str(r) for r in got))
+        # the panel's own id is also accepted as the caller's argument, in any case
+        got = a.light_motion_of(self.mesh({}), self.own({'light_config:%s:gangbox_peripheral_0' % self.PANEL: self.rec()}, ['Wall']), self.PANEL.upper())
+        self.assertEqual([r['light'] for r in got if r.get('panelSensor')], ['Wall'])
+
     def test_b_a_mesh_light_is_named_by_the_mesh_and_hosted_by_its_switch(self):
         for key in ('light_config:ble_mesh:' + self.LID(3), 'light_config:%s:ble_mesh:%s' % (self.PANEL, self.LID(3))):
             got = self.read(self.own({key: self.rec(True, False, 120)}))
@@ -1150,6 +1162,28 @@ class PanelSensorRecordsTest(LightMotionTest):
     def test_c_a_light_of_another_kind_is_reported_not_dropped(self):
         got = self.read(self.own({'light_config:%s:kasa_plug:%s' % (self.PANEL, self.LID(5)): self.rec(True, True, 60), 'light_config:%s' % self.PANEL: self.rec()}))
         self.assertEqual([(r['light'], r['panelLight'], r['on']) for r in got], [('(a light of another kind)', True, True), ('(a light of another kind: kasa_plug)', True, True)])
+
+    def test_c_two_lights_of_the_same_other_kind_are_numbered_so_neither_is_taken_for_the_other(self):
+        keys = {'light_config:%s:tplink:%s' % (self.PANEL, self.LID(i)): self.rec(True, True, 300) for i in (5, 6)}
+        keys['light_config:%s:kasa:%s' % (self.PANEL, self.LID(7))] = self.rec()
+        got = self.read(self.own(keys))
+        self.assertEqual([r['light'] for r in got], ['(a light of another kind: kasa)', '(a light of another kind: tplink 1)', '(a light of another kind: tplink 2)'])
+        self.assertEqual(len({repr(r) for r in got}), 3, 'no two records look the same, so none is merged')
+
+    def test_c_an_external_light_is_named_by_the_integrations_own_list(self):
+        A, B, C = ('8006A1B2C3D4E5F60718293A4B5C6D7E%08X' % n for n in (0x2272197B, 0x1F3EF071, 0x0BB66))
+        keys = {'light_config:tplink:' + i: self.rec(True, True, 300) for i in (A, B, C)}
+        device = NS(peripherals={A: periph(27, display_name='  ', model='ES20M'), B: periph(27, display_name='Laundry  Room Light', model='HS220'),
+                                 C: periph(27, display_name='', model='odd model!'), 'remote_bridge': periph(9, relay_device='x')})
+        external = a._external_lights(device)
+        got = self.read(self.own(keys), external=external)
+        self.assertEqual(sorted(r['light'] for r in got),
+                         ['(a light of another kind: tplink 1)', '(a light of another kind: tplink ES20M 2)', 'Laundry Room Light'])
+        self.assertFalse(any(x in str(got) for x in (A, B, C, 'remote_bridge', 'odd model')))
+        # no integration device, or one that can't be read: the plain kind, numbered
+        for none in (None, {}, a._external_lights(NS(peripherals=None))):
+            got = self.read(self.own(keys), external=none)
+            self.assertEqual(sorted(r['light'] for r in got), ['(a light of another kind: tplink %d)' % n for n in (1, 2, 3)])
 
     def test_d_several_lights_for_one_panel_sensor_each_have_their_own_record(self):
         keys = {
