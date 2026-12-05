@@ -415,8 +415,8 @@ def _ulid_forms(value):
 def _panel_sensor_records(own, light_names, switch_names, taken):
     """The records of the panel's own motion sensor: variables `light_config:<id>:<kind>` (or
     `light_config:<kind>:<id>`) of its `motion_detection_config_peripheral`. A light of the panel itself
-    (kind gangbox_periph) is named by the panel light whose `ulid` is that id, or '(a light on this panel)'
-    when none matches; a mesh light (ble_mesh) by the names of the mesh. Read only."""
+    (kind gangbox_peripheral_N) is named by that peripheral's own name, or '(a light on this panel)'; a mesh
+    light (ble_mesh) by the names of the mesh. Read only."""
     peripherals = getattr(own, 'peripherals', None) or {}
     config = peripherals.get('motion_detection_config_peripheral')
     variables = getattr(config, 'variables', None) or {}
@@ -437,14 +437,18 @@ def _panel_sensor_records(own, light_names, switch_names, taken):
         parts = str(key).split(':')[1:]
         ids = [x for x in parts if re.fullmatch(r'[0-9a-fA-F]{32}', x)]
         kinds = [x for x in parts if not re.fullmatch(r'[0-9a-fA-F]{32}', x)]
-        lid = ids[0].lower() if ids else ''
         kind = kinds[0] if kinds else ''
+        # A panel's own light is named by the key itself (`light_config:<panel id>:gangbox_peripheral_N`); a
+        # mesh light by its id, the last one in the key.
+        lid = (ids[-1] if kind == 'ble_mesh' else ids[0]).lower() if ids else ''
+        own_light = re.fullmatch(r'gangbox_peripheral_\d{1,3}', kind)
         if kind == 'ble_mesh':
             light = light_names.get(lid, '') or switch_names.get(lid, '')
             host = switch_names.get(lid, '')
             ambiguous = not host or taken.count(norm(host)) > 1
         else:
-            light = panel_lights.get(lid, '')
+            named = _display_name(peripherals[kind]).strip() if own_light and kind in peripherals else ''
+            light = named or panel_lights.get(lid, '')
             host = ''
             ambiguous = False
         base = {'switch': '', 'light': (light or '(a light on this panel)' if kind != 'ble_mesh' else light or '(a light this panel does not list)')[:60], 'host': host[:60], 'panelSensor': True,
