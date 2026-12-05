@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.52 - 2026-12-05
+
+- **Installing the panel agent waits longer before saying it isn't running.** The agent needs up to 20 s or more to connect to the panel's message bus on a busy panel, and the installer gave up after 15 s with "installed but isn't running yet" even though the agent started a few seconds later. It now waits up to 45 s.
+
 ## 0.2.0-beta.51 - 2026-12-05
 
 - **The motion rules now tell you when Brilliant's own motion lighting is still on for a light.** The panel helper reads, read-only, which lights have motion switching stored on the panel (on, off, the quiet time, whether it's limited to a time window). The Rules tab shows it on each rule's card (red when it's ON, grey when it's off or can't be told), and the log warns once per light. A light is "can't tell" when no panel reports it, the name isn't unique or the panel helper is the old version; that is never shown as "off". **Update the panel helper on each panel** (Setup tab) for it to show anything. Only the on/off flags, the quiet time and the time window as stored (weekdays, start and end, and the two type codes untranslated, so you can compare with the app) are passed on, nothing else from those records. A record the helper can't read, or a light whose name isn't unique, is "can't tell", never "off".
