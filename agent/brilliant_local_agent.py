@@ -324,7 +324,7 @@ def _window_of(tr):
     return {'days': days, 'ranges': ranges} if ranges else None
 
 
-def light_motion_of(mesh, own=None):
+def light_motion_of(mesh, own=None, own_id=None, external=None):
     """Brilliant's own motion lighting, as the panel stores it (a read). Every mesh switch has two
     entries under one id: its switch settings (`switch_config:<id>`, named as the switch is in the
     Brilliant app) and its light (named as the light is). A switch's settings hold a
@@ -382,7 +382,7 @@ def light_motion_of(mesh, own=None):
     if own is not None:
         try:
             # The switches' records come first and are never given up for these: at most 100, and only what fits.
-            out.extend(_panel_sensor_records(own, light_names, switch_names, taken)[:max(0, min(100, 300 - len(out)))])
+            out.extend(_panel_sensor_records(own, light_names, switch_names, taken, own_id or getattr(own, 'id', None), external)[:max(0, min(100, 300 - len(out)))])
         except Exception as e:  # the switches' records are still good
             log.debug('panel sensor records not read: %r', e)
     return out if len(out) <= 300 else None
@@ -408,7 +408,37 @@ def _light_key(key):
     return 'other', names[0] if names else ''
 
 
-def _panel_sensor_records(own, light_names, switch_names, taken):
+def _external_lights(device):
+    """The lights of the panel's external integration (the `tplink` device), by their id: (name, model). The
+    name is cut to 60 characters (blank when none is stored), the model is kept only if it is plain."""
+    out = {}
+    for pid, p in (getattr(device, 'peripherals', None) or {}).items():
+        if not re.fullmatch(r'[0-9A-Za-z]{20,64}', str(pid)):
+            continue
+        model = getattr(getattr(p, 'variables', {}).get('model'), 'value', '')
+        model = str(model) if re.fullmatch(r'[A-Za-z0-9-]{1,20}', str(model)) else ''
+        out[str(pid).lower()] = (' '.join(_display_name(p).split())[:60], model)
+    return out
+
+
+def _external_id(key):
+    """The device id at the end of a `light_config:<kind>:<id>` key, lower case, or ''."""
+    last = str(key).split(':')[-1]
+    return last.lower() if re.fullmatch(r'[0-9A-Za-z]{20,64}', last) and not _HEX32.fullmatch(last) else ''
+
+
+def _owner_of(key):
+    """The panel id written next to `gangbox_peripheral_N` in a key, lower case, or '' when there is none."""
+    parts = str(key).split(':')[1:]
+    for i, w in enumerate(parts):
+        if re.fullmatch(r'gangbox_peripheral_\d{1,3}', w):
+            for j in (i - 1, i + 1):
+                if 0 <= j < len(parts) and _HEX32.fullmatch(parts[j]):
+                    return parts[j].lower()
+    return ''
+
+
+def _panel_sensor_records(own, light_names, switch_names, taken, own_id=None, external=None):
     """The records of the panel's own motion sensor: variables `light_config:...` of its
     `motion_detection_config_peripheral`, whatever the layout of the name (see _light_key). A light of the
     panel itself is named by that peripheral's own name, a mesh light by the names of the mesh, and a light
@@ -418,6 +448,10 @@ def _panel_sensor_records(own, light_names, switch_names, taken):
     variables = getattr(config, 'variables', None) or {}
     norm = lambda t: ' '.join(str(t).split()).lower()
     out = []
+    # Lights of another kind have no name here: when several share a label (two Kasa plugs, say) each gets
+    # its own number, in the order of their keys, so none of them is taken for another.
+    others = [_light_key(k)[1] for k in sorted(variables) if str(k).startswith('light_config:') and _light_key(k)[0] == 'other']
+    seen_other = {}
     for key in sorted(variables):
         if not str(key).startswith('light_config:'):
             continue
@@ -429,10 +463,20 @@ def _panel_sensor_records(own, light_names, switch_names, taken):
             host = switch_names.get(word, '')
             ambiguous = not host or taken.count(norm(host)) > 1
         elif kind == 'own':
-            named = _display_name(peripherals[word]).strip() if word in peripherals else ''
-            light = named or '(a light on this panel)'
+            owner = _owner_of(key)
+            if own_id and owner and owner != str(own_id).lower():
+                light = '(a light of another panel)'  # that panel's own peripheral number means nothing here
+            else:
+                named = _display_name(peripherals[word]).strip() if word in peripherals else ''
+                light = named or '(a light on this panel)'
         else:
-            light = '(a light of another kind%s)' % (': ' + word if word else '')
+            name, model = (external or {}).get(_external_id(key), ('', None))
+            if name:
+                light = name
+            else:
+                seen_other[word] = seen_other.get(word, 0) + 1
+                number = ' %d' % seen_other[word] if others.count(word) > 1 else ''
+                light = '(a light of another kind%s%s%s)' % (': ' + word if word else '', ' ' + model if model else '', number)
         base = {'switch': '', 'light': light[:60], 'host': host[:60], 'panelSensor': True,
                 **({} if kind == 'mesh' else {'panelLight': True})}
         raw = str(getattr(variables[key], 'value', variables[key]))
@@ -711,6 +755,12 @@ class RealBus:
         except Exception as e:  # the rest of the details are still good
             log.debug('panel entries not read: %r', e)
             data['panelAll'] = None
+        external = None
+        try:  # the names of the external lights (Kasa), where the panel keeps them; a panel without any has no such device
+            async with self.read_lock:
+                external = _external_lights(await asyncio.wait_for(self._obs.get_device('tplink'), 2))
+        except Exception as e:
+            log.debug('external lights not read: %r', e)
         for label in ('ble_mesh', 'mesh'):
             try:
                 async with self.read_lock:
@@ -722,7 +772,7 @@ class RealBus:
             if label == 'ble_mesh':
                 data['meshLights'] = mesh_thresholds_of(mesh)
                 try:
-                    data['lightMotion'] = light_motion_of(mesh, device)
+                    data['lightMotion'] = light_motion_of(mesh, device, self._own, external)
                 except Exception as e:  # the rest of the details are still good
                     log.debug('light motion not read: %r', e)
         return data
