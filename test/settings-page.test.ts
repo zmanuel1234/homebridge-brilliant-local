@@ -780,13 +780,13 @@ test('rules tab: its edits give settings the plugin accepts, keep everything els
 
 test('rules tab: the page reads what the plugin published (and only a file that has the right shape)', () => {
   const { routes, storagePath } = setup();
-  assert.equal((routes.rules() as { state: unknown }).state, null);
+  assert.equal((routes.rules() as unknown as { state: unknown }).state, null);
   mkdirSync(join(storagePath, 'brilliant-local'), { recursive: true });
   writeFileSync(join(storagePath, 'brilliant-local', 'motion-rules.json'), '{"nope":1}');
-  assert.equal((routes.rules() as { state: unknown }).state, null);
+  assert.equal((routes.rules() as unknown as { state: unknown }).state, null);
   const state = { updated: 'x', enabled: true, lights: [{ address: 5, name: 'Hallway', names: ['Hallway'] }], sensors: [], rules: [], problems: [], sun: null };
   writeFileSync(join(storagePath, 'brilliant-local', 'motion-rules.json'), JSON.stringify(state));
-  assert.deepEqual((routes.rules() as { state: unknown }).state, state);
+  assert.deepEqual((routes.rules() as unknown as { state: unknown }).state, state);
   const html = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8');
   const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
   assert.match(html, /id="tabRules"[^>]*aria-controls="bl-rules"/);
