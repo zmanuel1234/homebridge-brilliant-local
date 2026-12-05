@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.53 - 2026-12-05
+
+- **Rules tab lists every motion record the panels hold**, grouped by light and with the switch each is stored under (probably the sensor that triggers it; not confirmed), as the panels store it (on, off, minutes, and the time window: clock times, or sunrise and sunset), so you can compare with the Brilliant app without making a rule first. "Can't tell" is never "off".
+
 ## 0.2.0-beta.52 - 2026-12-05
 
 - **Installing the panel agent waits longer before saying it isn't running.** The agent needs up to 20 s or more to connect to the panel's message bus on a busy panel, and the installer gave up after 15 s with "installed but isn't running yet" even though the agent started a few seconds later. It now waits up to 45 s, and an agent that is alive but never says it is listening is reported as not running.

@@ -12,6 +12,7 @@ import type { MeshLink } from '../meshLink.js';
 import { MotionRules, type LightStatus, type RulesEnv } from './engine.js';
 import { resolveRules, type MotionRulesSettings } from './settings.js';
 import type { BrilliantMotion } from './brilliant.js';
+import type { LightMotionEntry } from '../panels/client.js';
 import { RULES_FILE, type RulesState } from './state.js';
 import { writePrivate } from '../limits.js';
 import { isDark, placeFor, sunEvents, systemZone, type Place } from './sun.js';
@@ -39,6 +40,8 @@ export interface RunnerOptions {
   stateDir?: string;
   /** What the panels say about Brilliant's own motion lighting, by switch address (empty: unknown). */
   brilliantMotion?: () => ReadonlyMap<number, BrilliantMotion>;
+  /** Every motion record the panels hold (where each is stored included), for the settings page. */
+  brilliantRecords?: () => readonly LightMotionEntry[];
 }
 
 const readTabFile = (file: string): string | null => {
@@ -216,12 +219,19 @@ export class MotionRulesRunner {
       // unknown
     }
     this.warnAboutBrilliant(brilliantNow);
+    let records: readonly LightMotionEntry[] = [];
+    try {
+      records = this.o.brilliantRecords?.() ?? [];
+    } catch {
+      // unknown
+    }
     const state: RulesState = {
       updated: new Date(nowMs).toISOString(),
       enabled: settings.enabled,
       lights,
       sensors,
       rules: this.status().map((r) => ({ light: r.light, name: r.name, on: r.on, waiting: r.waitingForQuiet, lastDecision: r.lastDecision, warning: r.warning })),
+      records: [...records],
       brilliant: [...brilliantNow].map(([light, b]) => ({ light, ...b })),
       problems: this.problems,
       sun: this.sun,

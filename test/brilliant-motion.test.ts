@@ -104,3 +104,30 @@ test('brilliant motion: the stored time window is passed on as stored, and check
   const d = parsePanelDetails({ sensor: { low: 1, high: 2, level: 3 }, temps: { modules: [] }, lightMotion: [{ ...records[3], window: { days: [1, 9, 'x'], ranges: [{ start: 1, end: 1e9, startType: 0, endType: 3 }, 5] } }] });
   assert.deepEqual(d?.lightMotion?.[0].window, { days: [1], ranges: [{ start: 1, end: null, startType: 0, endType: 3 }, { start: null, end: null, startType: null, endType: null }] });
 });
+
+test('brilliant motion: every record is listed once, with the switch it is stored under', async () => {
+  const { brilliantRecordsOf } = await import('../src/rules/brilliant.js');
+  const a = { switch: 'Entrance (Line)', light: 'Hall', on: true, off: true, seconds: 600, limited: false, window: null };
+  const out = brilliantRecordsOf([{ details: { lightMotion: [a, { ...a, switch: 'Hall', on: false, off: false }] } }, { details: { lightMotion: [a] } }, {}]);
+  assert.equal(out.length, 2, 'the same record on two panels counts once');
+  assert.equal(out[0].switch, 'Entrance (Line)');
+});
+
+test('runner: the records the panels hold reach the page\'s state file, and a failing source is tolerated', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hb-rules-'));
+  const log = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined, success: () => undefined, log: () => undefined, prefix: '' } as never;
+  const settings = parseMotionRules({ enabled: true, rules: [] }, []);
+  const good = new MotionRulesRunner({ link: fakeLink(), settings, log, stateDir: dir, brilliantRecords: () => records });
+  good.start();
+  (good as unknown as { publish(): void }).publish();
+  const state = JSON.parse(readFileSync(join(dir, 'motion-rules.json'), 'utf8')) as { records: Array<{ switch: string }> };
+  assert.equal(state.records.length, records.length);
+  assert.equal(state.records[1].switch, 'Entrance (Line)');
+  good.stop();
+  const dir2 = mkdtempSync(join(tmpdir(), 'hb-rules-'));
+  const bad = new MotionRulesRunner({ link: fakeLink(), settings, log, stateDir: dir2, brilliantRecords: () => { throw new Error('x'); } });
+  bad.start();
+  (bad as unknown as { publish(): void }).publish();
+  assert.deepEqual((JSON.parse(readFileSync(join(dir2, 'motion-rules.json'), 'utf8')) as { records: unknown[] }).records, []);
+  bad.stop();
+});

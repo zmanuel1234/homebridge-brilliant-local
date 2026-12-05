@@ -530,7 +530,7 @@ export class SetupRoutes {
     let state: RulesState | null = null;
     try {
       const parsed = JSON.parse(readFileSync(join(this.d.storagePath, LIMITS_FOLDER, RULES_FILE), 'utf8')) as RulesState;
-      if (parsed && Array.isArray(parsed.lights) && Array.isArray(parsed.sensors) && Array.isArray(parsed.rules) && Array.isArray(parsed.problems) && parsed.lights.every((l) => Array.isArray(l?.names)) && parsed.sensors.every((x) => Array.isArray(x?.names))) state = { ...parsed, brilliant: Array.isArray(parsed.brilliant) ? parsed.brilliant : [] };
+      if (parsed && Array.isArray(parsed.lights) && Array.isArray(parsed.sensors) && Array.isArray(parsed.rules) && Array.isArray(parsed.problems) && parsed.lights.every((l) => Array.isArray(l?.names)) && parsed.sensors.every((x) => Array.isArray(x?.names))) state = { ...parsed, brilliant: Array.isArray(parsed.brilliant) ? parsed.brilliant.filter((b) => b && typeof b.light === 'number') : [], records: Array.isArray(parsed.records) ? parsed.records.filter((r) => r && typeof r.light === 'string') : [] };
     } catch {
       // not written yet
     }

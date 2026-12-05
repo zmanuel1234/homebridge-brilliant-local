@@ -1,3 +1,5 @@
+import type { LightMotionEntry } from '../panels/client.js';
+
 // What the settings page's Rules tab shows. Like the other tabs, the page's server and the plugin
 // share only Homebridge's storage folder, so the plugin writes this small file there and the page
 // reads it. It holds names and the rules' own state; no keys, no coordinates and no addresses of the home.
@@ -13,6 +15,8 @@ export interface RulesState {
   sensors: Array<{ address: number; name: string; names: string[] }>;
   /** What each running rule has done lately, in words. */
   rules: Array<{ light: number; name: string; on: boolean | null; waiting: boolean; lastDecision: string | null; warning: boolean }>;
+  /** Every record the panels hold, as read (where each is stored, and what it says). */
+  records: LightMotionEntry[];
   /** What the panels say about Brilliant's own motion lighting, per light (by mesh address). A light that isn't listed: unknown. */
   brilliant: Array<{ light: number; active: boolean; on: boolean; off: boolean; seconds: number | null; limited: boolean; windows: Array<{ days: number[]; ranges: Array<{ start: number | null; end: number | null; startType: number | null; endType: number | null }> }> }>;
   /** Things in the settings the rules couldn't use (an unknown light or sensor, and so on). */
