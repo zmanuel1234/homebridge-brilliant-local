@@ -223,9 +223,11 @@ export class MotionRulesRunner {
     if (!this.engine) return;
     for (const rule of this.status()) {
       const b = now.get(rule.light);
-      if (!b || rule.preview) continue; // a preview rule switches nothing: both can run side by side
+      if (!b) continue;
       if (!b.active) this.warnedBrilliant.delete(rule.light);
-      else if (!this.warnedBrilliant.has(rule.light)) {
+      if (rule.preview) continue; // a preview rule switches nothing: both can run side by side
+      if (!b.active) continue;
+      if (!this.warnedBrilliant.has(rule.light)) {
         this.warnedBrilliant.add(rule.light);
         this.o.log.warn(
           `Motion rules: Brilliant's own motion lighting is still on for "${rule.name}" (motion turns it ${b.on && b.off ? 'on and off' : b.on ? 'on' : 'off'}${b.seconds ? `, off after ${Math.round(b.seconds / 6) / 10} min` : ''}). Turn it off in the Brilliant app, or Brilliant and these rules will both switch this light.`,

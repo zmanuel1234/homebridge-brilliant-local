@@ -1295,7 +1295,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     const st = stateOfRule(r);
     if (!st) return 'Not running: the plugin has no rule for this light (see the notes above, or it was just added: a running plugin picks up saved rules within a few seconds).';
     if (st.preview && !(r && r.preview === true)) return 'Still a preview: the plugin picks up the change within a few seconds.';
-    if (st.preview) return 'Preview only: nothing is switched. It would be ' + (st.on ? 'on' : 'off') + ' now. ' + (st.lastDecision ? 'Last: ' + st.lastDecision + '.' : 'Nothing decided yet.');
+    if (st.preview) return 'Preview only: nothing is switched. It would be ' + (st.on ? 'on' : 'off') + ' now. ' + (st.lastDecision ? 'Last: ' + st.lastDecision + '.' : 'Nothing decided yet.') + (r && r.mode === 'vacancy' ? ' (A vacancy rule switches nothing on by itself, and a preview ignores the real light, so it has nothing to show.)' : '');
     if (r && r.preview === true) return 'Not a preview yet: the plugin picks up the change within a few seconds.';
     const now = st.on === null ? 'state not known yet' : st.on ? 'on' : 'off';
     return 'Now: ' + now + (st.waiting ? ', waiting for quiet after being switched off' : '') + '. ' + (st.lastDecision ? 'Last: ' + st.lastDecision + '.' : 'Nothing done yet.') + (st.warning ? ' It keeps failing to switch this light: see the log.' : '');

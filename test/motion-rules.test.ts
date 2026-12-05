@@ -609,3 +609,39 @@ test('rules: only the last few decisions are kept', async () => {
   }
   assert.equal(rules.status()[0].activity.length, 8);
 });
+
+test('rules: a command waiting to retry sends nothing once its rule has become a preview or was removed', async () => {
+  for (const next of [[rule({ preview: true })], []]) {
+    const f = fake();
+    f.failNext.count = 1;
+    const rules = new MotionRules(f.env, [rule()], { retryPausesMs: [3000] });
+    rules.onLightState(1, false);
+    let swapped = false;
+    const sleep = f.env.sleep;
+    f.env.sleep = async (ms) => {
+      if (!swapped) {
+        swapped = true;
+        rules.setRules(next);
+      }
+      await sleep(ms);
+    };
+    rules.onMotion(10);
+    await flush();
+    await flush();
+    assert.deepEqual(f.commands, ['on 1 100']); // only the first, failed try
+  }
+});
+
+test('rules: a live rule can become a preview, and a preview vacancy rule decides nothing', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.setRules([rule({ preview: true })]);
+  assert.equal(rules.status()[0].preview, true);
+  assert.match(rules.status()[0].activity[0], /now a preview/);
+  rules.setRules([rule({ preview: true, mode: 'vacancy' })]);
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, []);
+  assert.equal(rules.status()[0].activity.length, 1); // only the note about becoming a preview
+  assert.equal(rules.status()[0].on, false);
+});

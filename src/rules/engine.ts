@@ -386,6 +386,11 @@ export class MotionRules {
           error = new Error('the plugin is stopping');
           break;
         }
+        if (this.states.get(rule.light) !== state || this.rules.get(rule.light)?.preview === true) {
+          // The rules changed while this waited (the rule was removed or became a preview): nothing more is sent.
+          state.expected = null;
+          return;
+        }
         try {
           if (on) await this.env.turnOn(rule.light, brightness);
           else await this.env.turnOff(rule.light);
@@ -417,7 +422,7 @@ export class MotionRules {
       this.note(state, `${this.clock(now)} switched ${on ? `on at ${brightness} %` : 'off'}: ${why}`);
       this.env.log.debug(`Motion rules: "${rule.name}" ${on ? `on at ${brightness} %` : 'off'} (${why}).`);
       // Someone walked in while it was being switched off: switch it back on, don't leave them in the dark.
-      if (!on && state.lastSensor !== null && state.lastMotion >= startedAt) this.maybeSwitchOn(rule, state, state.lastSensor, now);
+      if (!on && state.lastSensor !== null && state.lastMotion >= startedAt && this.states.get(rule.light) === state) this.maybeSwitchOn(rule, state, state.lastSensor, now);
       return;
     }
     state.expected = null;
