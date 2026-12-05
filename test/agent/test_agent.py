@@ -1109,7 +1109,7 @@ class PanelSensorRecordsTest(LightMotionTest):
             got = [r for r in a.light_motion_of(self.mesh({}), own) if r.get('panelSensor')]
             self.assertEqual(len(got), 1, form)
             self.assertEqual((got[0]['light'], got[0]['on'], got[0]['off'], got[0]['seconds'], got[0]['switch'], got[0]['host']), ('Dining Light', True, False, 120, '', ''), form)
-        self.assertEqual(sorted(got[0]), ['host', 'light', 'limited', 'off', 'on', 'panelSensor', 'seconds', 'switch', 'window'])
+        self.assertEqual(sorted(got[0]), ['host', 'light', 'limited', 'off', 'on', 'panelLight', 'panelSensor', 'seconds', 'switch', 'window'])
 
     def test_a_ulid_written_as_26_characters_is_read_too(self):
         n = 0
@@ -1127,12 +1127,13 @@ class PanelSensorRecordsTest(LightMotionTest):
     def test_a_mesh_light_is_named_by_the_mesh_and_hosted_by_its_switch(self):
         own = self.own({'light_config:ble_mesh:' + self.LID(3): _record(self.fields(True, True, 300))}, [])
         got = [r for r in a.light_motion_of(self.mesh({}), own) if r.get('panelSensor')]
-        self.assertEqual((got[0]['light'], got[0]['host'], bool(got[0].get('unreadable'))), ('Hall Light', 'Hall Switch', False))
+        self.assertEqual((got[0]['light'], got[0]['host'], bool(got[0].get('unreadable')), 'panelLight' in got[0]), ('Hall Light', 'Hall Switch', False, False))
 
     def test_a_bad_record_is_unreadable_and_nothing_is_added_without_the_panel_device_or_config(self):
         own = self.own({'light_config:%032x:gangbox_periph' % 7: 'not base64!'}, [])
         got = [r for r in a.light_motion_of(self.mesh({}), own) if r.get('panelSensor')]
         self.assertTrue(got[0].get('unreadable'))
+        self.assertTrue(got[0].get('panelLight'))
         self.assertEqual(a.light_motion_of(self.mesh({}), NS(id='own', peripherals={})), [])
         self.assertEqual(a.light_motion_of(self.mesh({}), None), [])
         self.assertEqual(a.light_motion_of(self.mesh({}), NS(id='own')), [])

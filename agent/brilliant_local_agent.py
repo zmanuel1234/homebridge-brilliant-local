@@ -380,7 +380,10 @@ def light_motion_of(mesh, own=None):
                         'seconds': seconds if 0 <= seconds <= 86400 else None, 'limited': limited, 'window': window,
                         **({'unreadable': True} if ambiguous else {})})
     if own is not None:
-        out.extend(_panel_sensor_records(own, light_names, switch_names, taken))
+        try:
+            out.extend(_panel_sensor_records(own, light_names, switch_names, taken))
+        except Exception as e:  # the switches' records are still good
+            log.debug('panel sensor records not read: %r', e)
     return out if len(out) <= 300 else None
 
 
@@ -444,7 +447,8 @@ def _panel_sensor_records(own, light_names, switch_names, taken):
             light = panel_lights.get(lid, '')
             host = ''
             ambiguous = False
-        base = {'switch': '', 'light': (light or '(a light on this panel)' if kind != 'ble_mesh' else light or '(a light this panel does not list)')[:60], 'host': host[:60], 'panelSensor': True}
+        base = {'switch': '', 'light': (light or '(a light on this panel)' if kind != 'ble_mesh' else light or '(a light this panel does not list)')[:60], 'host': host[:60], 'panelSensor': True,
+                **({} if kind == 'ble_mesh' else {'panelLight': True})}
         raw = str(getattr(variables[key], 'value', variables[key]))
         try:
             rec = _thrift_struct(base64.b64decode(raw + '=' * (-len(raw) % 4), validate=True))

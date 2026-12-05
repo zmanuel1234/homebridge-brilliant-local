@@ -34,15 +34,11 @@ type PanelRead = { name?: string; details?: Pick<PanelDetails, 'lightMotion'> | 
 
 /**
  * Every panel's records. Those stored under a panel's own motion sensor get that sensor's name ("<panel> Motion",
- * as in Home), and when the light is one of the panel's own, the panel as its host (a readable record only: one that
- * can't be read keeps saying it could be for any light).
+ * as in Home).
  */
 function recordsFrom(panels: ReadonlyArray<PanelRead>): LightMotionEntry[] {
   return panels.flatMap((p) =>
-    (p.details?.lightMotion ?? []).map((r) => {
-      if (!r.panelSensor || !p.name) return r;
-      return { ...r, switch: `${p.name} Motion`, host: r.host || (r.unreadable ? '' : p.name) };
-    }),
+    (p.details?.lightMotion ?? []).map((r) => (r.panelSensor ? { ...r, switch: `${p.name || 'Panel'} Motion` } : r)),
   );
 }
 
@@ -51,7 +47,8 @@ export function brilliantMotionFor(
   devices: ReadonlyArray<{ address: number; brilliant?: string | null }>,
 ): Map<number, BrilliantMotion> {
   const out = new Map<number, BrilliantMotion>();
-  const records = recordsFrom(panels);
+  // A panel's own lights are not mesh lights: they can't be any of the plugin's lights, and never make those unknown.
+  const records = recordsFrom(panels).filter((r) => !r.panelLight);
   if (!records.length) return out;
   if (records.some((r) => r.unreadable && !r.host)) return out;
   const count = new Map<string, number>();

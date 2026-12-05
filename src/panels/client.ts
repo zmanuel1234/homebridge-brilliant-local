@@ -65,6 +65,8 @@ export interface LightMotionEntry {
   unreadable?: boolean;
   /** Stored under the panel's own motion sensor, not a switch's (the plugin then names the sensor after the panel). */
   panelSensor?: boolean;
+  /** The light is one of the panel's own (not a mesh light): the plugin's mesh lights are never matched to it. */
+  panelLight?: boolean;
 }
 
 export type PanelEntry = { device: string; id: string; name: string; vars: { k: string; v: string; s: boolean }[] };
@@ -96,9 +98,9 @@ function parseWindow(w: unknown): MotionWindow | null {
 function parseLightMotion(list: unknown): LightMotionEntry[] | null {
   if (!Array.isArray(list)) return null;
   return list.slice(0, 300).flatMap((m: unknown) => {
-    const x = m as { switch?: unknown; light?: unknown; host?: unknown; on?: unknown; off?: unknown; seconds?: unknown; limited?: unknown; unreadable?: unknown; panelSensor?: unknown } | null;
+    const x = m as { switch?: unknown; light?: unknown; host?: unknown; on?: unknown; off?: unknown; seconds?: unknown; limited?: unknown; unreadable?: unknown; panelSensor?: unknown; panelLight?: unknown } | null;
     if (!x || typeof x.light !== 'string' || !x.light || typeof x.on !== 'boolean' || typeof x.off !== 'boolean') return [];
-    return [{ switch: typeof x.switch === 'string' ? x.switch.slice(0, 60) : '', light: x.light.slice(0, 60), host: typeof x.host === 'string' ? x.host.slice(0, 60) : '', on: x.on, off: x.off, seconds: num(x.seconds, 0, 86_400), limited: x.limited === true, window: parseWindow((x as { window?: unknown }).window), ...(x.unreadable === true ? { unreadable: true } : {}), ...(x.panelSensor === true ? { panelSensor: true } : {}) }];
+    return [{ switch: typeof x.switch === 'string' ? x.switch.slice(0, 60) : '', light: x.light.slice(0, 60), host: typeof x.host === 'string' ? x.host.slice(0, 60) : '', on: x.on, off: x.off, seconds: num(x.seconds, 0, 86_400), limited: x.limited === true, window: parseWindow((x as { window?: unknown }).window), ...(x.unreadable === true ? { unreadable: true } : {}), ...(x.panelSensor === true ? { panelSensor: true } : {}), ...(x.panelLight === true ? { panelLight: true } : {}) }];
   });
 }
 
