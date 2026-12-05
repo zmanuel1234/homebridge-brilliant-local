@@ -1355,7 +1355,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
       for (const r of bySwitch.get(sw)) {
         const active = (r.on || r.off) && !r.unreadable;
         const own = r.host && norm(r.host) === norm(sw);
-        const target = 'light "' + r.light + '"' + (r.panelLight ? ' (a light of the panel itself)' : r.host && !own ? ' (on switch "' + r.host + '")' : '');
+        const target = 'light "' + r.light + '"' + (r.panelLight ? ' (not a mesh light: a light of the panel itself, or of another kind)' : r.host && !own ? ' (on switch "' + r.host + '")' : '');
         const what = r.unreadable ? "can't tell (the record couldn't be read, or the light's switch has no clear name)"
           : !r.host && !r.panelLight ? "can't tell (the panel helper is older than beta.54: update it on the Setup tab)"
           : !active ? 'off (the stored default)'

@@ -381,7 +381,8 @@ def light_motion_of(mesh, own=None):
                         **({'unreadable': True} if ambiguous else {})})
     if own is not None:
         try:
-            out.extend(_panel_sensor_records(own, light_names, switch_names, taken))
+            # The switches' records come first and are never given up for these: at most 100, and only what fits.
+            out.extend(_panel_sensor_records(own, light_names, switch_names, taken)[:max(0, min(100, 300 - len(out)))])
         except Exception as e:  # the switches' records are still good
             log.debug('panel sensor records not read: %r', e)
     return out if len(out) <= 300 else None
@@ -402,7 +403,9 @@ def _light_key(key):
             return 'own', w
     if 'ble_mesh' in words:
         return 'mesh', ids[-1] if ids else ''
-    return 'other', re.sub(r'[^A-Za-z0-9_.-]', '', words[0])[:30] if words else ''
+    # Only a plain kind name is passed on (never anything that could be an id in another form).
+    names = [w for w in words if re.fullmatch(r'[a-z][a-z0-9_]{1,24}', w) and not re.fullmatch(r'[a-f0-9_]+', w)]
+    return 'other', names[0] if names else ''
 
 
 def _panel_sensor_records(own, light_names, switch_names, taken):

@@ -1116,7 +1116,13 @@ class PanelSensorRecordsTest(LightMotionTest):
             'light_config:%s:kasa_plug:%s' % (self.PANEL, L): ('other', 'kasa_plug'),
             'light_config:%s' % self.PANEL: ('other', ''),
             'light_config:': ('other', ''),
-            'light_config:x y;z!:q': ('other', 'xyz'),
+            'light_config:x y;z!:q': ('other', ''),
+            'light_config:%s:gangbox_peripheral_3:ble_mesh:%s' % (self.PANEL, L): ('own', 'gangbox_peripheral_3'),
+            'light_config:123e4567-e89b-12d3-a456-426614174000:kasa': ('other', 'kasa'),
+            'light_config:01ARZ3NDEKTSV4RRFFQ69G5FAV:kasa': ('other', 'kasa'),
+            'light_config:01ARZ3NDEKTSV4RRFFQ69G5FAV': ('other', ''),
+            'light_config:0123456789abcdef0123456789abcd:kasa': ('other', 'kasa'),
+            'light_config:%s' % self.PANEL.upper(): ('other', ''),
         }.items():
             self.assertEqual(a._light_key(key), want, key)
 
@@ -1158,6 +1164,13 @@ class PanelSensorRecordsTest(LightMotionTest):
         self.assertEqual((got['Porch Light']['host'], got['Porch Light']['on'], got['Porch Light']['off']), ('Porch Switch', False, False))
         self.assertTrue(got['Dining']['window'])
 
+    def test_no_id_in_any_written_form_reaches_the_output(self):
+        for key in ('light_config:123e4567-e89b-12d3-a456-426614174000:kasa', 'light_config:01ARZ3NDEKTSV4RRFFQ69G5FAV:kasa', 'light_config:%s:kasa:%s' % (self.PANEL, self.LID(5))):
+            got = self.read(self.own({key: self.rec()}))
+            text = repr(got)
+            for secret in ('123e4567', '01ARZ3NDEK', self.PANEL, self.LID(5)):
+                self.assertNotIn(secret, text, key)
+
     def test_e_one_switch_with_two_lights_has_a_record_for_each(self):
         mesh = self.mesh({(4, 1): self.rec(True, True, 600), (4, 3): self.rec(True, True, 300)})
         got = [(r['switch'], r['light']) for r in a.light_motion_of(mesh, None)]
@@ -1182,7 +1195,8 @@ class PanelSensorRecordsTest(LightMotionTest):
         keys = {'light_config:%s:kasa_%d' % (self.PANEL, i): self.rec() for i in range(40)}
         self.assertEqual(len(self.read(self.own(keys))), 40)
         keys = {'light_config:%s:kasa_%d' % (self.PANEL, i): self.rec() for i in range(310)}
-        self.assertIsNone(a.light_motion_of(self.mesh({}), self.own(keys)))
+        got = a.light_motion_of(self.mesh({(4, 1): self.rec()}), self.own(keys))
+        self.assertEqual((len(got), got[0]['light']), (101, 'Porch Light'), 'the switch record stays, the panel records stop at 100')
 
 
 
