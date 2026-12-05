@@ -92,12 +92,15 @@ systemctl enable brilliant-local-agent >/dev/null
 since=$(date '+%Y-%m-%d %H:%M:%S')
 systemctl restart brilliant-local-agent
 i=0
-while [ $i -lt 15 ]; do
+while [ $i -lt 45 ]; do
   sleep 1
   i=$((i + 1))
   journalctl -u brilliant-local-agent --since "$since" --no-pager -o cat 2>/dev/null | grep -q 'listening on port' && break
 done
-echo "agent: $(systemctl is-active brilliant-local-agent)"
+state=$(systemctl is-active brilliant-local-agent)
+# Alive but never listening (hung on the bus) is not "running".
+journalctl -u brilliant-local-agent --since "$since" --no-pager -o cat 2>/dev/null | grep -q 'listening on port' || state="$state-not-listening"
+echo "agent: $state"
 journalctl -u brilliant-local-agent -n 4 --no-pager -o cat 2>/dev/null || true`;
 }
 
@@ -118,7 +121,7 @@ export async function installAgent(shell: PanelShell, token: string, port: numbe
     'brilliant-local-agent.service': Buffer.from(unit).toString('base64'),
     token: Buffer.from(`${token}\n`).toString('base64'),
   };
-  const r = await shell.run(installCommand(), JSON.stringify(files), 90_000);
+  const r = await shell.run(installCommand(), JSON.stringify(files), 150_000);
   const out = r.stdout.toString('utf8');
   if (r.code !== 0) throw new Error(`installing the agent failed: ${r.stderr.trim().split('\n').pop() || `code ${r.code}`}`);
   return { active: /^agent: active$/m.test(out), log: out.replace(/^agent: \w+\n?/m, '').trim() };

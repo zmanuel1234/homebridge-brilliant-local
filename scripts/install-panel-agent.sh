@@ -75,14 +75,16 @@ systemctl daemon-reload
 systemctl enable brilliant-local-agent
 since=\$(date '+%Y-%m-%d %H:%M:%S')
 systemctl restart brilliant-local-agent
-# The bus connection can take up to 10 s: wait for this run of the agent to say it's listening.
+# The bus connection can take up to 20 s or more on a busy panel: wait for this run of the agent to say it's listening.
 i=0
-while [ \$i -lt 15 ]; do
+while [ \$i -lt 45 ]; do
   sleep 1
   i=\$((i + 1))
   journalctl -u brilliant-local-agent --since \"\$since\" --no-pager -o cat 2>/dev/null | grep -q 'listening on port' && break
 done
-echo \"agent: \$(systemctl is-active brilliant-local-agent)\"
+state=\$(systemctl is-active brilliant-local-agent)
+journalctl -u brilliant-local-agent --since \"\$since\" --no-pager -o cat 2>/dev/null | grep -q 'listening on port' || state=\"\$state-not-listening\"
+echo \"agent: \$state\"
 journalctl -u brilliant-local-agent -n 4 --no-pager -o cat || true"
 
 if timeout 5 bash -c "exec 3<>/dev/tcp/$host/$port" 2>/dev/null; then
