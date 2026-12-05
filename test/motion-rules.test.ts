@@ -1,0 +1,554 @@
+// The motion rules engine, with a fake clock and fake lights.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MotionRules, parseClock, type LightRule, type Profile, type RulesEnv } from '../src/rules/engine.js';
+
+const flush = () => new Promise<void>((r) => setImmediate(r));
+const SEC = 1000;
+const MIN = 60 * SEC;
+
+interface Fake {
+  env: RulesEnv;
+  clock: { ms: number; minutes: number; dark: boolean | null };
+  commands: string[];
+  logs: { warn: string[]; debug: string[] };
+  failNext: { count: number };
+}
+
+function fake(): Fake {
+  const f: Fake = {
+    clock: { ms: Date.parse('2026-12-04T23:00:00Z'), minutes: 18 * 60, dark: true },
+    commands: [],
+    logs: { warn: [], debug: [] },
+    failNext: { count: 0 },
+    env: undefined as unknown as RulesEnv,
+  };
+  const attempt = async (what: string) => {
+    f.commands.push(what);
+    if (f.failNext.count > 0) {
+      f.failNext.count--;
+      throw new Error('no reply');
+    }
+  };
+  f.env = {
+    now: () => f.clock.ms,
+    localMinutes: () => f.clock.minutes,
+    isDark: () => f.clock.dark,
+    turnOn: (light, brightness) => attempt(`on ${light} ${brightness}`),
+    turnOff: (light) => attempt(`off ${light}`),
+    sleep: async (ms) => {
+      f.clock.ms += ms;
+    },
+    log: { debug: (m) => f.logs.debug.push(m), info: () => {}, warn: (m) => f.logs.warn.push(m) },
+  };
+  return f;
+}
+
+const always: Profile = { name: 'any', sensors: [10], when: { kind: 'always' }, brightness: 100 };
+const rule = (over: Partial<LightRule> = {}): LightRule => ({
+  light: 1,
+  name: 'Hall',
+  mode: 'auto',
+  holdSeconds: 300,
+  offAfterManual: false,
+  profiles: [always],
+  ...over,
+});
+const advance = (f: Fake, ms: number) => {
+  f.clock.ms += ms;
+};
+
+test('rules: motion switches an off light on at the profile brightness, and it goes off after the hold time', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100']);
+  rules.onLightState(1, true); // the light's own report of the command
+  advance(f, 299 * SEC);
+  rules.tick();
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100'], 'not yet');
+  advance(f, 2 * SEC);
+  rules.tick();
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100', 'off 1']);
+});
+
+test('rules: any motion restarts the hold time, from any of the light\'s sensors', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [
+    rule({ profiles: [{ ...always, sensors: [10, 11, 12] }] }),
+  ]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true);
+  advance(f, 200 * SEC);
+  rules.onMotion(12); // someone in another part of the hallway
+  advance(f, 200 * SEC);
+  rules.tick();
+  await flush();
+  assert.equal(f.commands.length, 1, '400 s after the first motion, 200 after the last: stays on');
+  advance(f, 101 * SEC);
+  rules.tick();
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100', 'off 1']);
+  rules.onLightState(1, false);
+  rules.onMotion(99); // a sensor no profile uses is ignored
+  await flush();
+  assert.equal(f.commands.length, 2);
+});
+
+test('rules: the first profile that fits wins: 50 % in the evening from the bedroom, 100 % otherwise', async () => {
+  const f = fake();
+  const bedroom: Profile = { name: 'night from bedroom', sensors: [10], when: { kind: 'clock', from: '19:00', to: '06:00' }, brightness: 50 };
+  const rules = new MotionRules(f.env, [rule({ profiles: [bedroom, { ...always, sensors: [10, 11], brightness: 100 }] })]);
+  rules.onLightState(1, false);
+  f.clock.minutes = 20 * 60; // 20:00
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 50']);
+  rules.onLightState(1, true);
+  rules.onLightState(1, false); // by hand
+  f.clock.minutes = 12 * 60;
+  advance(f, 301 * SEC); // quiet
+  rules.tick();
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 100', 'at noon the second profile applies');
+  rules.onLightState(1, true);
+  rules.onLightState(1, false);
+  f.clock.minutes = 20 * 60;
+  advance(f, 301 * SEC);
+  rules.tick();
+  rules.onMotion(11); // the other sensor only has the all-day profile
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 100');
+});
+
+test('rules: clock windows pass midnight; sunset to sunrise follows the sun; an unknown place counts as always, with one warning', async () => {
+  const f = fake();
+  const night = (when: Profile['when']) => new MotionRules(f.env, [rule({ profiles: [{ ...always, when }] })]);
+  let rules = night({ kind: 'clock', from: '19:00', to: '06:00' });
+  rules.onLightState(1, false);
+  for (const [minutes, expected] of [[18 * 60 + 59, 0], [19 * 60, 1], [2 * 60, 1], [5 * 60 + 59, 1], [6 * 60, 0]] as const) {
+    f.commands.length = 0;
+    rules.onLightState(1, false);
+    f.clock.minutes = minutes;
+    advance(f, 1000 * MIN);
+    rules.tick();
+    rules.onMotion(10);
+    await flush();
+    assert.equal(f.commands.length, expected, `at ${minutes} minutes`);
+  }
+  rules = night({ kind: 'sun' });
+  rules.onLightState(1, false);
+  f.commands.length = 0;
+  f.clock.dark = false;
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.length, 0, 'daylight: nothing');
+  f.clock.dark = true;
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.length, 1, 'dark: on');
+  f.clock.dark = null;
+  rules.onLightState(1, true);
+  rules.onLightState(1, false);
+  advance(f, 1000 * MIN);
+  rules.tick();
+  rules.onMotion(10);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.length, 2, 'place unknown: treated as always');
+  assert.equal(f.logs.warn.length, 1, 'one warning, however many times');
+  assert.equal(parseClock('7:05'), 425);
+  assert.equal(parseClock('24:00'), null);
+  assert.equal(parseClock('nope'), null);
+});
+
+test('rules: a light turned on by hand is left alone, unless the rule says otherwise; found on at start counts as by hand', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule(), rule({ light: 2, offAfterManual: true, profiles: [{ ...always, sensors: [20] }] })]);
+  rules.onLightState(1, true);
+  rules.onLightState(2, true);
+  advance(f, 1000 * MIN);
+  rules.tick();
+  await flush();
+  assert.deepEqual(f.commands, ['off 2'], 'only the light that asks for it goes off');
+  assert.equal(rules.status()[0].origin, 'manual');
+});
+
+test('rules: vacancy mode never switches on and switches off after the hold time, even a light turned on by hand', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ mode: 'vacancy' })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.length, 0);
+  rules.onLightState(1, true);
+  advance(f, 301 * SEC);
+  rules.tick();
+  await flush();
+  assert.deepEqual(f.commands, ['off 1']);
+});
+
+test('rules: on-only mode switches on and never off', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ mode: 'onOnly' })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true);
+  advance(f, 1000 * MIN);
+  rules.tick();
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100']);
+});
+
+test('rules: after a light is switched off by hand the rules wait for the hold time of quiet, then work again', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true);
+  advance(f, 10 * SEC);
+  rules.onLightState(1, false); // someone presses the switch, or the Leave Home scene runs
+  assert.equal(rules.status()[0].waitingForQuiet, true);
+  for (let i = 0; i < 10; i++) {
+    advance(f, 60 * SEC);
+    rules.onMotion(10); // still moving about, or walking away
+    rules.tick();
+  }
+  await flush();
+  assert.equal(f.commands.length, 1, 'ten minutes of motion: still off');
+  advance(f, 301 * SEC);
+  rules.tick();
+  assert.equal(rules.status()[0].waitingForQuiet, false, 'five quiet minutes: the wait is over');
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.length, 2);
+  assert.equal(f.commands[1], 'on 1 100');
+});
+
+test('rules: the rules\' own off does not hold them back, and a light first seen off is not "switched off by hand"', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false); // first report: just the state
+  assert.equal(rules.status()[0].waitingForQuiet, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true);
+  advance(f, 301 * SEC);
+  rules.tick();
+  await flush();
+  rules.onLightState(1, false); // the echo of the rules' own off
+  assert.equal(rules.status()[0].waitingForQuiet, false);
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100', 'off 1', 'on 1 100']);
+});
+
+test('rules: a light switched off by hand within moments of the rules switching it on is still by hand', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true); // the echo
+  rules.onLightState(1, false); // a person's off, straight after
+  assert.equal(rules.status()[0].waitingForQuiet, true);
+});
+
+test('rules: a light whose state is not known yet is not switched on, and one command at a time is in flight', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.length, 0, 'state unknown');
+  rules.onLightState(1, false);
+  f.env.turnOn = async (light, b) => {
+    f.commands.push(`on ${light} ${b}`);
+    await new Promise((r) => setTimeout(r, 20));
+  };
+  rules.onMotion(10);
+  rules.onMotion(10);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.length, 1, 'motion during a command sends nothing more');
+  await new Promise((r) => setTimeout(r, 40));
+});
+
+test('rules: a failed command is tried three times; a light that keeps failing is flagged once', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  f.failNext.count = 2;
+  const before = f.clock.ms;
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100', 'on 1 100', 'on 1 100'], 'two failures, the third try works');
+  assert.equal(f.clock.ms - before, 9000, 'about nine seconds of retrying');
+  assert.equal(rules.status()[0].recentFailures, 0);
+  rules.onLightState(1, true);
+  rules.onLightState(1, false);
+  for (let i = 0; i < 3; i++) {
+    f.failNext.count = 3;
+    f.commands.length = 0;
+    rules.onLightState(1, false);
+    advance(f, 301 * SEC);
+    rules.tick();
+    rules.onMotion(10);
+    await flush();
+    assert.equal(f.commands.length, 3, 'gave up after three tries');
+    assert.equal(rules.status()[0].on, false, 'still off in the rules\' view');
+  }
+  assert.equal(rules.status()[0].recentFailures, 3);
+  assert.equal(rules.status()[0].warning, true);
+  assert.equal(f.logs.warn.length, 1, 'warned once');
+  f.failNext.count = 3;
+  advance(f, 301 * SEC);
+  rules.tick();
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.logs.warn.length, 1, 'not again for the same run of failures');
+});
+
+test('rules: changing the rules applies at once and keeps what is known about each light', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.setRules([rule({ profiles: [{ ...always, sensors: [10, 30], brightness: 40 }] })]);
+  rules.onMotion(30);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 40']);
+  rules.setRules([]);
+  rules.onLightState(1, true);
+  rules.onMotion(10);
+  rules.tick();
+  assert.deepEqual(rules.status(), []);
+});
+
+test('rules: the light\'s confirmation can arrive before the command finishes, and is still taken as the rules\' own', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  f.env.turnOn = async (light, b) => {
+    f.commands.push(`on ${light} ${b}`);
+    rules.onLightState(light, true); // the mesh report comes in before the command resolves
+  };
+  f.env.turnOff = async (light) => {
+    f.commands.push(`off ${light}`);
+    rules.onLightState(light, false);
+  };
+  rules.onMotion(10);
+  await flush();
+  assert.equal(rules.status()[0].origin, 'rule', 'switched on by the rules, not "by hand"');
+  advance(f, 301 * SEC);
+  rules.tick();
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100', 'off 1'], 'so it goes off after the hold time');
+  assert.equal(rules.status()[0].waitingForQuiet, false, 'and the rules\' own off is not "switched off by hand"');
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 100', 'the next motion switches it on again');
+});
+
+test('rules: however the settings were edited, the hold time and brightness stay within safe limits', async () => {
+  for (const [hold, secondsToOff] of [[0, 30], [5, 30], [Number.NaN, 300], [1e9, 12 * 3600]] as const) {
+    const f = fake();
+    const rules = new MotionRules(f.env, [rule({ holdSeconds: hold, profiles: [{ ...always, brightness: hold === 0 ? 0 : 250 }] })]);
+    rules.onLightState(1, false);
+    rules.onMotion(10);
+    await flush();
+    assert.equal(f.commands[0], hold === 0 ? 'on 1 1' : 'on 1 100', 'brightness stays between 1 and 100');
+    rules.onLightState(1, true);
+    advance(f, (secondsToOff - 1) * SEC);
+    rules.tick();
+    await flush();
+    assert.equal(f.commands.length, 1, `hold ${hold}: not off just before ${secondsToOff} s`);
+    advance(f, 2 * SEC);
+    rules.tick();
+    await flush();
+    assert.equal(f.commands.length, 2, `hold ${hold}: off after ${secondsToOff} s`);
+  }
+});
+
+test('rules: every decision can be explained in plain words, naming the sensor and the profile', async () => {
+  const f = fake();
+  f.env.sensorName = (a) => (a === 10 ? 'Hallway Bedroom' : null);
+  const rules = new MotionRules(f.env, [rule({ profiles: [{ ...always, name: 'Evenings' }] })]);
+  assert.equal(rules.status()[0].lastDecision, null, 'nothing yet');
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.match(rules.status()[0].lastDecision ?? '', /switched on at 100 %: motion at Hallway Bedroom, profile "Evenings"/);
+  assert.ok(f.logs.debug.some((m) => m.includes('Hallway Bedroom') && m.includes('Evenings')), 'the log says why too');
+  rules.onLightState(1, true);
+  advance(f, 301 * SEC);
+  rules.tick();
+  await flush();
+  assert.match(rules.status()[0].lastDecision ?? '', /switched off: no motion for 5 min/);
+  rules.onLightState(1, false);
+  rules.onLightState(1, true);
+  rules.onLightState(1, false);
+  assert.match(rules.status()[0].lastDecision ?? '', /switched off, not by the rules: waiting for 5 quiet minutes/);
+  rules.onLightState(1, true);
+  assert.match(rules.status()[0].lastDecision ?? '', /not switched on by the rules: left alone/);
+});
+
+test('rules: after a failed command the rules wait before trying again, longer each time, and never hammer a light that does not answer', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, true); // found on by hand; the rule also switches it off
+  rules.setRules([rule({ offAfterManual: true })]);
+  advance(f, 301 * SEC);
+  f.failNext.count = 100;
+  rules.tick();
+  await flush();
+  assert.equal(f.commands.length, 3, 'first failure: three tries');
+  const waited: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const at = f.clock.ms;
+    f.commands.length = 0;
+    let t = 0;
+    while (f.commands.length === 0 && t < 20 * MIN) {
+      advance(f, 5 * SEC);
+      t += 5 * SEC;
+      rules.tick();
+      await flush();
+    }
+    waited.push(Math.round((f.clock.ms - at) / SEC));
+  }
+  assert.ok(waited[0] >= 30 && waited[0] < 60 + 20, `first wait about 30 s (${waited[0]})`);
+  assert.ok(waited[1] >= 60, `then at least a minute (${waited[1]})`);
+  assert.ok(waited[2] >= 120, `then at least two (${waited[2]})`);
+  assert.ok(waited[3] >= 300, `then at least five (${waited[3]})`);
+  // One success clears it.
+  f.commands.length = 0;
+  f.failNext.count = 0;
+  advance(f, 11 * MIN);
+  rules.tick();
+  await flush();
+  assert.deepEqual(f.commands, ['off 1'], 'the wait is over: it tries, and works');
+  rules.tick();
+  await flush();
+  assert.equal(f.commands.length, 1, 'and does not send it again');
+});
+
+test('rules: the wait for quiet counts from the moment of the manual off, not from the last motion (a still person who switches the light off and then walks away)', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, true); // on by hand
+  advance(f, 30 * MIN); // sitting still: no motion for half an hour
+  rules.tick();
+  rules.onLightState(1, false); // they switch it off
+  advance(f, 1 * SEC);
+  rules.tick();
+  assert.equal(rules.status()[0].waitingForQuiet, true, 'still waiting: the off was a second ago');
+  rules.onMotion(10); // they get up and walk away
+  await flush();
+  assert.equal(f.commands.length, 0, 'the light does not come back on');
+  advance(f, 301 * SEC);
+  rules.tick();
+  assert.equal(rules.status()[0].waitingForQuiet, false);
+});
+
+test('rules: a missing brightness is 100 %, and a stopped engine does nothing more', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ profiles: [{ ...always, brightness: Number.NaN }] })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands[0], 'on 1 100');
+  rules.onLightState(1, true);
+  advance(f, 301 * SEC);
+  rules.stop();
+  rules.tick();
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.length, 1, 'nothing after stop');
+});
+
+test('rules: a command that is stopped while it retries gives up at once', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  f.failNext.count = 5;
+  rules.onMotion(10);
+  rules.stop();
+  await flush();
+  assert.ok(f.commands.length <= 1, 'no more tries once stopped');
+  assert.equal(f.logs.warn.length, 0, 'and no warning for it');
+});
+
+test('rules: a command the radio reports as failed, but the light confirmed, counts as done', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  f.env.turnOn = async (light, b) => {
+    f.commands.push(`on ${light} ${b}`);
+    rules.onLightState(light, true); // the light confirmed...
+    throw new Error('no reply'); // ...but the radio lost the answer
+  };
+  rules.onMotion(10);
+  await flush();
+  assert.equal(rules.status()[0].origin, 'rule', 'switched on by the rules');
+  assert.equal(rules.status()[0].recentFailures, 0, 'not a failure');
+  advance(f, 301 * SEC);
+  rules.tick();
+  await flush();
+  assert.equal(f.commands.at(-1), 'off 1', 'so it goes off after the hold time');
+});
+
+test('rules: if someone changes the light while a command is running, their change stands', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  f.env.turnOn = async (light, b) => {
+    f.commands.push(`on ${light} ${b}`);
+    rules.onLightState(light, true); // the rules' own echo
+    rules.onLightState(light, false); // and a person's off before the command returns
+  };
+  rules.onMotion(10);
+  await flush();
+  assert.equal(rules.status()[0].on, false, 'still off');
+  assert.equal(rules.status()[0].waitingForQuiet, true);
+  advance(f, 301 * SEC);
+  rules.tick();
+  await flush();
+  assert.equal(f.commands.length, 1, 'and no pointless off command to a light that is already off');
+});
+
+test('rules: someone who walks in while the light is being switched off gets the light back', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true);
+  advance(f, 301 * SEC);
+  f.env.turnOff = async (light) => {
+    f.commands.push(`off ${light}`);
+    rules.onMotion(10); // motion while the off is under way
+    rules.onLightState(light, false);
+  };
+  rules.tick();
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100', 'off 1', 'on 1 100'], 'off, then on again');
+});
+
+test('rules: a clock window that is not two valid times counts as always, with one warning', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ profiles: [{ ...always, when: { kind: 'clock', from: '7pm', to: '06:00' } }] })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.length, 1);
+  assert.equal(f.logs.warn.length, 1);
+  assert.match(f.logs.warn[0], /7pm/);
+});

@@ -1,0 +1,71 @@
+# Motion rules: how they work, and what they promise
+
+**Status:** experimental. It is off until you turn on **Motion rules** in the plugin's settings and add
+a rule. For now rules are written in the settings form (a Rules tab with live status is planned). This
+page is the design the code has to keep.
+
+Motion rules switch a light on when one of its sensors sees someone, and off again after a quiet
+time. They replace Brilliant's own motion lighting, which you turn off in the Brilliant app when you
+use these, so that two systems don't switch the same light.
+
+## What a rule is
+
+For each light:
+
+- **Profiles:** which sensors to listen to, **when** (all day, a clock window such as 19:00 to 06:00,
+  or sunset to sunrise) and at **what brightness**. The first profile that fits wins, so an evening
+  profile with 50 % can come before an all-day one with 100 %.
+- **Mode:** *auto* (switches on and off), *vacancy* (never switches on, switches off after the quiet
+  time, also a light turned on by hand), or *on only*.
+- **Hold time:** how long without motion before the light goes off.
+- **Also switch off a light turned on by hand:** off by default.
+
+## What they promise
+
+**Safe by default**
+
+- Nothing runs until you create a rule. With no rules the engine does nothing.
+- If a light's state isn't known yet, the rules don't touch it.
+- A light that someone switched on (wall switch, Home app, Siri, a scene or automation, the panel, the
+  Brilliant app) is left alone and is never switched off by the rules, unless you ask for that.
+- After you switch a light off by hand, the rules don't switch it back on until the area has been
+  quiet for the hold time. A light you just turned off doesn't come back as you walk away.
+- The hold time is kept between 30 seconds and 12 hours whatever the settings say, and the
+  brightness between 1 and 100 %, so a typo can't make lights flap or stay on all day.
+- A command that fails is tried three times over about nine seconds, then given up. After that the
+  rules wait before trying that light again (30 seconds, then 1, 2, 5 and at most 10 minutes, back to
+  normal after one success), so a light that doesn't answer is never hammered. While waiting, motion
+  doesn't switch it on and a pending off isn't sent.
+- A light that fails three times within an hour is flagged once in the log (a warning).
+- If the light itself reports it got there, the command counts as done even if the radio lost the answer.
+- Someone who walks in while the light is being switched off gets the light switched back on.
+- Stairs and other places where a light going off is a hazard: give them a longer hold time. The
+  hold restarts on every motion from any of the light's sensors.
+
+**Local and private**
+
+- Everything runs in the plugin, on your own computer. No cloud, no account, no internet.
+- Sunrise and sunset are worked out on your computer from its clock and its time zone. The place is
+  the reference point of the time zone (from the system's zone table), good to a few minutes; you can
+  enter your own latitude and longitude. Your latitude and longitude are never logged or sent anywhere (the log names only the time zone).
+- Motion is not recorded. The rules keep only the time of the last motion for each light, in memory.
+
+**Transparent**
+
+- The debug log (turn on debug in Homebridge) says what the rules did and why: which sensor, which
+  profile, how long it had been quiet. Problems and warnings are in the normal log. At start the log
+  lists which lights the rules control and the sunset and sunrise it works from.
+- Each light's last decision is kept in plain words (`lastDecision`); showing it in the settings page is planned.
+- This page says what the rules can't do (below).
+
+## What they can't do
+
+- **Tell the ways of switching a light apart.** The plugin knows its own commands. A wall switch, the
+  Home app, a scene and the Brilliant app all look the same to it, so all count as "by hand".
+- **See every motion message.** The Bluetooth mesh drops some messages, and the quiet time counts
+  from the last motion heard. So a light can go off a little early if messages were missed; the next
+  motion switches it on again. A longer hold time makes that rarer. The rules never rely on seeing a
+  "motion ended" message.
+- **Measure daylight.** The switches have no light sensor; "sunset to sunrise" stands in.
+- **Keep a light on while someone sits still.** A motion sensor sees movement. Pick a longer hold time
+  for places where people sit.

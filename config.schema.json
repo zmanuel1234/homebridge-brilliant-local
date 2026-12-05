@@ -162,6 +162,107 @@
           }
         }
       },
+      "motionRules": {
+        "title": "Motion rules (experimental)",
+        "description": "Switch a light on when a motion sensor sees someone, and off after a quiet time. Off until you turn it on and add a rule. Turn Brilliant's own motion lighting off for these lights first, or both will switch them. How it works and what it promises: docs/motion-rules.md in the plugin's GitHub page.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Turn the motion rules on",
+            "description": "Nothing happens until this is on and at least one rule is listed.",
+            "type": "boolean",
+            "default": false
+          },
+          "latitude": {
+            "title": "Latitude (optional)",
+            "description": "Only for \"sunset to sunrise\". Leave empty to use this computer's time zone (accurate to within about a quarter of an hour for most of the world). Enter both latitude and longitude, or neither. Your latitude and longitude are never logged or sent anywhere (the log names only the time zone).",
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "title": "Longitude (optional)",
+            "description": "See latitude. West is negative.",
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "rules": {
+            "title": "Rules",
+            "description": "One rule per light.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "light": {
+                  "title": "Light",
+                  "description": "The light's name as the plugin lists it in the log (capitals don't matter), or its mesh address.",
+                  "type": "string"
+                },
+                "mode": {
+                  "title": "What it does (empty: switch on with motion, off after the quiet time)",
+                  "type": "string",
+                  "oneOf": [
+                    { "title": "Switch on with motion, off after the quiet time (leaves a light you switched on by hand alone)", "enum": ["auto"] },
+                    { "title": "Vacancy: you switch it on, it goes off after the quiet time", "enum": ["vacancy"] },
+                    { "title": "Only switch on, never off", "enum": ["onOnly"] }
+                  ]
+                },
+                "holdMinutes": {
+                  "title": "Quiet time before it goes off (minutes)",
+                  "description": "Counted from the last motion any of the light's sensors saw. 0.5 to 720; empty means 5.",
+                  "type": "number",
+                  "minimum": 0.5,
+                  "maximum": 720
+                },
+                "offAfterManual": {
+                  "title": "Also switch it off after the quiet time when it was switched on by hand",
+                  "description": "By hand means anything but these rules: the wall switch, Home, the Brilliant app, a scene.",
+                  "type": "boolean"
+                },
+                "profiles": {
+                  "title": "When motion switches it on",
+                  "description": "The first profile whose sensor saw motion and whose time is now applies.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": { "title": "Name", "type": "string" },
+                      "sensors": {
+                        "title": "Sensors",
+                        "description": "Motion sensors by name or mesh address.",
+                        "type": "array",
+                        "items": { "type": "string" }
+                      },
+                      "when": {
+                        "title": "When",
+                        "type": "string",
+                        "oneOf": [
+                          { "title": "Always", "enum": ["always"] },
+                          { "title": "From sunset to sunrise", "enum": ["sun"] },
+                          { "title": "Between two times", "enum": ["clock"] }
+                        ]
+                      },
+                      "from": { "title": "From (HH:MM)", "type": "string", "placeholder": "19:00" },
+                      "to": { "title": "To (HH:MM)", "type": "string", "placeholder": "06:00" },
+                      "brightness": {
+                        "title": "Brightness (%, empty means 100)",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "default": []
+          }
+        }
+      },
       "panels": {
         "title": "Panels (experimental)",
         "description": "Each panel's own wired lights, through an agent installed on the panel (experimental).",
@@ -353,6 +454,59 @@
             }
           ],
           "listItems": 0
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Motion rules (experimental)",
+      "items": [
+        "motionRules.enabled",
+        {
+          "type": "fieldset",
+          "title": "Where you are (only for sunset to sunrise)",
+          "expandable": true,
+          "condition": { "functionBody": "return !!(model.motionRules && model.motionRules.enabled);" },
+          "items": ["motionRules.latitude", "motionRules.longitude"]
+        },
+        {
+          "key": "motionRules.rules",
+          "type": "array",
+          "listItems": 0,
+          "buttonText": "Add rule",
+          "condition": { "functionBody": "return !!(model.motionRules && model.motionRules.enabled);" },
+          "items": [
+            "motionRules.rules[].light",
+            "motionRules.rules[].mode",
+            "motionRules.rules[].holdMinutes",
+            "motionRules.rules[].offAfterManual",
+            {
+              "key": "motionRules.rules[].profiles",
+              "type": "array",
+              "listItems": 0,
+              "buttonText": "Add profile",
+              "items": [
+                "motionRules.rules[].profiles[].name",
+                {
+                  "key": "motionRules.rules[].profiles[].sensors",
+                  "type": "array",
+                  "listItems": 0,
+                  "buttonText": "Add sensor",
+                  "items": [{ "key": "motionRules.rules[].profiles[].sensors[]", "title": "Sensor" }]
+                },
+                "motionRules.rules[].profiles[].when",
+                {
+                  "key": "motionRules.rules[].profiles[].from",
+                  "condition": { "functionBody": "return model.motionRules.rules[arrayIndices[0]].profiles[arrayIndices[1]].when === 'clock';" }
+                },
+                {
+                  "key": "motionRules.rules[].profiles[].to",
+                  "condition": { "functionBody": "return model.motionRules.rules[arrayIndices[0]].profiles[arrayIndices[1]].when === 'clock';" }
+                },
+                "motionRules.rules[].profiles[].brightness"
+              ]
+            }
+          ]
         }
       ]
     },

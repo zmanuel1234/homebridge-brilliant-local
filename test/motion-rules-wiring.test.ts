@@ -1,0 +1,142 @@
+// Motion rules settings, and the runner with a fake mesh link.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { parseMotionRules, resolveRules, NO_RULES } from '../src/rules/settings.js';
+import { MotionRulesRunner, type RulesLink } from '../src/rules/runner.js';
+import { parseSettings } from '../src/config.js';
+
+const dir = {
+  lights: [
+    { address: 5, name: 'Hallway' },
+    { address: 6, name: 'Stairs' },
+  ],
+  sensors: [
+    { address: 5, name: 'Hallway motion', brilliant: 'Hall' },
+    { address: 7, name: 'Entrance motion', brilliant: null },
+  ],
+};
+
+test('settings: nothing configured means nothing runs', () => {
+  const errors: string[] = [];
+  assert.equal(parseMotionRules(undefined, errors), NO_RULES);
+  assert.equal(parseSettings({}).settings.motionRules.enabled, false);
+  assert.deepEqual(errors, []);
+});
+
+test('settings: a good rule is read, blank rows are skipped, mistakes are reported not thrown', () => {
+  const errors: string[] = [];
+  const s = parseMotionRules(
+    {
+      enabled: true,
+      rules: [
+        {},
+        { light: 'Hallway', holdMinutes: 2, profiles: [{ sensors: ['Entrance motion', '5'], when: 'sun', brightness: 40 }] },
+        { light: 'Stairs', mode: 'sideways', holdMinutes: 9000, profiles: [{ sensors: [], when: 'always' }] },
+        { light: 'Stairs', profiles: [{ sensors: ['x'], when: 'clock', from: '7pm', to: '06:00' }] },
+      ],
+    },
+    errors,
+  );
+  assert.equal(s.enabled, true);
+  assert.equal(s.rules.length, 1);
+  assert.equal(s.rules[0].holdMinutes, 2);
+  assert.equal(s.rules[0].profiles[0].brightness, 40);
+  assert.ok(errors.length >= 3, errors.join('; '));
+});
+
+test('settings: latitude and longitude only count together', () => {
+  const errors: string[] = [];
+  const s = parseMotionRules({ enabled: true, latitude: 40 }, errors);
+  assert.equal(s.latitude, null);
+  assert.equal(errors.length, 1);
+  assert.deepEqual(
+    [parseMotionRules({ latitude: 40, longitude: -74 }, []).latitude, parseMotionRules({ latitude: 40, longitude: -74 }, []).longitude],
+    [40, -74],
+  );
+});
+
+test('resolve: names (any capitals) and addresses find lights and sensors; unknown or doubled ones are left out with a reason', () => {
+  const errors: string[] = [];
+  const settings = parseMotionRules(
+    {
+      enabled: true,
+      rules: [
+        { light: 'hallway', profiles: [{ sensors: ['ENTRANCE MOTION', 5, 'nobody'], when: 'always' }] },
+        { light: 'Hallway', profiles: [{ sensors: [7], when: 'always' }] },
+        { light: 'Garage', profiles: [{ sensors: [7], when: 'always' }] },
+      ],
+    },
+    errors,
+  );
+  const { rules, problems } = resolveRules(settings, dir);
+  assert.equal(rules.length, 1);
+  assert.deepEqual(rules[0].profiles[0].sensors, [7, 5]);
+  assert.equal(problems.length, 3, problems.join('; '));
+});
+
+function fakeLink() {
+  const client = Object.assign(new EventEmitter(), {
+    calls: [] as string[],
+    setLevel: async function (this: { calls: string[] }, a: number, level: number) {
+      this.calls.push(`level ${a} ${level}`);
+      return level;
+    },
+    setOnOff: async function (this: { calls: string[] }, a: number, on: boolean) {
+      this.calls.push(`onoff ${a} ${on}`);
+    },
+    getOnOff: async () => true,
+  });
+  const link = { client, isUp: true, onHomeChange: undefined, resolved: { lights: dir.lights, motionSensors: [] }, sensors: dir.sensors } as unknown as RulesLink & { client: typeof client };
+  return link;
+}
+const logger = () => {
+  const lines: string[] = [];
+  const push = (m: string) => void lines.push(m);
+  return { lines, log: { debug: push, info: push, warn: push, error: push, success: push, log: push, prefix: '' } as never };
+};
+
+test('runner: off unless enabled; with a rule, motion switches the light on and stop() disconnects it', async () => {
+  const off = fakeLink();
+  const a = logger();
+  new MotionRulesRunner({ link: off, settings: NO_RULES, log: a.log }).start();
+  assert.equal(off.client.listenerCount('motion'), 0);
+
+  const link = fakeLink();
+  const b = logger();
+  const settings = parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', profiles: [{ sensors: [5], when: 'always', brightness: 50 }] }] }, []);
+  const runner = new MotionRulesRunner({ link, settings, log: b.log, tickMs: 5 });
+  runner.start();
+  assert.equal(link.client.listenerCount('motion'), 1);
+  link.client.emit('onoff', 5, false);
+  link.client.emit('motion', 5, true);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(link.client.calls.length > 0, b.lines.join(' / '));
+  assert.match(link.client.calls[0], /^level 5 /);
+  assert.ok(b.lines.some((l) => /own motion lighting should be off/.test(l)));
+  runner.stop();
+  assert.equal(link.client.listenerCount('motion'), 0);
+  assert.equal(link.client.listenerCount('onoff'), 0);
+});
+
+test('runner: with the radio down nothing is sent, and the failure is not thrown', async () => {
+  const link = fakeLink();
+  (link as { isUp: boolean }).isUp = false;
+  const settings = parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', profiles: [{ sensors: [5], when: 'always' }] }] }, []);
+  const runner = new MotionRulesRunner({ link, settings, log: logger().log, tickMs: 5, retryPausesMs: [1, 1] });
+  runner.start();
+  link.client.emit('onoff', 5, false);
+  link.client.emit('motion', 5, true);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(link.client.calls, []);
+  runner.stop();
+});
+
+test('settings: a cleared form field means its default, not a mistake', () => {
+  const errors: string[] = [];
+  const s = parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', mode: '', holdMinutes: null, profiles: [{ sensors: ['5'], when: '', brightness: '' }] }] }, errors);
+  assert.deepEqual(errors, []);
+  assert.equal(s.rules[0].profiles[0].when, 'always');
+  assert.equal(s.rules[0].profiles[0].brightness, 100);
+  assert.equal(s.rules[0].mode, 'auto');
+});
