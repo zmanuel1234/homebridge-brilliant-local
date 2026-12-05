@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
-import { brilliantMotionFor } from '../src/rules/brilliant.js';
+import { brilliantMotionFor, brilliantRecordsOf } from '../src/rules/brilliant.js';
 import { parsePanelDetails } from '../src/panels/client.js';
 import { MotionRulesRunner, type RulesLink } from '../src/rules/runner.js';
 import { parseMotionRules } from '../src/rules/settings.js';
@@ -142,4 +142,28 @@ test('runner: the records the panels hold reach the page\'s state file, and a fa
   (bad as unknown as { publish(): void }).publish();
   assert.deepEqual((JSON.parse(readFileSync(join(dir2, 'motion-rules.json'), 'utf8')) as { records: unknown[] }).records, []);
   bad.stop();
+});
+
+test('brilliant motion: a record under a panel\'s own sensor is named after the panel; a panel light has the panel as its host and a mesh light keeps its switch', () => {
+  const own = [
+    { switch: '', light: 'Dining Light', host: '', on: true, off: true, seconds: 300, limited: false, window: null, panelSensor: true },
+    { switch: '', light: 'Hall Light', host: 'Hall Switch', on: true, off: true, seconds: 120, limited: false, window: null, panelSensor: true },
+  ];
+  const panels = [{ name: 'Living Panel', details: { lightMotion: own } }];
+  const list = brilliantRecordsOf(panels);
+  assert.deepEqual(list.map((r) => [r.switch, r.light, r.host]), [['Living Panel Motion', 'Dining Light', 'Living Panel'], ['Living Panel Motion', 'Hall Light', 'Hall Switch']]);
+  const m = brilliantMotionFor(panels, devices);
+  assert.equal(m.get(1)?.active, true, 'a panel sensor that switches a mesh light counts for that light');
+  assert.equal(m.get(1)?.seconds, 120);
+  assert.equal(m.size, 1, 'the panel\'s own light is not one of the plugin\'s mesh lights');
+});
+
+test('brilliant motion: an unreadable panel-sensor record keeps no host, so every light is unknown (it could be for any)', () => {
+  const bad = { switch: '', light: '(a light on this panel)', host: '', on: false, off: false, seconds: null, limited: false, window: null, panelSensor: true, unreadable: true };
+  assert.equal(brilliantMotionFor([{ name: 'Living Panel', details: { lightMotion: [bad, ...records] } }], devices).size, 0);
+});
+
+test('brilliant motion: the panel-sensor flag survives the agent\'s answer being checked', () => {
+  const d = parsePanelDetails({ sensor: {}, temps: {}, lightMotion: [{ switch: '', light: 'Dining Light', host: '', on: true, off: false, seconds: 60, limited: false, panelSensor: true }] });
+  assert.equal(d?.lightMotion?.[0].panelSensor, true);
 });
