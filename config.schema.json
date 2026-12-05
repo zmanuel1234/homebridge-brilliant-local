@@ -176,7 +176,7 @@
           },
           "latitude": {
             "title": "Latitude (optional)",
-            "description": "Only for \"sunset to sunrise\". Leave empty to use this computer's time zone (accurate to within about a quarter of an hour for most of the world). Enter both latitude and longitude, or neither. The place is never logged or sent anywhere.",
+            "description": "Only for \"sunset to sunrise\". Leave empty to use this computer's time zone (accurate to within about a quarter of an hour for most of the world). Enter both latitude and longitude, or neither. Your latitude and longitude are never logged or sent anywhere (the log names only the time zone).",
             "type": "number",
             "minimum": -90,
             "maximum": 90
@@ -249,7 +249,7 @@
                       "from": { "title": "From (HH:MM)", "type": "string", "placeholder": "19:00" },
                       "to": { "title": "To (HH:MM)", "type": "string", "placeholder": "06:00" },
                       "brightness": {
-                        "title": "Brightness (% , empty means 100)",
+                        "title": "Brightness (%, empty means 100)",
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 100

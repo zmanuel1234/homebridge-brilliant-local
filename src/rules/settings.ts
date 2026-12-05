@@ -39,6 +39,8 @@ export interface MotionRulesSettings {
 
 export const NO_RULES: MotionRulesSettings = { enabled: false, latitude: null, longitude: null, rules: [] };
 
+/** Not filled in: the form may save a cleared field as nothing, null or an empty string. */
+const blank = (v: unknown): boolean => v === undefined || v === null || v === '';
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
 const isMeshAddress = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 0x7fff;
@@ -68,7 +70,7 @@ function profile(raw: unknown, at: string, index: number, errors: string[]): Pro
     errors.push(`${at}: list at least one sensor`);
     return null;
   }
-  const when = raw.when === undefined ? 'always' : raw.when;
+  const when = blank(raw.when) ? 'always' : raw.when;
   if (when !== 'always' && when !== 'sun' && when !== 'clock') {
     errors.push(`${at}.when must be always, sun or clock`);
     return null;
@@ -79,12 +81,12 @@ function profile(raw: unknown, at: string, index: number, errors: string[]): Pro
     errors.push(`${at}: a clock window needs "from" and "to" as HH:MM (such as 19:00 and 06:00)`);
     return null;
   }
-  if (when === 'clock' && from === to) {
+  if (when === 'clock' && parseClock(from) === parseClock(to)) {
     errors.push(`${at}: "from" and "to" are the same time; use "always" for all day`);
     return null;
   }
   let brightness = 100;
-  if (raw.brightness !== undefined) {
+  if (!blank(raw.brightness)) {
     if (Number.isInteger(raw.brightness) && (raw.brightness as number) >= 1 && (raw.brightness as number) <= 100) brightness = raw.brightness as number;
     else errors.push(`${at}.brightness must be a whole number from 1 to 100; using 100`);
   }
@@ -104,12 +106,12 @@ function rule(raw: unknown, at: string, errors: string[]): LightRuleSetting | nu
     return null;
   }
   let mode: LightMode = 'auto';
-  if (raw.mode !== undefined) {
+  if (!blank(raw.mode)) {
     if (raw.mode === 'auto' || raw.mode === 'vacancy' || raw.mode === 'onOnly') mode = raw.mode;
     else errors.push(`${at}.mode must be auto, vacancy or onOnly; using auto`);
   }
   let holdMinutes = DEFAULT_HOLD_MINUTES;
-  if (raw.holdMinutes !== undefined) {
+  if (!blank(raw.holdMinutes)) {
     const h = raw.holdMinutes;
     if (typeof h === 'number' && Number.isFinite(h) && h >= MIN_HOLD_MINUTES && h <= MAX_HOLD_MINUTES) holdMinutes = h;
     else errors.push(`${at}.holdMinutes must be from ${MIN_HOLD_MINUTES} to ${MAX_HOLD_MINUTES}; using ${DEFAULT_HOLD_MINUTES}`);

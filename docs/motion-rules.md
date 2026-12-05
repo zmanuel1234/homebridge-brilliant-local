@@ -35,7 +35,7 @@ For each light:
 - A command that fails is tried three times over about nine seconds, then given up. After that the
   rules wait before trying that light again (30 seconds, then 1, 2, 5 and at most 10 minutes, back to
   normal after one success), so a light that doesn't answer is never hammered. While waiting, motion
-  doesn't switch it on and a pending off isn't sent; the log says so at debug level.
+  doesn't switch it on and a pending off isn't sent.
 - A light that fails three times within an hour is flagged once in the log (a warning).
 - If the light itself reports it got there, the command counts as done even if the radio lost the answer.
 - Someone who walks in while the light is being switched off gets the light switched back on.
@@ -47,7 +47,7 @@ For each light:
 - Everything runs in the plugin, on your own computer. No cloud, no account, no internet.
 - Sunrise and sunset are worked out on your computer from its clock and its time zone. The place is
   the reference point of the time zone (from the system's zone table), good to a few minutes; you can
-  enter your own latitude and longitude. The place is never logged or sent anywhere.
+  enter your own latitude and longitude. Your latitude and longitude are never logged or sent anywhere (the log names only the time zone).
 - Motion is not recorded. The rules keep only the time of the last motion for each light, in memory.
 
 **Transparent**

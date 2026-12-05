@@ -131,3 +131,12 @@ test('runner: with the radio down nothing is sent, and the failure is not thrown
   assert.deepEqual(link.client.calls, []);
   runner.stop();
 });
+
+test('settings: a cleared form field means its default, not a mistake', () => {
+  const errors: string[] = [];
+  const s = parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', mode: '', holdMinutes: null, profiles: [{ sensors: ['5'], when: '', brightness: '' }] }] }, errors);
+  assert.deepEqual(errors, []);
+  assert.equal(s.rules[0].profiles[0].when, 'always');
+  assert.equal(s.rules[0].profiles[0].brightness, 100);
+  assert.equal(s.rules[0].mode, 'auto');
+});

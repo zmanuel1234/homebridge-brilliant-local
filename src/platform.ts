@@ -145,7 +145,11 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       this.log.info(`Mesh: ${lights.length} light(s) and ${motionSensors.length} motion sensor(s), plugin address ${mesh.address}.`);
       link.start();
       this.rules = new MotionRulesRunner({ link, settings: this.settings.motionRules, log: this.log });
-      this.rules.start();
+      try {
+        this.rules.start();
+      } catch (err) {
+        this.log.error(`Motion rules: couldn't start (${(err as Error).message}).`);
+      }
     }
 
     if (panels.enabled) {

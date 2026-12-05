@@ -335,6 +335,7 @@ export class MotionRules {
     try {
       for (let attempt = 0; attempt < pauses.length; attempt++) {
         if (pauses[attempt] > 0) await this.env.sleep(pauses[attempt]);
+        if (state.expected) state.expected.until = this.env.now() + this.opts.echoMs; // each try gets its own window
         if (this.stopped) {
           error = new Error('the plugin is stopping');
           break;
