@@ -92,7 +92,7 @@ systemctl enable brilliant-local-agent >/dev/null
 since=$(date '+%Y-%m-%d %H:%M:%S')
 systemctl restart brilliant-local-agent
 i=0
-while [ $i -lt 15 ]; do
+while [ $i -lt 45 ]; do
   sleep 1
   i=$((i + 1))
   journalctl -u brilliant-local-agent --since "$since" --no-pager -o cat 2>/dev/null | grep -q 'listening on port' && break
