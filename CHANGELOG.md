@@ -2,7 +2,7 @@
 
 ## 0.2.0-beta.76 - 2026-12-06
 
-- **Companions in the dim-levels table show their switch's name and their light's range.** A companion row is named as the switch is in the Brilliant app (no "Motion Test"), says which switch's light it shares, and shows that light's lowest and highest dim level (read-only: change them on the light's row).
+- **Companions in the dim-levels table show their switch's name and their light's range.** A companion row is named as the switch is in the Brilliant app (no "Motion"), with the name word ("Test") when it is on, says which switch's light it shares, and shows that light's lowest and highest dim level (read-only: change them on the light's row).
 
 ## 0.2.0-beta.75 - 2026-12-06
 

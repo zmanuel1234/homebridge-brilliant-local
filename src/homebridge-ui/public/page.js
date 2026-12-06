@@ -1317,7 +1317,9 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
         // No light of its own: it dims the light of another switch, so it shows that light's range (changed on that light's row).
         const src = s.lightSwitch !== null && s.lightSwitch !== undefined ? switches.find((x) => x.address === s.lightSwitch && !x.companion) : null;
         const copies = src ? panels.map((p) => panelCopyOf(p, src.brilliant)).filter((c) => c && c.dimmable) : [];
-        const label = s.brilliant || s.name;
+        // The name word ("Test") goes on as it does on the plugin's own names, unless it is switched off.
+        const word = config.nameSuffixOn === false || typeof config.nameSuffix !== 'string' ? '' : config.nameSuffix.trim().slice(0, 20);
+        const label = (s.brilliant || s.name) + (word ? ' ' + word : '');
         if (!src) { note({ name: label }, 'Companion: it dims the light of another switch, which is not known here.'); continue; }
         if (!copies.length) { note({ name: label }, 'Companion: it shares the dim range of ' + src.name + ', which the panels have no dimmable copy of.'); continue; }
         const cells = [el('td', {}, el('div', { text: label }), el('div', { class: 'small bl-muted', text: 'Companion: same range as ' + src.name + ' (change it there)' }))];
