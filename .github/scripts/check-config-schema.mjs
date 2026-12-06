@@ -98,8 +98,10 @@ for (const key of keysInLayout) {
 //     can't be set in the settings form at all, only in the JSON editor.
 if (Array.isArray(file.layout)) {
   const topLevelInLayout = new Set(keysInLayout.map((key) => key.split(/[.[]/)[0]))
+  // Settings the plugin's own Setup tab changes (step 3) instead of this form.
+  const onSetupTab = new Set(['nameSuffixOn', 'nameSuffix'])
   for (const key of Object.keys(schema?.properties ?? {})) {
-    if (key !== 'name' && !topLevelInLayout.has(key)) {
+    if (key !== 'name' && !onSetupTab.has(key) && !topLevelInLayout.has(key)) {
       fail(`"${key}" is not in the form layout, so the settings form doesn't show it`)
     }
   }
