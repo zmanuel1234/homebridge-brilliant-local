@@ -10,6 +10,8 @@ export interface DiscoveredSwitch {
   address: MeshAddress;
   /** Its name in the Brilliant app, if the extractor could read it. */
   name: string | null;
+  /** The switch's own name in the Brilliant app, when it differs from the light's (keys files from 0.2.0-beta.71 on). */
+  switchName?: string;
   role: SwitchRole;
   /**
    * Whether its motion sensor reports: in Brilliant, a switch's motion only reports when it controls
@@ -53,6 +55,7 @@ export function parseDevices(data: Record<string, unknown>): ParsedDevices {
     const name = typeof d.name === 'string' && d.name.trim() !== '' ? d.name.trim() : null;
     const found: DiscoveredSwitch = { address: d.address, name, role: d.role };
     if (typeof d.motion === 'boolean') found.motion = d.motion;
+    if (typeof d.switch === 'string' && d.switch.trim() !== '') found.switchName = d.switch.trim();
     devices.push(found);
   });
   return { devices, problems };
@@ -68,6 +71,16 @@ export interface ResolvedMesh {
   /** For the log, as warnings: settings that were set aside. */
   problems: string[];
 }
+
+/** The name Brilliant's panels know a switch by: its own name, else the name it carries. */
+export const appName = (d: DiscoveredSwitch): string | null => d.switchName ?? d.name;
+
+/** A sensor's default name from its switch's name: "Hallway Living Switch" gives "Hallway Living". */
+export const sensorBase = (d: DiscoveredSwitch): string | undefined => {
+  if (!d.switchName) return undefined;
+  const base = d.switchName.replace(/\s+switch$/i, '').trim();
+  return base === '' ? undefined : base;
+};
 
 const byAddress = (a: NamedAddress, b: NamedAddress) => a.address - b.address;
 
@@ -116,7 +129,7 @@ export function resolveMesh(s: MeshSettings, found: DiscoveredSwitch[]): Resolve
     for (const d of switches) {
       // A switch whose motion isn't set up in Brilliant never reports: no sensor that stays clear
       if (hidden.has(d.address) || d.motion === false) continue;
-      motion.set(d.address, `${lightBase.get(d.address) ?? defaultName(d)} Motion${sfx}`);
+      motion.set(d.address, `${sensorBase(d) ?? lightBase.get(d.address) ?? defaultName(d)} Motion${sfx}`);
     }
   }
   const silent: string[] = [];
@@ -125,7 +138,7 @@ export function resolveMesh(s: MeshSettings, found: DiscoveredSwitch[]): Resolve
     // Named after the light unless given a name of its own (a companion: after its name in the Brilliant app)
     // (the keys file's name is used even when its switches aren't added, as the Setup tab shows it)
     const known = found.find((d) => d.address === m.address);
-    const name = m.name ?? `${lightBase.get(m.address) ?? lights.get(m.address) ?? (known ? defaultName(known) : `Brilliant switch ${m.address}`)} Motion${sfx}`;
+    const name = m.name ?? `${(known ? sensorBase(known) : undefined) ?? lightBase.get(m.address) ?? lights.get(m.address) ?? (known ? defaultName(known) : `Brilliant switch ${m.address}`)} Motion${sfx}`;
     motion.set(m.address, name);
     if (switches.some((d) => d.address === m.address && d.motion === false)) silent.push(name);
   }

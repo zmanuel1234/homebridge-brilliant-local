@@ -51,7 +51,8 @@ class RPCObserver:
             # Its switch settings, as on a real panel: switch id -> the lights its motion controls
             # (a "light_config:ble_mesh:<light id>" variable each)
             for i, lights in json.loads(os.environ.get('BRILLIANT_STUB_SWITCH_CONFIG', '{}')).items():
-                p = periph(0, display_name=names.get(i, ''))
+                switch_names = json.loads(os.environ.get('BRILLIANT_STUB_SWITCH_NAMES', '{}'))
+                p = periph(0, display_name=switch_names.get(i, names.get(i, '')))
                 p.variables.update({'light_config:ble_mesh:' + l: var('{}') for l in lights})
                 peripherals['switch_config:' + i] = p
             return NS(id='ble_mesh', peripherals=peripherals)
