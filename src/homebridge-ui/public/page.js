@@ -474,14 +474,21 @@
     const scroll = el('div', { class: 'table-responsive' }, table);
     table.append(el('thead', {}, el('tr', {}, ...['Address', 'Kind', 'Name in Home', 'Motion sensor', 'Hide'].map((t) => el('th', { text: t })))));
     const body = el('tbody');
+    // The name word ("Test") goes onto names taken from the Brilliant app, as the plugin does; a typed name is kept as typed.
+    const word = config.nameSuffixOn === false || typeof config.nameSuffix !== 'string' ? '' : config.nameSuffix.trim().slice(0, 20);
+    const withWord = (n) => n + (word ? ' ' + word : '');
     for (const s of list) {
       const isLight = s.role === 'light';
       const appName = s.name || 'Brilliant switch ' + s.address;
-      const lightName = renamed.get(s.address) || appName;
+      const shownLight = withWord(appName);
+      const lightName = renamed.get(s.address) || shownLight;
+      // A motion sensor is named after its switch ("Hallway Living Switch" gives "Hallway Living Motion"), else after its light.
+      const switchBase = typeof s.switchName === 'string' ? s.switchName.replace(/\s+switch$/i, '').trim() : '';
+      const sensorDefault = withWord((switchBase || renamed.get(s.address) || appName) + ' Motion');
       const nameBox = isLight
-        ? el('input', { type: 'text', class: 'form-control form-control-sm', value: lightName, placeholder: appName, title: 'Empty = the name in the Brilliant app (' + appName + ')', 'aria-label': 'Name for ' + appName })
+        ? el('input', { type: 'text', class: 'form-control form-control-sm', value: lightName, placeholder: shownLight, title: 'Empty = the name from the Brilliant app (' + shownLight + ')', 'aria-label': 'Name for ' + appName })
         : el('span', { class: 'bl-muted', text: appName });
-      if (isLight) nameBox.addEventListener('change', () => save((c) => edits.renameLight(c, s.address, appName, nameBox.value)));
+      if (isLight) nameBox.addEventListener('change', () => save((c) => edits.renameLight(c, s.address, appName, nameBox.value.trim() === shownLight ? '' : nameBox.value)));
       // In Brilliant a switch's motion only reports when it controls a light (read from the panel)
       const silent = s.motion === false;
       const motionOn = (m.motionAll === true && !silent) || motion.has(s.address);
@@ -489,15 +496,15 @@
       motionBox.addEventListener('change', () => save((c) => edits.setMotion(c, s.address, motionBox.checked)));
       // Its name, companions included, once it's shown
       const motionName = motionOn
-        ? el('input', { type: 'text', class: 'form-control form-control-sm mt-1', value: motion.get(s.address) || lightName + ' Motion', placeholder: lightName + ' Motion', 'aria-label': 'Motion sensor name for ' + appName })
+        ? el('input', { type: 'text', class: 'form-control form-control-sm mt-1', value: motion.get(s.address) || sensorDefault, placeholder: sensorDefault, 'aria-label': 'Motion sensor name for ' + appName })
         : null;
-      if (motionName) motionName.addEventListener('change', () => save((c) => edits.renameMotion(c, s.address, motionName.value, lightName + ' Motion')));
+      if (motionName) motionName.addEventListener('change', () => save((c) => edits.renameMotion(c, s.address, motionName.value, sensorDefault)));
       const hideBox = el('input', { type: 'checkbox', class: 'form-check-input', checked: hidden.has(s.address), 'aria-label': 'Hide ' + appName });
       hideBox.addEventListener('change', () => save((c) => edits.setHidden(c, s.address, hideBox.checked)));
       body.append(el('tr', { class: hidden.has(s.address) ? 'bl-muted' : '' },
         el('td', { text: String(s.address) }),
         el('td', { text: isLight ? 'light' : 'companion' }),
-        el('td', {}, nameBox, isLight && lightName !== appName ? el('div', { class: 'small bl-muted mt-1', text: 'In the Brilliant app: ' + appName + ' (empty the box to use it)' }) : null),
+        el('td', {}, nameBox, isLight && renamed.has(s.address) ? el('div', { class: 'small bl-muted mt-1', text: 'In the Brilliant app: ' + appName + ' (empty the box to use it)' }) : null),
         el('td', {}, motionBox, motionName, silent ? el('div', { class: 'small bl-muted mt-1', text: 'Not set up in Brilliant: its motion only reports once it controls a light (set that in the Brilliant app, then read the switches again).' }) : null),
         el('td', {}, hideBox)));
     }
