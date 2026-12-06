@@ -515,3 +515,21 @@ test('replay window: a late motion report is taken even after a newer temperatur
   mesh.from(37, 0xffff, Buffer.from('c12008130c0100', 'hex')); // 699, late: motion
   assert.deepEqual(motion, [true]);
 });
+
+test('client: exclusive tasks run one at a time, in order, and a failure does not stop the next', async () => {
+  const { client } = setup();
+  const order: string[] = [];
+  const slow = client.exclusive(async () => {
+    order.push('a start');
+    await new Promise((r) => setTimeout(r, 30));
+    order.push('a end');
+    throw new Error('a failed');
+  });
+  const next = client.exclusive(async () => {
+    order.push('b start');
+    return 'b';
+  });
+  await assert.rejects(slow, /a failed/);
+  assert.equal(await next, 'b');
+  assert.deepEqual(order, ['a start', 'a end', 'b start']);
+});

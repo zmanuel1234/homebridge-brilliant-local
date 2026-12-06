@@ -204,8 +204,13 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       });
       const copies = this.copies;
       link.copyThresholds = async (address, low, high) => {
-        const a = await copies.write(address, 'motionLow', low);
-        const b = await copies.write(address, 'motionHigh', high);
+        // A copy that fails is tried once more (the panel is sometimes slow to show its own change).
+        const write = async (key: 'motionLow' | 'motionHigh', value: number) => {
+          const first = await copies.write(address, key, value);
+          return first.ok ? first : copies.write(address, key, value);
+        };
+        const a = await write('motionLow', low);
+        const b = await write('motionHigh', high);
         this.details?.onPanelUp(); // the settings page then shows what the panels hold now
         return { ok: a.ok && b.ok, message: a.ok && b.ok ? a.message : [a.ok ? '' : a.message, b.ok ? '' : b.message].filter(Boolean).join(' ') };
       };

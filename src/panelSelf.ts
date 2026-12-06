@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REQUEST_MAX_AGE_MS, takeRequestText, writePrivate } from './limits.js';
+import { RANGES } from './ranges.js';
 
 export const PANEL_SELF_FILE = 'panel-self.json';
 export const PANEL_SELF_REQUEST_FILE = 'panel-self-request.json';
@@ -23,19 +24,19 @@ export const PANEL_SELF_KEYS = ['motionLow', 'motionHigh', 'brightness', 'mediaV
 export type PanelSelfKey = (typeof PANEL_SELF_KEYS)[number];
 
 export const PANEL_SELF_RANGES: Record<PanelSelfKey, { min: number; max: number; label: string }> = {
-  motionLow: { min: 0, max: 255, label: 'motion: no motion below' },
-  motionHigh: { min: 0, max: 255, label: 'motion: motion above' },
-  brightness: { min: 1, max: 15, label: 'screen brightness' },
-  mediaVolume: { min: 0, max: 100, label: 'media volume' },
-  alertVolume: { min: 0, max: 100, label: 'alert volume' },
+  motionLow: { ...RANGES.motionThreshold, label: 'motion: no motion below' },
+  motionHigh: { ...RANGES.motionThreshold, label: 'motion: motion above' },
+  brightness: RANGES.screenBrightness,
+  mediaVolume: { ...RANGES.volume, label: 'media volume' },
+  alertVolume: { ...RANGES.volume, label: 'alert volume' },
 };
 
 /** The dim range of one of a panel's own lights: its lowest and highest level, in the panel's own units (0 to 1000). */
 export const PANEL_LOAD_KEYS = ['dimMin', 'dimMax'] as const;
 export type PanelLoadKey = (typeof PANEL_LOAD_KEYS)[number];
 export const PANEL_LOAD_RANGES: Record<PanelLoadKey, { min: number; max: number; label: string }> = {
-  dimMin: { min: 0, max: 500, label: 'lowest dim level' },
-  dimMax: { min: 500, max: 1000, label: 'highest dim level' },
+  dimMin: RANGES.dimMin,
+  dimMax: RANGES.dimMax,
 };
 export const PANEL_LOAD_ID = /^gangbox_peripheral_[0-9]{1,2}$/;
 export const isPanelLoadKey = (key: unknown): key is PanelLoadKey => typeof key === 'string' && (PANEL_LOAD_KEYS as readonly string[]).includes(key);

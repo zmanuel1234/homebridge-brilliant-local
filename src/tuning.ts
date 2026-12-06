@@ -90,7 +90,7 @@ export function parseTuningRequest(text: string, now: number): TuningRequest | n
 export interface DeviceTuningOptions {
   dir: string;
   switches: LimitsSensor[];
-  client: Pick<MeshClient, 'getProperty' | 'setProperty'> | null;
+  client: Pick<MeshClient, 'getProperty' | 'setProperty'> & Partial<Pick<MeshClient, 'exclusive'>> | null;
   isUp: () => boolean;
   log: Pick<Logging, 'info' | 'warn' | 'debug'>;
   pollMs?: number;
@@ -184,7 +184,7 @@ export class DeviceTuning {
     if (this.stopped || this.busy || !this.o.client || !this.o.isUp()) return;
     this.busy = true;
     try {
-      await this.readAll(true);
+      await this.exclusively(() => this.readAll(true));
     } catch (err) {
       this.o.log.debug(`Tuning: ${(err as Error).message}`);
     } finally {
@@ -195,6 +195,12 @@ export class DeviceTuning {
   stop(): void {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
+  }
+
+  /** Shares the radio with the other modules' multi-step reads and writes: one at a time. */
+  private exclusively<T>(task: () => Promise<T>): Promise<T> {
+    const client = this.o.client;
+    return client?.exclusive ? client.exclusive(task) : task();
   }
 
   private check(): void {
@@ -217,7 +223,7 @@ export class DeviceTuning {
           return;
         }
         for (let waited = 0; this.o.client && !this.o.isUp() && waited < (this.o.radioWaitMs ?? 15_000) && !this.stopped; waited += 250) await pause(250);
-        out = !this.o.client || !this.o.isUp() ? { ok: false, message: "The Bluetooth radio service isn't connected, so nothing was read or changed." } : req.action === 'read' ? await this.readAll() : await this.change(req as Extract<TuningRequest, { action: 'set' | 'undo' }>);
+        out = !this.o.client || !this.o.isUp() ? { ok: false, message: "The Bluetooth radio service isn't connected, so nothing was read or changed." } : req.action === 'read' ? await this.exclusively(() => this.readAll()) : await this.exclusively(() => this.change(req as Extract<TuningRequest, { action: 'set' | 'undo' }>));
       } catch (err) {
         out = { ok: false, message: (err as Error).message };
       }

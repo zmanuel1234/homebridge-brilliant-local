@@ -4,16 +4,17 @@
 // on the panel finds the right entries by the switch's name in the Brilliant app and the start of its
 // id, and only ever writes these five settings within these ranges.
 import type { PanelClient } from './panels/client.js';
+import { RANGES } from './ranges.js';
 
 export const PANEL_KEYS = ['motionLow', 'motionHigh', 'led', 'dimMin', 'dimMax'] as const;
 export type PanelKey = (typeof PANEL_KEYS)[number];
 
 export const PANEL_RANGES: Record<PanelKey, { min: number; max: number; label: string }> = {
-  motionLow: { min: 0, max: 255, label: 'motion: no motion below' },
-  motionHigh: { min: 0, max: 255, label: 'motion: motion above' },
-  led: { min: 0, max: 1000, label: 'status light brightness' },
-  dimMin: { min: 0, max: 500, label: 'minimum dim level' },
-  dimMax: { min: 500, max: 1000, label: 'maximum dim level' },
+  motionLow: { ...RANGES.motionThreshold, label: 'motion: no motion below' },
+  motionHigh: { ...RANGES.motionThreshold, label: 'motion: motion above' },
+  led: RANGES.statusLight,
+  dimMin: { ...RANGES.dimMin, label: 'minimum dim level' },
+  dimMax: { ...RANGES.dimMax, label: 'maximum dim level' },
 };
 
 export const isPanelKey = (key: unknown): key is PanelKey => typeof key === 'string' && (PANEL_KEYS as readonly string[]).includes(key);

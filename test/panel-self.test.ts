@@ -11,6 +11,7 @@ import { LIMITS_FOLDER, MAX_LIMIT } from '../src/limits.js';
 import * as msg from '../src/mesh/messages.js';
 import { WRITABLE_RANGES } from '../src/mesh/messages.js';
 import { PANEL_RANGES, panelValueProblem } from '../src/panelCopies.js';
+import { RANGES, rangesScript } from '../src/ranges.js';
 import { PanelClient } from '../src/panels/client.js';
 import { PANEL_SELF_FILE, PANEL_SELF_KEYS, PANEL_SELF_RANGES, PANEL_SELF_REQUEST_FILE, PanelSelf, panelLoadProblem, panelSelfProblem, parsePanelSelfRequest, type PanelSelfState } from '../src/panelSelf.js';
 import { SetupRoutes, type Deps } from '../src/homebridge-ui/routes.js';
@@ -520,18 +521,31 @@ test('motion thresholds: 254 and 255 are accepted and sent whole, 256 is refused
   assert.ok(panelSelfProblem('motionLow', 256));
 });
 
-test('motion thresholds: the plugin, the page and the panel agent all use the same 0 to 255 range', () => {
+test('ranges: the plugin, the page and the panel agent all follow the one table in src/ranges.ts', () => {
+  // The page's copy is generated from the table and must be current (npm run gen:ranges).
+  assert.equal(readFileSync(fileURLToPath(new URL('../src/homebridge-ui/public/ranges.js', import.meta.url)), 'utf8'), rangesScript());
+  // The plugin's own checks take their numbers from it.
+  assert.deepEqual([PANEL_RANGES.motionLow.min, PANEL_RANGES.motionLow.max], [RANGES.motionThreshold.min, RANGES.motionThreshold.max]);
+  assert.deepEqual([PANEL_RANGES.motionHigh.min, PANEL_RANGES.motionHigh.max], [RANGES.motionThreshold.min, RANGES.motionThreshold.max]);
+  assert.deepEqual([PANEL_RANGES.led.min, PANEL_RANGES.led.max], [RANGES.statusLight.min, RANGES.statusLight.max]);
+  assert.deepEqual([PANEL_RANGES.dimMin.min, PANEL_RANGES.dimMin.max, PANEL_RANGES.dimMax.min, PANEL_RANGES.dimMax.max], [RANGES.dimMin.min, RANGES.dimMin.max, RANGES.dimMax.min, RANGES.dimMax.max]);
+  assert.deepEqual([PANEL_SELF_RANGES.brightness.min, PANEL_SELF_RANGES.brightness.max], [RANGES.screenBrightness.min, RANGES.screenBrightness.max]);
+  assert.deepEqual([PANEL_SELF_RANGES.mediaVolume.min, PANEL_SELF_RANGES.alertVolume.max], [RANGES.volume.min, RANGES.volume.max]);
+  assert.equal(WRITABLE_RANGES.get(msg.PROP_MOTION_LOW_THRESHOLD)?.max, RANGES.motionThreshold.max);
+  assert.equal(WRITABLE_RANGES.get(msg.PROP_MOTION_MEDIAN_FILTER)?.max, RANGES.motionMedianFilter.max);
+  assert.equal(MAX_LIMIT, RANGES.motionThreshold.max);
+  // The panel agent keeps its own table (a second check, on the panel): it must say the same.
   const agent = readFileSync(fileURLToPath(new URL('../agent/brilliant_local_agent.py', import.meta.url)), 'utf8');
-  const agentRanges = [...agent.matchAll(/'(motionLow|motionHigh)': \('[a-z_]+', '[a-z_]+', (\d+), (\d+)\)/g)].map((m) => `${m[1]}:${m[2]}-${m[3]}`).sort();
-  assert.deepEqual(agentRanges, ['motionHigh:0-255', 'motionHigh:0-255', 'motionLow:0-255', 'motionLow:0-255'], 'the agent writes both the mesh copy and its own sensor within 0 to 255');
-  assert.equal(PANEL_RANGES.motionLow.max, 255);
-  assert.equal(PANEL_RANGES.motionHigh.max, 255);
-  assert.equal(PANEL_SELF_RANGES.motionLow.max, 255);
-  assert.equal(PANEL_SELF_RANGES.motionHigh.max, 255);
-  assert.equal(WRITABLE_RANGES.get(msg.PROP_MOTION_LOW_THRESHOLD)?.max, 255);
-  assert.equal(WRITABLE_RANGES.get(msg.PROP_MOTION_HIGH_THRESHOLD)?.max, 255);
-  assert.equal(MAX_LIMIT, 255);
+  const entries = new Map<string, string[]>();
+  for (const m of agent.matchAll(/'(motionLow|motionHigh|led|dimMin|dimMax|brightness)': \('[a-z_]+', '[a-z_]+', (\d+), (\d+)\)/g)) entries.set(m[1], [...(entries.get(m[1]) ?? []), `${m[2]}-${m[3]}`]);
+  const want = (r: { min: number; max: number }) => `${r.min}-${r.max}`;
+  const expected: Record<string, string> = { motionLow: want(RANGES.motionThreshold), motionHigh: want(RANGES.motionThreshold), led: want(RANGES.statusLight), dimMin: want(RANGES.dimMin), dimMax: want(RANGES.dimMax), brightness: want(RANGES.screenBrightness) };
+  for (const [key, range] of Object.entries(expected)) {
+    assert.ok((entries.get(key) ?? []).length > 0, `the agent has ${key}`);
+    for (const got of entries.get(key)!) assert.equal(got, range, `the agent's ${key}`);
+  }
+  // The page uses the table, not numbers of its own.
   const page = readFileSync(fileURLToPath(new URL('../src/homebridge-ui/public/page.js', import.meta.url)), 'utf8');
-  assert.match(page, /const limitsOk = .*high <= 255/);
-  assert.doesNotMatch(page, /No motion below must be a whole number below Motion above \(0 to 100\)/);
+  assert.match(page, /low >= RANGES\.motionThreshold\.min && high <= RANGES\.motionThreshold\.max/);
+  assert.doesNotMatch(page, /max: (100|255),/);
 });

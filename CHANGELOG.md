@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0-beta.90 - 2026-12-06
+
+No behaviour change: the allowed range of every setting is now in one place.
+
+- **One table of ranges (`src/ranges.ts`).** The plugin's checks, the settings page (inputs, "0 to 255" hints, the dim-level headings) and the Details/Sensors text all take their numbers from it, where they used to be typed in about 15 places. The page gets a generated copy (`npm run gen:ranges`). The panel agent keeps its own table as a second check on the panel; a test fails if the generated page copy is out of date or the agent's table differs, so adding or changing a range can't be done halfway.
+
+## 0.2.0-beta.89 - 2026-12-06
+
+Fixes from a code review. Plugin only: nothing to do on the panels.
+
+- **Radio writes from the settings page and the hourly reads can no longer interleave.** A switch-threshold change and a status-light or dim-level change each read, compare, write and read back; they now take turns on the radio instead of mixing their steps.
+- **A panel copy that fails is tried once more** before it is reported (the panel is sometimes slow to show its own change). The line under each switch still shows what the panels hold, and "Copy the switch's values" still fixes a difference.
+- **Reading the keys file is checked on the real path.** The Setup page reads the file it checked, with links followed, and the problem report no longer opens a keys file outside the plugin's folder and the saved settings.
+- Small clean-ups: doc comments back next to the code they describe.
+
+## 0.2.0-beta.88 - 2026-12-06
+
+- **Changing a companion's thresholds by hand now says it will be put back.** With "Keep a companion's motion sensitivity the same as its light's switch" on, the hourly check (and the check at start) copies the light's switch's values onto its companions, so a value you set on a companion by hand disappeared without a word. The change is still written, but the message now says which switch the companion follows and that the hourly check will put it back, and the log says so too. The log line for an automatic match also says mirroring is on and how to turn it off. To keep different values on a companion, turn mirroring off in the settings.
+
 ## 0.2.0-beta.87 - 2026-12-06
 
 - **A request from the settings page can no longer be lost or overwritten.** The plugin used to read the page's request file and then delete it, so a request written in between was thrown away unseen; and the "one at a time" check and the write were two steps, so two browser tabs could overwrite each other. The plugin now moves the file aside in one step before reading it, and the page leaves its request with an exclusive create (the second tab gets "Another request is still waiting"). Plugin only: nothing to do on the panels.

@@ -452,3 +452,29 @@ test('request files: one is moved aside before it is read, so a new one is never
   assert.equal(takeRequestText(file), null);
   assert.deepEqual(readdirSync(dir), []);
 });
+
+test('limits: changing a companion by hand while mirroring is on says it will be put back, and logs it', async () => {
+  const { mesh, limits, state, dir, send, infos } = setup({ mirror: [{ source: 52, followers: [55] }] });
+  mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76 } });
+  const companion = mesh.addSwitch(55, { properties: { 0x05: 36, 0x06: 76 } });
+  limits.start();
+  limits.onRadioUp();
+  await until(() => existsSync(join(dir, STATE_FILE)) && state().sensors.every((s) => s.low !== null));
+  const r = await send({ action: 'set', address: 55, low: 40, high: 150 });
+  limits.stop();
+  assert.equal(r.ok, true, r.message);
+  assert.deepEqual([companion.properties![0x05], companion.properties![0x06]], [40, 150], 'the value was written');
+  assert.match(r.message, /follows "Hallway Bedroom" \(36 \/ 76\), so the hourly check will put it back/);
+  assert.match(r.message, /turn off "Keep a companion's motion sensitivity the same as its light's switch"/);
+  assert.equal(infos.filter((m) => /will put it back/.test(m)).length, 1);
+  // Changing the switch with the light says nothing of the kind.
+  const other = setup({ mirror: [{ source: 52, followers: [55] }] });
+  other.mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76 } });
+  other.mesh.addSwitch(55, { properties: { 0x05: 36, 0x06: 76 } });
+  other.limits.start();
+  other.limits.onRadioUp();
+  await until(() => existsSync(join(other.dir, STATE_FILE)) && other.state().sensors.every((s) => s.low !== null));
+  const r2 = await other.send({ action: 'set', address: 52, low: 30, high: 70 });
+  other.limits.stop();
+  assert.doesNotMatch(r2.message, /will put it back/);
+});

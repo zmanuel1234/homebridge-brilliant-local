@@ -1,7 +1,7 @@
 {
   "name": "homebridge-brilliant-local",
   "displayName": "Brilliant Local",
-  "version": "0.2.0-beta.87",
+  "version": "0.2.0-beta.90",
   "description": "Brilliant smart switches (over Bluetooth mesh) and panels in HomeKit: lights, dimmers and motion sensors. Fully local, without the Brilliant cloud; not made by Brilliant.",
   "author": "Manuel Zamfir",
   "license": "Apache-2.0",
@@ -45,6 +45,7 @@
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node -e \"require('fs').cpSync('src/homebridge-ui/public','dist/homebridge-ui/public',{recursive:true})\"",
     "check": "tsc -p .",
     "lint": "oxlint",
+    "gen:ranges": "node --import tsx tools/gen-ranges.ts",
     "test": "node --import tsx --test test/*.test.ts",
     "prepare": "npm run build",
     "prepublishOnly": "npm run verify",

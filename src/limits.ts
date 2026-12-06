@@ -19,13 +19,14 @@ import { closeSync, constants, fstatSync, linkSync, mkdirSync, openSync, readFil
 import { join } from 'node:path';
 
 import type { MeshClient } from './mesh/client.js';
+import { RANGES } from './ranges.js';
 import { PROP_MOTION_HIGH_THRESHOLD, PROP_MOTION_LOW_THRESHOLD } from './mesh/messages.js';
 
 export const LIMITS_FOLDER = 'brilliant-local';
 export const STATE_FILE = 'sensor-limits.json';
 export const REQUEST_FILE = 'limits-request.json';
-export const MIN_LIMIT = 0;
-export const MAX_LIMIT = 255;
+export const MIN_LIMIT = RANGES.motionThreshold.min;
+export const MAX_LIMIT = RANGES.motionThreshold.max;
 /**
  * Takes the request file the page left: moved aside first (one atomic step), then read and removed,
  * so a request the page writes a moment later is a new file that is never lost. Returns its text, or
@@ -76,6 +77,7 @@ export function takeRequestText(file: string): string | null {
   }
 }
 
+/** How old a request may be when the plugin takes it. */
 export const REQUEST_MAX_AGE_MS = 60_000;
 
 export interface Limits {
@@ -211,7 +213,7 @@ export interface SensorLimitsOptions {
   /** The plugin's folder in Homebridge's storage. */
   dir: string;
   sensors: LimitsSensor[];
-  client: Pick<MeshClient, 'getProperty' | 'setProperty'>;
+  client: Pick<MeshClient, 'getProperty' | 'setProperty'> & Partial<Pick<MeshClient, 'exclusive'>>;
   isUp: () => boolean;
   log: Pick<Logging, 'info' | 'warn' | 'debug'>;
   /** How often the request file is looked for (default 2 s). */
@@ -339,7 +341,7 @@ export class SensorLimits {
   private run(task: () => Promise<void>): Promise<void> {
     this.queued++;
     this.chain = this.chain
-      .then(task)
+      .then(() => (this.o.client.exclusive ? this.o.client.exclusive(task) : task()))
       .catch((err) => this.o.log.debug(`Mesh: sensor thresholds: ${(err as Error).message}`))
       .finally(() => void this.queued--);
     return this.chain;
@@ -494,6 +496,16 @@ export class SensorLimits {
       const copy = await this.o.copies(entry.address, target.low, target.high);
       result = { ok: copy.ok, message: `${base} ${copy.ok ? '' : 'The switch was changed. '}${copy.message}`.trim() };
     }
+    // A companion changed by hand while mirroring is on is put back to its source's values by the next check: say so.
+    if (!matching) {
+      const owner = (this.o.mirror ?? []).find((g) => g.followers.includes(entry.address));
+      const source = owner && this.state.sensors.find((e) => e.address === owner.source);
+      if (source && source.low !== null && source.high !== null && (source.low !== target.low || source.high !== target.high)) {
+        const notice = `"${entry.name}" follows "${source.name}" (${source.low} / ${source.high}), so the hourly check will put it back; to keep different values, turn off "Keep a companion's motion sensitivity the same as its light's switch" in the settings.`;
+        this.o.log.info(`Mesh: ${notice}`);
+        result = { ...result, message: `${result.message} ${notice}`.trim() };
+      }
+    }
     // The switch with the light is the golden source: its companions get the same thresholds.
     const group = (this.o.mirror ?? []).find((g) => g.source === entry.address);
     if (group) {
@@ -530,7 +542,7 @@ export class SensorLimits {
       const source = this.state.sensors.find((e) => e.address === group.source);
       if (!source || source.low === null || source.high === null || limitsProblem(source.low, source.high)) continue;
       const done = await this.followers(group, { low: source.low, high: source.high });
-      if (done) this.o.log.info(`Mesh: "${source.name}" has the motion thresholds ${source.low}/${source.high}: ${done.message}`);
+      if (done) this.o.log.info(`Mesh: "${source.name}" has the motion thresholds ${source.low}/${source.high}: ${done.message} (companion mirroring is on; switch it off in the settings to keep different values)`);
     }
     this.save();
   }
