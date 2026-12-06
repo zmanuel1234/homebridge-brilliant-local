@@ -42,6 +42,8 @@ import sys
 import time
 
 VERSION = 1
+# The plugin release this agent came with: the installer replaces the placeholder with the plugin's version.
+RELEASE = '__RELEASE__'
 DEFAULT_PORT = 38765
 LIGHT, ALWAYS_ON, MOTION_SENSOR = 27, 46, 5
 ONLINE = 1
@@ -746,6 +748,7 @@ class RealBus:
             # Short: a light command arriving meanwhile waits behind this read.
             device = await asyncio.wait_for(self._obs.get_device(self._own), 2)
         data = details_of(device)
+        data['agent'] = None if RELEASE.startswith('__') else RELEASE[:40]
         data['meshLights'] = None
         data['meshAll'] = None
         data['lightMotion'] = None

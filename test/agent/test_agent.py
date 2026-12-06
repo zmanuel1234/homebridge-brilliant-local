@@ -62,6 +62,10 @@ PROBED = NS(id='own', peripherals={
 
 
 class Details(unittest.TestCase):
+    def test_the_release_is_a_placeholder_in_the_source_until_installed(self):
+        # The installer puts the plugin's release in; a hand-copied agent reports none rather than a wrong one.
+        self.assertEqual(a.RELEASE, '__RELEASE__')
+
     def test_the_panels_own_sensor_and_temperatures(self):
         d = a.details_of(PROBED)
         self.assertEqual(d['sensor'], {'low': 14.0, 'high': 25.0, 'level': 42.0, 'levelOn': False, 'screen': True, 'lights': False})

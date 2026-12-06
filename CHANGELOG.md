@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.67 - 2026-12-06
+
+- **The Details tab shows which plugin release each panel's agent came from.** The installer (the Setup tab and `install-panel-agent.sh`) puts the plugin's release number into the agent, and the agent reports it. Next to each panel on Details you see "agent 0.2.0-beta.67", and, when the plugin is newer, the plugin's version beside it. An agent installed before this release shows "version not reported": **install the agent again on each panel** (Setup tab) once to get a version shown.
+
 ## 0.2.0-beta.66 - 2026-12-06
 
 - **The Details tab only reads now.** The panels' own settings (motion thresholds, screen brightness, volumes, Mute on / Mute off) could be changed from the Details tab, which said "nothing on this tab changes anything". They are on the **Sensors & tuning** tab, in a card called "The panels' own settings", next to the other things you tune.

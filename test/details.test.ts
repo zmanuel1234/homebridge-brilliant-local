@@ -145,7 +145,7 @@ test('routes: the details as the plugin wrote them, or none yet; a read request 
   mkdirSync(dir, { recursive: true });
   const state = { updated: '2026-11-30T17:00:00.000Z', panels: [], switches: [] };
   writeFileSync(join(dir, DETAILS_FILE), JSON.stringify(state));
-  assert.deepEqual(r.details().state, state);
+  assert.deepEqual(r.details().state, { ...state, pluginVersion: '9.9.9' }, 'the page also gets this plugin\'s version, to compare with each panel\'s agent');
   const first = r.detailsRequest();
   assert.equal(first.ok, true);
   const file = join(dir, DETAILS_REQUEST_FILE);
