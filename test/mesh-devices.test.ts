@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseSettings } from '../src/config.js';
-import { appName, parseDevices, resolveMesh, type DiscoveredSwitch } from '../src/mesh/devices.js';
+import { appName, companionGroups, parseDevices, resolveMesh, type DiscoveredSwitch } from '../src/mesh/devices.js';
 import { loadKeysFile } from '../src/mesh/keys.js';
 
 const KEYS = { net_key: '11'.repeat(16), app_key: '22'.repeat(16), iv_index: 0 };
@@ -146,4 +146,21 @@ test('resolve: a motion sensor is named after its switch, a light after its ligh
   assert.deepEqual(r.motionSensors.map((m) => m.name), ['Hallway Living Motion Test', 'Hallway Bedroom Motion Test', 'Hallway Entrance Motion Test']);
   assert.equal(appName(found[0]), 'Hallway Living Switch');
   assert.equal(appName({ address: 1, name: 'Hall', role: 'light' }), 'Hall');
+});
+
+test('companions: each one belongs to the one switch with a light of its name, with or without " - (Line)"', () => {
+  const found: DiscoveredSwitch[] = [
+    { address: 34, name: 'Stairway Chandelier Light', role: 'light' },
+    { address: 35, name: 'Stairway Chandelier Light - (Line)', role: 'companion' },
+    { address: 50, name: 'Hallway Ceiling Lights', role: 'light' },
+    { address: 53, name: 'Hallway Ceiling Lights - (Line)', role: 'companion' },
+    { address: 52, name: 'Hallway Ceiling Lights', role: 'companion' },
+    { address: 60, name: 'Nobody Light - (Line)', role: 'companion' },
+    { address: 61, name: 'Twin Light', role: 'light' },
+    { address: 62, name: 'Twin Light', role: 'light' },
+    { address: 63, name: 'Twin Light - (Line)', role: 'companion' },
+    { address: 70, name: 'Quiet Light', role: 'light', motion: false },
+    { address: 71, name: 'Quiet Light - (Line)', role: 'companion' },
+  ];
+  assert.deepEqual(companionGroups(found), [{ source: 34, followers: [35] }, { source: 50, followers: [52, 53] }]);
 });

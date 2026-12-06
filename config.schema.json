@@ -56,6 +56,12 @@
             "type": "boolean",
             "default": true
           },
+          "mirrorCompanions": {
+            "title": "Keep a companion's motion sensitivity the same as its light's switch",
+            "description": "A companion switch's two motion thresholds (no motion below, motion above) follow those of the switch that has the light it forwards to. Changed from the Sensors tab, they are applied to the companions too, and an hourly check puts a companion right if it differs (for example after a change in the Brilliant app). Untick to set each one alone.",
+            "type": "boolean",
+            "default": true
+          },
           "motionAll": {
             "title": "A motion sensor for every switch",
             "description": "Adds each switch's motion sensor (companions included), named after the switch. Switches whose motion isn't set up in Brilliant (it must control a light there) are left out: they never report it.",
@@ -384,6 +390,12 @@
         },
         {
           "key": "mesh.motionAll",
+          "condition": {
+            "functionBody": "return !!(model.mesh && model.mesh.enabled);"
+          }
+        },
+        {
+          "key": "mesh.mirrorCompanions",
           "condition": {
             "functionBody": "return !!(model.mesh && model.mesh.enabled);"
           }

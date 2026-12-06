@@ -8,7 +8,7 @@ import { MeshClient, type MeshTrace } from './mesh/client.js';
 import { LIMITS_FOLDER, SensorLimits } from './limits.js';
 import { SensorLog } from './sensorLog.js';
 import { PROP_MOTION_DETECTED } from './mesh/messages.js';
-import { appName, resolveMesh, type DiscoveredSwitch, type ResolvedMesh } from './mesh/devices.js';
+import { appName, companionGroups, resolveMesh, type DiscoveredSwitch, type ResolvedMesh } from './mesh/devices.js';
 import { loadKeysFile } from './mesh/keys.js';
 import { MeshCredentials } from './mesh/pdu.js';
 import { HelperRadio, type Radio } from './mesh/radio.js';
@@ -115,7 +115,7 @@ export class MeshLink {
     }
     // The settings page's Sensors tab: their thresholds, read and changed here.
     if (sensors.length) {
-      this.limits = new SensorLimits({ dir: join(o.storagePath, LIMITS_FOLDER), sensors, client: this.client, isUp: () => this.radio.isUp, log: o.log, startDelayMs: o.limitsDelayMs, copies: (a, l, h) => (this.copyThresholds ? this.copyThresholds(a, l, h) : Promise.resolve({ ok: true, message: '' })) });
+      this.limits = new SensorLimits({ dir: join(o.storagePath, LIMITS_FOLDER), sensors, client: this.client, isUp: () => this.radio.isUp, log: o.log, startDelayMs: o.limitsDelayMs, mirror: s.mirrorCompanions ? companionGroups(devices).filter((g) => sensors.some((x) => x.address === g.source)).map((g) => ({ source: g.source, followers: g.followers.filter((a) => sensors.some((x) => x.address === a)) })).filter((g) => g.followers.length) : [], copies: (a, l, h) => (this.copyThresholds ? this.copyThresholds(a, l, h) : Promise.resolve({ ok: true, message: '' })) });
     }
 
     // A switch renamed in the Brilliant app: its new name is picked up whenever the radio (re)connects, no restart needed.

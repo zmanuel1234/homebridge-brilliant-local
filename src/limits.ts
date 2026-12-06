@@ -171,6 +171,8 @@ export interface SensorLimitsOptions {
   pollMs?: number;
   /** How long after the radio comes up the thresholds are first read (default 15 s). */
   startDelayMs?: number;
+  /** Companions that follow a switch's thresholds: the switch with the light (the golden source) and the companions to match to it. */
+  mirror?: { source: number; followers: number[] }[];
   /** After a change went through on the switch: also change the panels' copy; returns what happened (never throws). */
   copies?: (address: number, low: number, high: number) => Promise<{ ok: boolean; message: string }>;
   now?: () => number;
@@ -260,7 +262,10 @@ export class SensorLimits {
   /** The hourly quiet read (the platform calls it, one module after another): follows changes made in the Brilliant app. */
   async refresh(): Promise<void> {
     if (this.stopped || this.queued > 0 || !this.o.isUp()) return;
-    await this.run(async () => void (await this.readAll(true)));
+    await this.run(async () => {
+      await this.readAll(true);
+      await this.matchCompanions();
+    });
   }
 
   stop(): void {
@@ -272,7 +277,14 @@ export class SensorLimits {
   /** The radio is up: read every sensor's thresholds once, after the first poll has gone by. */
   onRadioUp(): void {
     if (this.startTimer) clearTimeout(this.startTimer);
-    this.startTimer = setTimeout(() => void this.run(async () => void (await this.readAll())), this.o.startDelayMs ?? 15_000);
+    this.startTimer = setTimeout(
+      () =>
+        void this.run(async () => {
+          await this.readAll();
+          await this.matchCompanions();
+        }),
+      this.o.startDelayMs ?? 15_000,
+    );
     this.startTimer.unref();
   }
 
@@ -387,7 +399,7 @@ export class SensorLimits {
     }
   }
 
-  private async change(req: Extract<LimitsRequest, { action: 'set' | 'undo' }>): Promise<{ ok: boolean; message: string }> {
+  private async change(req: Extract<LimitsRequest, { action: 'set' | 'undo' }>, matching = false): Promise<{ ok: boolean; message: string }> {
     const entry = this.state.sensors.find((e) => e.address === req.address);
     if (!entry) return { ok: false, message: "That switch isn't one of the motion sensors." };
     if (req.action === 'undo' && entry.previous && (entry.previous.low !== req.expect.low || entry.previous.high !== req.expect.high)) {
@@ -433,10 +445,51 @@ export class SensorLimits {
     entry.low = target.low;
     entry.high = target.high;
     entry.read = this.iso();
-    this.o.log.info(`Mesh: "${entry.name}" motion thresholds changed from ${current.low}/${current.high} to ${target.low}/${target.high} (from the settings page).`);
+    this.o.log.info(`Mesh: "${entry.name}" motion thresholds changed from ${current.low}/${current.high} to ${target.low}/${target.high} ${matching ? '(matched to its light\'s switch)' : '(from the settings page)'}.`);
     const base = `"${entry.name}": ${current.low} / ${current.high} → ${target.low} / ${target.high}.`;
-    if (!this.o.copies) return { ok: true, message: base };
-    const copy = await this.o.copies(entry.address, target.low, target.high);
-    return { ok: copy.ok, message: `${base} ${copy.ok ? '' : 'The switch was changed. '}${copy.message}`.trim() };
+    let result: { ok: boolean; message: string } = { ok: true, message: base };
+    if (this.o.copies) {
+      const copy = await this.o.copies(entry.address, target.low, target.high);
+      result = { ok: copy.ok, message: `${base} ${copy.ok ? '' : 'The switch was changed. '}${copy.message}`.trim() };
+    }
+    // The switch with the light is the golden source: its companions get the same thresholds.
+    const group = (this.o.mirror ?? []).find((g) => g.source === entry.address);
+    if (group) {
+      const done = await this.followers(group, target, true);
+      if (done) result = { ok: result.ok && done.ok, message: `${result.message} ${done.message}`.trim() };
+    }
+    return result;
+  }
+
+  /** Gives each companion of a source the source's thresholds, one after the other; the message says how it went (null: nothing to do). */
+  private async followers(group: { source: number; followers: number[] }, target: Limits, fresh = false): Promise<{ ok: boolean; message: string } | null> {
+    const names: string[] = [];
+    const failed: string[] = [];
+    for (const address of group.followers) {
+      const entry = this.state.sensors.find((e) => e.address === address);
+      if (!entry) continue;
+      // After a reading the numbers are known and a match is skipped; after a change here the companion is asked afresh.
+      if (!fresh && entry.low === target.low && entry.high === target.high && entry.read) continue;
+      const r = await this.change({ id: 'mirror', at: this.now(), action: 'set', address, low: target.low, high: target.high }, true);
+      if (!r.ok) failed.push(entry.name);
+      else if (!/already has/.test(r.message)) names.push(entry.name);
+    }
+    if (!names.length && !failed.length) return null;
+    return {
+      ok: failed.length === 0,
+      message: [names.length ? `Companions matched: ${names.join(', ')}.` : '', failed.length ? `Not matched: ${failed.join(', ')} (see the log).` : ''].filter(Boolean).join(' '),
+    };
+  }
+
+  /** After a reading: a companion whose thresholds differ from its source's gets the source's (the hourly check, and once at start). */
+  private async matchCompanions(): Promise<void> {
+    for (const group of this.o.mirror ?? []) {
+      if (this.stopped || !this.o.isUp()) return;
+      const source = this.state.sensors.find((e) => e.address === group.source);
+      if (!source || source.low === null || source.high === null || limitsProblem(source.low, source.high)) continue;
+      const done = await this.followers(group, { low: source.low, high: source.high });
+      if (done) this.o.log.info(`Mesh: "${source.name}" has the motion thresholds ${source.low}/${source.high}: ${done.message}`);
+    }
+    this.save();
   }
 }
