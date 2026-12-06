@@ -190,3 +190,15 @@ test('brilliant motion: a companion named after its light does not make the ligh
   const twoLights = [{ address: 50, brilliant: 'Same', companion: false }, { address: 51, brilliant: 'Same', companion: false }];
   assert.equal(brilliantMotionFor([{ details: { lightMotion: [rec('Same', 'Same', 'Same', true)] } }], twoLights).size, 0);
 });
+
+test('details: the panel\'s own lights with their dim range are read, anything else is dropped', () => {
+  const base = { sensor: { low: 1, high: 2, level: 3 }, temps: { modules: [] } };
+  const d = parsePanelDetails({ ...base, loads: [
+    { id: 'gangbox_peripheral_0', name: 'Dining Wall Lights', dimmable: true, dimMin: 0, dimMax: 1000, dimMinSet: true, dimMaxSet: true },
+    { id: 'hardware_peripheral', name: 'x', dimMin: 1 }, { id: 'gangbox_peripheral_1', name: 'B', dimMin: 5000, dimMax: 'x' }, 7, null] });
+  assert.deepEqual(d?.loads, [
+    { id: 'gangbox_peripheral_0', name: 'Dining Wall Lights', dimmable: true, dimMin: 0, dimMax: 1000, dimMinSet: true, dimMaxSet: true },
+    { id: 'gangbox_peripheral_1', name: 'B', dimmable: null, dimMin: null, dimMax: null, dimMinSet: false, dimMaxSet: false },
+  ]);
+  assert.equal(parsePanelDetails(base)?.loads, null, 'an older agent: not reported');
+});

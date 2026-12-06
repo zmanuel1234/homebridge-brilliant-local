@@ -30,6 +30,24 @@ export const PANEL_SELF_RANGES: Record<PanelSelfKey, { min: number; max: number;
   alertVolume: { min: 0, max: 100, label: 'alert volume' },
 };
 
+/** The dim range of one of a panel's own lights: its lowest and highest level, in the panel's own units (0 to 1000). */
+export const PANEL_LOAD_KEYS = ['dimMin', 'dimMax'] as const;
+export type PanelLoadKey = (typeof PANEL_LOAD_KEYS)[number];
+export const PANEL_LOAD_RANGES: Record<PanelLoadKey, { min: number; max: number; label: string }> = {
+  dimMin: { min: 0, max: 500, label: 'lowest dim level' },
+  dimMax: { min: 500, max: 1000, label: 'highest dim level' },
+};
+export const PANEL_LOAD_ID = /^gangbox_peripheral_[0-9]{1,2}$/;
+export const isPanelLoadKey = (key: unknown): key is PanelLoadKey => typeof key === 'string' && (PANEL_LOAD_KEYS as readonly string[]).includes(key);
+
+export function panelLoadProblem(load: unknown, key: unknown, value: unknown): string | null {
+  if (typeof load !== 'string' || !PANEL_LOAD_ID.test(load)) return "That isn't one of the panel's lights.";
+  if (!isPanelLoadKey(key)) return "That isn't a setting of the panel's lights this plugin changes.";
+  const r = PANEL_LOAD_RANGES[key];
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < r.min || value > r.max) return `The ${r.label} must be a whole number from ${r.min} to ${r.max}.`;
+  return null;
+}
+
 export const isPanelSelfKey = (key: unknown): key is PanelSelfKey => typeof key === 'string' && (PANEL_SELF_KEYS as readonly string[]).includes(key);
 
 export function panelSelfProblem(key: unknown, value: unknown): string | null {
@@ -73,7 +91,8 @@ export interface PanelSelfState {
 
 export type PanelSelfRequest =
   | { id: string; panel: string; action: 'set'; key: PanelSelfKey; value: number }
-  | { id: string; panel: string; action: 'mute'; on: boolean; which: MuteWhich; was: WasVolumes };
+  | { id: string; panel: string; action: 'mute'; on: boolean; which: MuteWhich; was: WasVolumes }
+  | { id: string; panel: string; action: 'load'; load: string; key: PanelLoadKey; value: number };
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -87,12 +106,15 @@ export function parsePanelSelfRequest(text: string, now: number): PanelSelfReque
   }
   if (typeof r !== 'object' || r === null) return null;
   const o = r as Record<string, unknown>;
-  if ((o.action !== 'set' && o.action !== 'mute') || typeof o.id !== 'string' || !ID.test(o.id)) return null;
+  if ((o.action !== 'set' && o.action !== 'mute' && o.action !== 'load') || typeof o.id !== 'string' || !ID.test(o.id)) return null;
   if (typeof o.at !== 'number' || !Number.isFinite(o.at) || now - o.at > REQUEST_MAX_AGE_MS || o.at - now > 5000) return null;
   if (typeof o.panel !== 'string' || !o.panel.trim() || o.panel.length > 64) return null;
   if (o.action === 'mute') {
     const which = o.which === undefined ? 'all' : o.which;
     return typeof o.on === 'boolean' && typeof which === 'string' && MUTE_WHICH.includes(which) ? { id: o.id, panel: o.panel, action: 'mute', on: o.on, which: which as MuteWhich, was: parseWas(o.was) } : null;
+  }
+  if (o.action === 'load') {
+    return panelLoadProblem(o.load, o.key, o.value) ? null : { id: o.id, panel: o.panel, action: 'load', load: o.load as string, key: o.key as PanelLoadKey, value: o.value as number };
   }
   if (!isPanelSelfKey(o.key) || panelSelfProblem(o.key, o.value)) return null;
   return { id: o.id, panel: o.panel, action: 'set', key: o.key, value: o.value as number };
@@ -100,7 +122,11 @@ export function parsePanelSelfRequest(text: string, now: number): PanelSelfReque
 
 export interface PanelSelfSource {
   name: string;
-  client: { isUp: boolean; ownConfig(key: string, value: number): Promise<{ before: number | null; now: number }> };
+  client: {
+    isUp: boolean;
+    ownConfig(key: string, value: number): Promise<{ before: number | null; now: number }>;
+    loadConfig?(load: string, key: string, value: number): Promise<{ before: number | null; now: number }>;
+  };
 }
 
 export interface PanelSelfOptions {
@@ -211,13 +237,14 @@ export class PanelSelf {
 
   private async change(req: PanelSelfRequest): Promise<void> {
     const say = (ok: boolean, message: string, value?: number, volumes?: { mediaVolume?: number; alertVolume?: number }): void => {
-      this.state.result = { id: req.id, ok, message, at: this.iso(), panel: req.panel, key: req.action === 'mute' ? 'mute' : req.key, ...(value === undefined ? {} : { value }), ...(volumes ? { volumes } : {}) };
+      this.state.result = { id: req.id, ok, message, at: this.iso(), panel: req.panel, key: req.action === 'mute' ? 'mute' : req.action === 'load' ? `${req.load}:${req.key}` : req.key, ...(value === undefined ? {} : { value }), ...(volumes ? { volumes } : {}) };
       this.save();
     };
     const panel = this.o.panels().find((p) => p.name === req.panel);
     if (!panel) return say(false, `There is no panel called "${req.panel}".`);
     if (!panel.client.isUp) return say(false, `${req.panel} is not connected, so nothing was changed.`);
     if (req.action === 'mute') return this.mute(req.panel, req.on, req.which, req.was, panel, say);
+    if (req.action === 'load') return this.changeLoad(req, panel, say);
     const label = PANEL_SELF_RANGES[req.key].label;
     try {
       const r = await panel.client.ownConfig(req.key, req.value);
@@ -232,6 +259,26 @@ export class PanelSelf {
       const message = (err as Error).message;
       this.o.log.warn(`Panel settings: ${req.panel} ${label} not changed: ${message}.`);
       say(false, `${req.panel}: ${label} was not changed (${message}).`);
+    }
+  }
+
+  /** The dim range of one of the panel's own lights. */
+  private async changeLoad(
+    req: Extract<PanelSelfRequest, { action: 'load' }>,
+    panel: PanelSelfSource,
+    say: (ok: boolean, message: string, value?: number) => void,
+  ): Promise<void> {
+    const label = PANEL_LOAD_RANGES[req.key].label;
+    if (!panel.client.loadConfig) return say(false, `${req.panel}: the agent on this panel cannot change a light's dim range (install it again on the Setup tab).`);
+    try {
+      const r = await panel.client.loadConfig(req.load, req.key, req.value);
+      this.o.log.info(`Panel settings: ${req.panel} ${req.load} ${label} changed from ${r.before ?? 'unknown'} to ${r.now} (from the settings page).`);
+      say(true, `${req.panel}: the ${label} is now ${r.now}${r.before === null ? '' : ` (was ${r.before})`}.`, r.now);
+      this.o.onChanged();
+    } catch (err) {
+      const message = (err as Error).message;
+      this.o.log.warn(`Panel settings: ${req.panel} ${req.load} ${label} not changed: ${message}.`);
+      say(false, `${req.panel}: the ${label} was not changed (${message}).`);
     }
   }
 

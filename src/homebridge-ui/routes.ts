@@ -13,7 +13,7 @@ import { DEFAULT_ADAPTER, DEFAULT_PANEL_PORT, isAdapter } from '../config.js';
 import type { BluetoothAdapter } from '../config.js';
 import { DETAILS_FILE, DETAILS_REQUEST_FILE, type DetailsState } from '../details.js';
 import { isPanelKey, panelValueProblem } from '../panelCopies.js';
-import { PANEL_SELF_FILE, PANEL_SELF_REQUEST_FILE, panelSelfProblem, parseWas, type PanelSelfState } from '../panelSelf.js';
+import { PANEL_SELF_FILE, PANEL_SELF_REQUEST_FILE, panelLoadProblem, panelSelfProblem, parseWas, type PanelSelfState } from '../panelSelf.js';
 import { RULES_FILE, type RulesState } from '../rules/state.js';
 import { TUNING_FILE, TUNING_REQUEST_FILE, tuningProblem, type TuningState } from '../tuning.js';
 import { LIMITS_FOLDER, REQUEST_FILE, REQUEST_MAX_AGE_MS, STATE_FILE, limitsProblem, writePrivate, type LimitsState } from '../limits.js';
@@ -611,6 +611,10 @@ export class SetupRoutes {
         const which = body.which === undefined ? 'all' : body.which;
         if (which !== 'all' && which !== 'media' && which !== 'alert') throw new Error('mute which volume?');
         request = { id: randomUUID(), at: Date.now(), action: 'mute', panel, on: body.on, which, was: parseWas(body.was) };
+      } else if (body?.action === 'load') {
+        const problem = panelLoadProblem(body.load, body.key, body.value);
+        if (problem) throw new Error(problem);
+        request = { id: randomUUID(), at: Date.now(), action: 'load', panel, load: body.load, key: body.key, value: body.value };
       } else {
         const problem = panelSelfProblem(body?.key, body?.value);
         if (problem) throw new Error(problem);
