@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.78 - 2026-12-06
+
+- **The Setup tab's switch table uses the name word and the switch names.** The starting names it shows are the ones the plugin uses: a light is its Brilliant app name plus the word ("Test"), and a motion sensor is named from its switch ("Hallway Living Switch" gives "Hallway Living Motion Test"), companions included, not from the light. The table follows the tickbox and the word as they are changed on the Settings tab; a name typed in a box is kept as typed.
+
 ## 0.2.0-beta.77 - 2026-12-06
 
 - **The Sensors & tuning tab is tidier.** Smaller text and thinner lines in its tables; the dim-levels card has a plain title and a short intro (no "Experimental" badge); the panel settings card is one compact table (brightness and volumes with their Apply and Mute on the same line) with the long explanations gone. **A companion's row in the dim-levels table can be edited:** it writes the range of the light it shares (the companion has none of its own), and both rows show the same value.

@@ -545,6 +545,8 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.doesNotMatch(page, /Sensors &amp; tuning <span class="badge/, 'switch sensors are no longer marked experimental');
   assert.match(script, /Companion: same range as .*changing it here changes that light/, 'dim levels: a companion is listed under its switch name with its light\'s range');
   assert.match(script, /config\.nameSuffixOn === false/, 'dim levels: a companion row carries the name word too');
+  assert.match(script, /const withWord = /, 'setup table: the starting names carry the name word, as the plugin names them');
+  assert.match(script, /s\.switchName\.replace\(\/\\s\+switch\$\/i/, 'setup table: a motion sensor starts from its switch\'s name');
   assert.match(script, /sw\.lightSwitch/, 'dim levels: a companion finds the switch with its light');
   assert.match(script, /action: 'load', load, key, value/, 'dim levels: a panel light\'s range is changed through the panel-self request with its light');
   assert.match(script, /on the ' \+ p\.name \+ ' panel/, 'dim levels: the panels\' own lights are listed with their panel');
