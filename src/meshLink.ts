@@ -8,7 +8,7 @@ import { MeshClient, type MeshTrace } from './mesh/client.js';
 import { LIMITS_FOLDER, SensorLimits } from './limits.js';
 import { SensorLog } from './sensorLog.js';
 import { PROP_MOTION_DETECTED } from './mesh/messages.js';
-import { resolveMesh, type DiscoveredSwitch, type ResolvedMesh } from './mesh/devices.js';
+import { appName, resolveMesh, type DiscoveredSwitch, type ResolvedMesh } from './mesh/devices.js';
 import { loadKeysFile } from './mesh/keys.js';
 import { MeshCredentials } from './mesh/pdu.js';
 import { HelperRadio, type Radio } from './mesh/radio.js';
@@ -77,7 +77,7 @@ export class MeshLink {
       o.log.info(`Mesh: the keys file lists ${devices.length} switch(es): ${lights} with a light, ${devices.length - lights} companion(s).`);
     }
     this.resolved = resolveMesh(s, devices);
-    for (const d of devices) if (d.name) this.brilliantNames.set(d.address, d.name);
+    for (const d of devices) if (appName(d)) this.brilliantNames.set(d.address, appName(d) as string);
     // Names for the debug log: the settings' names over the keys file's.
     const names = new Map<number, string>();
     for (const d of devices) if (d.name) names.set(d.address, d.name);
@@ -105,9 +105,9 @@ export class MeshLink {
     // a threshold change the settings page asks for). Named as in the debug log.
     const sensors = devices
       .filter((d) => d.motion !== false && !s.hide.includes(d.address))
-      .map((d) => ({ address: d.address, name: names.get(d.address) ?? `Switch ${d.address}`, companion: this.resolved.companions.includes(d.address) || d.role === 'companion', brilliant: d.name }));
+      .map((d) => ({ address: d.address, name: names.get(d.address) ?? `Switch ${d.address}`, companion: this.resolved.companions.includes(d.address) || d.role === 'companion', brilliant: appName(d) }));
     this.sensors = sensors;
-    this.deviceNames = devices.map((d) => ({ address: d.address, brilliant: d.name, companion: d.role === 'companion' }));
+    this.deviceNames = devices.map((d) => ({ address: d.address, brilliant: appName(d), companion: d.role === 'companion' }));
     if (s.logSensorLevels) {
       const file = join(o.storagePath, 'brilliant-local', 'sensor-levels.csv');
       this.sensorLog = new SensorLog({ file, sensors, plugin: s.address, client: this.client, isUp: () => this.radio.isUp, log: o.log });
@@ -134,13 +134,14 @@ export class MeshLink {
           o.log.warn(`Mesh: the keys file now lists different switches (${bits.join('; ')}). Restart the plugin's child bridge (or Homebridge) to use them.`);
         }
         for (const d of now) {
-          if (!d.name) continue;
+          const nowName = appName(d);
+          if (!nowName) continue;
           const before = this.brilliantNames.get(d.address);
-          if (before === d.name) continue;
-          this.brilliantNames.set(d.address, d.name);
+          if (before === nowName) continue;
+          this.brilliantNames.set(d.address, nowName);
           const sensor = sensors.find((x) => x.address === d.address);
-          if (sensor) sensor.brilliant = d.name;
-          if (before) o.log.info(`Mesh: the switch "${before}" (${d.address}) is now called "${d.name}" in the Brilliant app; the panels' copy is found by that name from now on. (Its name in Home is unchanged.)`);
+          if (sensor) sensor.brilliant = nowName;
+          if (before) o.log.info(`Mesh: the switch "${before}" (${d.address}) is now called "${nowName}" in the Brilliant app; the panels' copy is found by that name from now on. (Its name in Home is unchanged.)`);
         }
       } catch (err) {
         o.log.debug(`Mesh: the keys file couldn't be read again: ${(err as Error).message}.`);

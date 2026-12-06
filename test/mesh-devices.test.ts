@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseSettings } from '../src/config.js';
-import { parseDevices, resolveMesh, type DiscoveredSwitch } from '../src/mesh/devices.js';
+import { appName, parseDevices, resolveMesh, type DiscoveredSwitch } from '../src/mesh/devices.js';
 import { loadKeysFile } from '../src/mesh/keys.js';
 
 const KEYS = { net_key: '11'.repeat(16), app_key: '22'.repeat(16), iv_index: 0 };
@@ -133,4 +133,17 @@ test('resolve: a name suffix goes on the names from the keys file, not on names 
   assert.deepEqual(own.motionSensors, [{ address: 31, name: 'Hall Motion Test' }, { address: 35, name: 'Typed' }]);
   // No suffix: nothing changes.
   assert.deepEqual(resolveMesh(mesh({}), FOUND).lights, [{ address: 31, name: 'Hall' }, { address: 50, name: 'Brilliant switch 50' }]);
+});
+
+test('resolve: a motion sensor is named after its switch, a light after its light', () => {
+  const found: DiscoveredSwitch[] = [
+    { address: 50, name: 'Hallway Ceiling Lights', switchName: 'Hallway Living Switch', role: 'light' },
+    { address: 52, name: 'Hallway Ceiling Lights', switchName: 'Hallway Bedroom Switch', role: 'companion' },
+    { address: 53, name: 'Hallway Ceiling Lights - (Line)', switchName: 'Hallway Entrance Switch', role: 'companion' },
+  ];
+  const r = resolveMesh(mesh({ motionAll: true, nameSuffix: 'Test' }), found);
+  assert.deepEqual(r.lights, [{ address: 50, name: 'Hallway Ceiling Lights Test' }]);
+  assert.deepEqual(r.motionSensors.map((m) => m.name), ['Hallway Living Motion Test', 'Hallway Bedroom Motion Test', 'Hallway Entrance Motion Test']);
+  assert.equal(appName(found[0]), 'Hallway Living Switch');
+  assert.equal(appName({ address: 1, name: 'Hall', role: 'light' }), 'Hall');
 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.71 - 2026-12-06
+
+- **Switches are matched and their motion sensors named by the switch's own name.** Reading a panel on the Setup tab now keeps each switch's own name in the Brilliant app (for example "Hallway Living Switch") next to its light's name ("Hallway Ceiling Lights"). Brilliant's own motion settings are found by the switch name, which is what the panels report, so renaming the lights no longer makes a light "can't tell". A switch's motion sensor in Home is named after it: "Hallway Living Switch" gives "Hallway Living Motion". Lights keep their light names. A keys file made before this release works as before (the light name stands in for the switch name) until you read the panels again. A name you typed in the settings is kept as typed.
+
 ## 0.2.0-beta.70 - 2026-12-06
 
 - **A name suffix for the plugin's lights and motion sensors.** A new setting at the top of the settings, "Add to the names (for example Test)", puts a word after the names taken from the keys file and the panels' motion sensors: with "Test" a light is "Hallway Ceiling Lights Test" and its motion sensor "Hallway Ceiling Lights Motion Test". The panels' own lights keep the names the panels give them. Names typed in the settings are kept as typed. Use it while the plugin's lights sit next to Brilliant's own in Home; empty the field later to drop the word. A light or sensor already in Home keeps the name you gave it there.
