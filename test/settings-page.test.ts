@@ -547,6 +547,7 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.match(script, /config\.nameSuffixOn === false/, 'dim levels: a companion row carries the name word too');
   assert.match(script, /bl-word-on/, 'setup table: the name word has its tickbox and field above the switches');
   assert.match(script, /Read switches and reinstall agent[\s\S]*Tick an option first/, 'setup: the panel button says what it will do with the two ticks');
+  assert.match(script, /'switch: ' \+ switchName/, 'sensor table: a row names its switch in the Brilliant app under the sensor name');
   assert.match(script, /const withWord = /, 'setup table: the starting names carry the name word, as the plugin names them');
   assert.match(script, /s\.switchName\.replace\(\/\\s\+switch\$\/i/, 'setup table: a motion sensor starts from its switch\'s name');
   assert.match(script, /sw\.lightSwitch/, 'dim levels: a companion finds the switch with its light');

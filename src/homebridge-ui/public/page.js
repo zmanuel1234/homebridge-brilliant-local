@@ -750,7 +750,8 @@
       });
       sync();
 
-      const name = el('td', {}, el('div', { text: s.name }), hint);
+      const switchName = (detailOf(s.address) || {}).brilliant;
+      const name = el('td', {}, el('div', { text: s.name }), switchName ? el('div', { class: 'small bl-muted', text: 'switch: ' + switchName }) : null, hint);
       if (s.companion) name.append(el('div', { class: 'small bl-muted', text: 'companion switch' }));
       for (const said of rowSays.get(s.address) || []) name.append(el('div', { class: 'small alert alert-' + (said.ok ? 'success' : 'danger'), role: 'status', text: said.text }));
       // A miss can be on the thresholds (s) or on the status light (t): either one is shown on the row.
@@ -762,7 +763,7 @@
         el('td', {}, apply)));
 
       // ---- what the panels hold for this switch
-      const brilliant = (detailOf(s.address) || {}).brilliant;
+      const brilliant = switchName;
       const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, brilliant) })).filter((c) => c.copy);
       const line = el('td', { colspan: '5', class: 'small pt-0' });
       const differing = [];
