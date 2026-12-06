@@ -260,7 +260,10 @@ test('agent: installed with its token and port; the files arrive intact through 
   const dir = mkdtempSync(join(tmpdir(), 'agent-'));
   const r = spawnSync(PYTHON, ['-c', unpack.replaceAll('/var/brilliant-local-agent', dir)], { input: stdin });
   assert.equal(r.status, 0, r.stderr.toString());
-  assert.deepEqual(readFileSync(join(dir, 'brilliant_local_agent.py')), readFileSync(join(root, 'agent', 'brilliant_local_agent.py')));
+  // The agent is the plugin's own file with the plugin's release put in (so the settings page can say which release a panel has).
+  const release = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version;
+  assert.equal(readFileSync(join(dir, 'brilliant_local_agent.py'), 'utf8'), readFileSync(join(root, 'agent', 'brilliant_local_agent.py'), 'utf8').replace("RELEASE = '__RELEASE__'", `RELEASE = '${release}'`));
+  assert.match(readFileSync(join(dir, 'brilliant_local_agent.py'), 'utf8'), new RegExp(`^RELEASE = '${release.replaceAll('.', '\\.')}'$`, 'm'));
   assert.equal(readFileSync(join(dir, 'token'), 'utf8'), `${token}\n`);
   assert.match(readFileSync(join(dir, 'brilliant-local-agent.service'), 'utf8'), /--token-file \/var\/brilliant-local-agent\/token --port 40000$/m);
 

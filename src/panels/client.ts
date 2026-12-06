@@ -30,6 +30,8 @@ export interface PanelState {
 
 /** What the agent's read-only "details" answer holds: the panel's own motion sensor and temperatures (null: not reported). */
 export interface PanelDetails {
+  /** The plugin release the agent was installed from (null: an agent older than this, or one installed by hand). */
+  agent?: string | null;
   sensor: { low: number | null; high: number | null; level: number | null; levelOn: boolean | null; screen: boolean | null; lights: boolean | null };
   temps: { cpu: number | null; faceplateMin: number | null; faceplateMax: number | null; modules: { name: string; c: number | null }[] };
   /** The panel's stored copy of each mesh light's motion thresholds; null if the panel didn't answer that read. */
@@ -110,12 +112,13 @@ const flag = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null)
 /** The agent's details, checked: numbers within sane ranges and short names, never anything else. Null if it isn't the right shape. */
 export function parsePanelDetails(data: unknown): PanelDetails | null {
   if (typeof data !== 'object' || data === null) return null;
-  const d = data as { sensor?: Record<string, unknown>; temps?: Record<string, unknown>; meshLights?: unknown; lightMotion?: unknown; meshAll?: unknown; panelAll?: unknown };
+  const d = data as { sensor?: Record<string, unknown>; temps?: Record<string, unknown>; meshLights?: unknown; lightMotion?: unknown; meshAll?: unknown; panelAll?: unknown; agent?: unknown };
   if (typeof d.sensor !== 'object' || d.sensor === null || typeof d.temps !== 'object' || d.temps === null) return null;
   const s = d.sensor;
   const t = d.temps;
   const modules = Array.isArray(t.modules) ? t.modules : [];
   return {
+    agent: typeof d.agent === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(d.agent) ? d.agent : null,
     sensor: { low: num(s.low, 0, 255), high: num(s.high, 0, 255), level: num(s.level, 0, 100_000), levelOn: flag(s.levelOn), screen: flag(s.screen), lights: flag(s.lights) },
     temps: {
       cpu: num(t.cpu, -50, 200),

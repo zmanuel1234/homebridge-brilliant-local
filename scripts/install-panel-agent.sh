@@ -49,7 +49,9 @@ fi
 
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
-cp "$AGENT_DIR/brilliant_local_agent.py" "$stage/"
+# The plugin release goes into the agent, so the settings page can say which panels are behind.
+release="$(sed -n 's/.*"version": *"\([0-9A-Za-z.+-]*\)".*/\1/p' "$AGENT_DIR/../package.json" 2>/dev/null | head -1)"
+if [ -n "$release" ]; then sed "s#RELEASE = '__RELEASE__'#RELEASE = '$release'#" "$AGENT_DIR/brilliant_local_agent.py" > "$stage/brilliant_local_agent.py"; else cp "$AGENT_DIR/brilliant_local_agent.py" "$stage/"; fi
 sed "s#--token-file $REMOTE/token#--token-file $REMOTE/token --port $port#" "$AGENT_DIR/brilliant-local-agent.service" > "$stage/brilliant-local-agent.service"
 cp "$tokenfile" "$stage/token"
 

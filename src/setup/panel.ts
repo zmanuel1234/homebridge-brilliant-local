@@ -114,7 +114,9 @@ export interface AgentInstall {
 export async function installAgent(shell: PanelShell, token: string, port: number, root = pluginRoot()): Promise<AgentInstall> {
   if (!/^[0-9a-f]{64}$/.test(token)) throw new Error('the token must be 64 hex characters');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('the port must be 1 to 65535');
-  const agent = readFileSync(join(root, 'agent', 'brilliant_local_agent.py'));
+  // The agent reports the plugin release it came with, so the settings page can say which panels are behind.
+  const release = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version?: unknown }).version;
+  const agent = Buffer.from(readFileSync(join(root, 'agent', 'brilliant_local_agent.py'), 'utf8').replace("RELEASE = '__RELEASE__'", `RELEASE = '${typeof release === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(release) ? release : '__RELEASE__'}'`));
   const unit = readFileSync(join(root, 'agent', 'brilliant-local-agent.service'), 'utf8').replace(`--token-file ${REMOTE}/token`, `--token-file ${REMOTE}/token --port ${port}`);
   const files = {
     'brilliant_local_agent.py': agent.toString('base64'),

@@ -1034,6 +1034,16 @@
     }
   }
 
+  // The plugin release the panel's agent came with, and whether it is behind this plugin's (an agent older than the version stamp reports none).
+  function agentBadge(p) {
+    if (!p.details) return document.createTextNode('');
+    const mine = details && details.pluginVersion;
+    const theirs = p.details.agent;
+    if (!theirs) return el('span', { class: 'small text-danger fw-normal ms-2', text: 'agent: version not reported (older: install it again on the Setup tab)' });
+    const behind = mine && theirs !== mine;
+    return el('span', { class: 'small fw-normal ms-2 bl-muted', text: 'agent ' + theirs + (behind ? ' (plugin ' + mine + '; install the agent again on the Setup tab only if the release notes say the agent changed)' : '') });
+  }
+
   function renderDetails() {
     const box = $('bl-details-box');
     box.textContent = '';
@@ -1055,7 +1065,7 @@
     for (const p of panels) {
       const section = el('details', { class: 'mt-2' });
       const gist = p.error ? "couldn't be read" : p.details ? 'read' + (p.read ? ' ' + new Date(p.read).toLocaleString() : '') : 'not read yet';
-      section.append(el('summary', { class: 'fw-semibold' }, document.createTextNode('Panel: ' + p.name + ' '), el('span', { class: 'small bl-muted fw-normal', text: gist })));
+      section.append(el('summary', { class: 'fw-semibold' }, document.createTextNode('Panel: ' + p.name + ' '), el('span', { class: 'small bl-muted fw-normal', text: gist }), agentBadge(p)));
       section.open = detailsOpen.has(p.name) ? detailsOpen.get(p.name) : panels.length === 1;
       section.addEventListener('toggle', () => detailsOpen.set(p.name, section.open));
       box.append(section);

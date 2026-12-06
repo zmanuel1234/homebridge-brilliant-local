@@ -504,7 +504,7 @@ export class SetupRoutes {
     } catch {
       // not written yet
     }
-    return { ok: true, message: '', state };
+    return { ok: true, message: '', state: state ? { ...state, pluginVersion: this.d.versions().plugin } : null };
   }
 
   /** Asks the plugin to read the panels and switches again, or (`action: "panels"`) only the panels (a file it takes within a couple of seconds). */

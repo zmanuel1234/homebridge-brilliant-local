@@ -169,3 +169,10 @@ test('brilliant motion: the panel-sensor flag survives the agent\'s answer being
   const d = parsePanelDetails({ sensor: {}, temps: {}, lightMotion: [{ switch: '', light: 'Dining Light', host: '', on: true, off: false, seconds: 60, limited: false, panelSensor: true, panelLight: true }] });
   assert.deepEqual([d?.lightMotion?.[0].panelSensor, d?.lightMotion?.[0].panelLight], [true, true]);
 });
+
+test('the agent release in the details is kept only when it looks like a version', () => {
+  const base = { sensor: {}, temps: {} };
+  assert.equal(parsePanelDetails({ ...base, agent: '0.2.0-beta.67' })?.agent, '0.2.0-beta.67');
+  assert.equal(parsePanelDetails({ ...base, agent: 'x; rm -rf /' })?.agent, null);
+  assert.equal(parsePanelDetails({ ...base })?.agent, null);
+});
