@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.66 - 2026-12-06
+
+- **The Details tab only reads now.** The panels' own settings (motion thresholds, screen brightness, volumes, Mute on / Mute off) could be changed from the Details tab, which said "nothing on this tab changes anything". They are on the **Sensors & tuning** tab, in a card called "The panels' own settings", next to the other things you tune.
+
 ## 0.2.0-beta.65 - 2026-12-06
 
 - **"None of the switches found on the panels is a dimmable light" no longer appears when the real cause is renamed switches.** The dim levels list (Sensors & tuning tab) finds a light by its switch's name; after a rename in the Brilliant app the plugin still has the old name, so nothing matched and the page said no light dims. It now says that no panel copy matches the plugin's names and to read the panels again on the Setup tab, and the Sensors table gives the same hint for a switch it can't find.
