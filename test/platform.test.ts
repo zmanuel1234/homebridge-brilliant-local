@@ -275,7 +275,7 @@ function definePlatformTests(hap: Hap): void {
     });
     const log = lines.join('\n');
     assert.match(log, /Mesh: off/);
-    assert.match(log, /Panels \(experimental\): 1 configured \(Family room\)/);
+    assert.match(log, /Panels: 1 configured \(Family room\)/);
     assert.doesNotMatch(log, /fefefefe/);
   });
 

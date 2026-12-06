@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.63 - 2026-12-06
+
+- **A switch renamed in the Brilliant app is no longer a silent "No record from any panel".** When the panels use switch names the plugin doesn't know, the Rules tab lists them and says to read the panels again on the Setup tab.
+- **Wording made the same everywhere.** "Quiet time" (not "hold time") in the docs, "panel agent" for the panel software (the Bluetooth one stays "radio helper"), "Mesh address" and "Panel address (host)" in the settings, and one log style for panels (`[name] ...`, `Panels: ...`).
+- **The Rules tab no longer says rule changes need a restart.** They apply within seconds after Save; other settings still need the child bridge restarted.
+
 ## 0.2.0-beta.62 - 2026-12-05
 
 - **Two lights of the same other kind under a panel's sensor (two Kasa plugs, say) are listed as two lines.** They had the same label and the same settings, so the Rules tab showed them as one; each is now numbered ("a light of another kind: tplink 1", "… 2"). **Update the panel helper on each panel** (Setup tab).

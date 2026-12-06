@@ -180,12 +180,12 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     if (panels.enabled) {
       // Never log the tokens.
       const names = panels.devices.map((p) => p.name).join(', ') || 'none';
-      this.log.info(`Panels (experimental): ${panels.devices.length} configured (${names}).`);
+      this.log.info(`Panels: ${panels.devices.length} configured (${names}).`);
       for (const panel of panels.devices) {
         try {
           this.startPanel(panel, wanted);
         } catch (err) {
-          this.log.error(`Panel "${panel.name}": couldn't start (${(err as Error).message}).`);
+          this.log.error(`[${panel.name}] couldn't start (${(err as Error).message}).`);
         }
       }
     } else {
