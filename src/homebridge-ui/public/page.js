@@ -880,10 +880,11 @@
     if (selfBusy) return;
     selfBusy = true;
     const id = panel + ':' + (load ? load + ':' : '') + key;
-    selfClearSays(panel);
+    if (load) { for (const k of [...selfSays.keys()]) if (k.indexOf(panel + ':' + load + ':') === 0) selfSays.delete(k); } else selfClearSays(panel);
     selfSays.set(id, { ok: true, text: 'Changing…' });
     renderDetails();
     renderLimits();
+    renderDimLevels();
     try {
       const sent = await ask('/panel-self-request', load ? { panel, action: 'load', load, key, value } : key.indexOf('mute') === 0 ? { panel, action: 'mute', on: value, which: key === 'muteMedia' ? 'media' : key === 'muteAlert' ? 'alert' : 'all', was: was || {} } : { panel, key, value });
       if (!sent.ok) {
@@ -921,6 +922,7 @@
       selfBusy = false;
       renderDetails();
       renderLimits();
+      renderDimLevels();
     }
     if (selfSays.get(id) && selfSays.get(id).ok) await loadDetailsAfterChange();
   }
@@ -1392,9 +1394,15 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
         if (shown) { say.textContent = shown.text; say.className = 'small ' + (shown.ok ? 'text-success' : 'text-danger'); }
         apply.addEventListener('click', async () => {
           const todo = changes();
+          // The lowest must stay below the highest at every step: when both change, the end that makes room goes first.
+          const lowNew = todo.find((f) => f.key === 'dimMin');
+          const highNew = todo.find((f) => f.key === 'dimMax');
+          if (lowNew && highNew && Number(lowNew.input.value) >= l.dimMax) todo.reverse();
           for (let i = 0; i < todo.length; i++) {
             if (i) await sleep(PAUSE_BETWEEN_WRITES_MS);
             await selfChange(p.name, todo[i].key, Number(todo[i].input.value), undefined, l.id);
+            const said = selfSays.get(p.name + ':' + l.id + ':' + todo[i].key);
+            if (said && !said.ok) break; // the first one's refusal stays on screen, the second is not tried
           }
         });
         sync();
