@@ -536,6 +536,8 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.doesNotMatch(page, /id="tabTuning"/, 'tuning lives on the Sensors tab');
   assert.match(page, /let panelsSettling = 0;/, 'after a change the rows say the panels are updating, not that they differ');
   assert.match(page, /Panels: updating…/);
+  assert.match(page, /The panels hold no copy under any of the plugin's switch names/, 'dim levels: a stale-name list says why, not that no light dims');
+  assert.match(page, /renamed in the Brilliant app\? read the panels again on the Setup tab/, 'a switch not found on the panels hints at a rename');
   assert.match(page, /'Status light', 'Can be changed'/, 'the panel\'s copy table shows the status light too');
   assert.match(page, /const summary = edits\.detailsSummary\(details\)/, 'the Details tab says what was read');
   assert.match(page, /const rowSays = new Map\(\)/, 'the answer to a change stays next to the switch it was for');

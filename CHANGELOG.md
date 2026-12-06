@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.65 - 2026-12-06
+
+- **"None of the switches found on the panels is a dimmable light" no longer appears when the real cause is renamed switches.** The dim levels list (Sensors & tuning tab) finds a light by its switch's name; after a rename in the Brilliant app the plugin still has the old name, so nothing matched and the page said no light dims. It now says that no panel copy matches the plugin's names and to read the panels again on the Setup tab, and the Sensors table gives the same hint for a switch it can't find.
+
 ## 0.2.0-beta.64 - 2026-12-06
 
 - **The Setup tab now ends with "Add it to Home".** It gives the child-bridge and QR code steps and the restart click path; before, they were only in the README, after the Setup tab had finished.

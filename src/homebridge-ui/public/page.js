@@ -749,7 +749,7 @@
       } else if (!panels.some((p) => p.details && Array.isArray(p.details.meshAll))) {
         line.append(el('span', { class: 'bl-muted', text: 'Panels: not read yet.' }));
       } else if (!known.length) {
-        line.append(el('span', { class: 'bl-muted', text: brilliant ? 'Panels: this switch was not found on them.' : 'Panels: no name from the keys file, so its copy can\'t be found.' }));
+        line.append(el('span', { class: 'bl-muted', text: brilliant ? 'Panels: this switch was not found on them under the name the plugin knows (renamed in the Brilliant app? read the panels again on the Setup tab).' : 'Panels: no name from the keys file, so its copy can\'t be found.' }));
       } else {
         line.append(el('span', { class: 'bl-muted', text: 'Panels: ' }));
         const parts = [['motionLow', 'no motion below', s.low], ['motionHigh', 'motion above', s.high], ['led', 'status light', rawNow]];
@@ -1218,10 +1218,12 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
       box.append(el('p', { class: 'small' }, 'Nothing from the panels yet. Press "Read from the switches and panels" above. It needs a panel set up with its agent on the ', tabLink('setup', 'Setup tab'), ' (installed again there if it was installed with an older version), and "Keep the panels in step with the switches" turned on (', tabLink('settings', 'Settings tab'), ').'));
       return;
     }
+    let unmatched = 0; // switches no panel has a copy of under the name the plugin knows
     const tbody = el('tbody');
     for (const s of switches) {
       const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, s.brilliant) })).filter((c) => c.copy);
-      if (!known.length || !known.every((c) => c.copy.dimmable)) continue; // only lights that dim
+      if (!known.length) { unmatched++; continue; } // no panel holds a copy under this name
+      if (!known.every((c) => c.copy.dimmable)) continue; // only lights that dim
       const hint = el('div', { class: 'small text-danger' });
       const cells = [el('td', {}, el('div', { text: s.name }), hint)];
       const fields = [];
@@ -1264,7 +1266,9 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
       tbody.append(el('tr', {}, ...cells));
     }
     if (!tbody.children.length) {
-      box.append(el('p', { class: 'small', text: 'None of the switches found on the panels is a dimmable light.' }));
+      box.append(el('p', { class: 'small', text: unmatched === switches.length
+        ? "The panels hold no copy under any of the plugin's switch names, so no light can be listed. This usually means switches were renamed in the Brilliant app: read the panels again on the Setup tab (tick \"Read my switches\") so the plugin learns the new names."
+        : 'None of the switches found on the panels is a dimmable light.' + (unmatched ? ' ' + unmatched + ' of ' + switches.length + " switch(es) couldn't be matched to a panel by name (renamed in the Brilliant app? read the panels again on the Setup tab)." : '') }));
       return;
     }
     box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
