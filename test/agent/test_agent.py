@@ -233,7 +233,7 @@ class MeshEntries(unittest.TestCase):
     def test_only_listed_settings_and_ranges(self):
         ok, why = a.check_mesh_config('X', 'motionLow', 30)
         self.assertEqual(ok[1], 'motion_low_threshold')
-        for key, value in (('reboot', 1), ('motionLow', 101), ('motionLow', -1), ('motionLow', True), ('motionLow', '5'), ('led', 1001),
+        for key, value in (('reboot', 1), ('motionLow', 256), ('motionLow', -1), ('motionLow', True), ('motionLow', '5'), ('led', 1001),
                            ('dimMin', 501), ('dimMax', 499), ('dimMax', 1001), (None, 1), ('motionLow', 5.5)):
             self.assertIsNone(a.check_mesh_config('X', key, value)[0], (key, value))
         self.assertIsNone(a.check_mesh_config('', 'led', 5)[0])
@@ -334,7 +334,7 @@ class OwnConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
     def test_only_the_allowlist_and_its_ranges(self):
         for key, value in (('motionLow', 0), ('motionHigh', 100), ('brightness', 1), ('brightness', 15), ('mediaVolume', 0), ('alertVolume', 100)):
             self.assertIsNone(a.check_own_config(key, value)[1], (key, value))
-        for key, value in (('motionLow', 101), ('motionLow', -1), ('brightness', 0), ('brightness', 16), ('muted', 1), ('mediaVolume', True), ('mediaVolume', '5'), ('mediaVolume', 5.5),
+        for key, value in (('motionLow', 256), ('motionLow', -1), ('brightness', 0), ('brightness', 16), ('muted', 1), ('mediaVolume', True), ('mediaVolume', '5'), ('mediaVolume', 5.5),
                            ('reboot', 1), ('reboot_timeout_seconds', 1), ('', 1), (None, 1)):
             self.assertIsNotNone(a.check_own_config(key, value)[1], (key, value))
 

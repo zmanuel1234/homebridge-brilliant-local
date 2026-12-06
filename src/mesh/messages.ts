@@ -35,13 +35,13 @@ export const PROP_MOTION_MEDIAN_FILTER = 0x50;
 
 /**
  * The properties this plugin may write, each with the range it may be set within. The two motion
- * thresholds are 0–100 (the Brilliant app's scale). The status light's brightness and the motion
+ * thresholds are 0–255 (the Brilliant app shows 0–100, but the switches read up to 255). The status light's brightness and the motion
  * filtering are experiments from the Tuning tab: bounded tightly, one switch at a time, read back
  * and put back if they don't take.
  */
 export const WRITABLE_RANGES: ReadonlyMap<number, { min: number; max: number }> = new Map([
-  [PROP_MOTION_LOW_THRESHOLD, { min: 0, max: 100 }],
-  [PROP_MOTION_HIGH_THRESHOLD, { min: 0, max: 100 }],
+  [PROP_MOTION_LOW_THRESHOLD, { min: 0, max: 255 }],
+  [PROP_MOTION_HIGH_THRESHOLD, { min: 0, max: 255 }],
   [PROP_STATUS_LIGHT_MAX_BRIGHTNESS, { min: 0, max: 1000 }],
   [PROP_MOTION_MIN_SAMPLES, { min: 1, max: 200 }],
   [PROP_MOTION_MEDIAN_FILTER, { min: 1, max: 9 }],

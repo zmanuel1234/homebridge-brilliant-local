@@ -232,8 +232,8 @@
   // The panel's own settings that can be changed from the page, as the panel shows them: the motion thresholds from its sensor
   // readings, the rest from its own entries (`panelAll`). A number is null when the panel didn't show it (an older agent, say).
   var PANEL_SELF = [
-    { key: 'motionLow', label: 'Motion: no motion below', min: 0, max: 100 },
-    { key: 'motionHigh', label: 'Motion: motion above', min: 0, max: 100 },
+    { key: 'motionLow', label: 'Motion: no motion below', min: 0, max: 255 },
+    { key: 'motionHigh', label: 'Motion: motion above', min: 0, max: 255 },
     { key: 'brightness', label: 'Screen brightness', min: 1, max: 15, entry: 'hardware_peripheral', variable: 'screen_brightness' },
     { key: 'mediaVolume', label: 'Media volume', min: 0, max: 100, entry: 'hardware_peripheral', variable: 'output_volume' },
     { key: 'alertVolume', label: 'Alert volume', min: 0, max: 100, entry: 'hardware_peripheral', variable: 'alert_volume' },

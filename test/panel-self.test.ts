@@ -40,7 +40,7 @@ function setup(client: { isUp: boolean; ownConfig(key: string, value: number): P
 
 test('panel settings: only the listed settings, within their ranges', () => {
   for (const [k, v] of [['motionLow', 0], ['motionHigh', 100], ['brightness', 1], ['brightness', 15], ['mediaVolume', 0], ['alertVolume', 100]]) assert.equal(panelSelfProblem(k, v), null, `${k}=${v}`);
-  for (const [k, v] of [['motionLow', 101], ['brightness', 0], ['brightness', 16], ['muted', 1], ['mediaVolume', 5.5], ['mediaVolume', '5'], ['reboot', 1], ['screen_on_config', 1], ['', 1]]) assert.ok(panelSelfProblem(k, v), `${k}=${v}`);
+  for (const [k, v] of [['motionLow', 256], ['brightness', 0], ['brightness', 16], ['muted', 1], ['mediaVolume', 5.5], ['mediaVolume', '5'], ['reboot', 1], ['screen_on_config', 1], ['', 1]]) assert.ok(panelSelfProblem(k, v), `${k}=${v}`);
   assert.deepEqual([...PANEL_SELF_KEYS], ['motionLow', 'motionHigh', 'brightness', 'mediaVolume', 'alertVolume']);
 });
 

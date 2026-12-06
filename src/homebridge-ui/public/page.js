@@ -618,7 +618,7 @@
   for (const b of document.querySelectorAll('.bl-cancel')) b.addEventListener('click', () => { cancelWait = true; });
   const showCancel = () => { for (const b of document.querySelectorAll('.bl-cancel')) b.style.display = limitsBusy || tuningBusy || detailsBusy ? '' : 'none'; };
   const whole = (v) => (v === '' || v === null || v === undefined ? NaN : Number(v));
-  const limitsOk = (low, high) => Number.isInteger(low) && Number.isInteger(high) && low >= 0 && high <= 100 && low < high;
+  const limitsOk = (low, high) => Number.isInteger(low) && Number.isInteger(high) && low >= 0 && high <= 255 && low < high;
 
   async function loadLimits() {
     const answer = await ask('/limits');
@@ -703,7 +703,7 @@
     for (const s of sensors) {
       // ---- the motion thresholds (written together)
       const typed = limitEdits.get(s.address) || { low: s.low, high: s.high };
-      const field = (value, label) => el('input', { type: 'number', min: 0, max: 100, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', value: value === null || value === undefined ? '' : String(value), 'aria-label': label + ' of ' + s.name, disabled: busy });
+      const field = (value, label) => el('input', { type: 'number', min: 0, max: 255, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', value: value === null || value === undefined ? '' : String(value), 'aria-label': label + ' of ' + s.name, disabled: busy });
       const low = field(typed.low, 'No motion below');
       const high = field(typed.high, 'Motion above');
       const apply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
@@ -734,7 +734,7 @@
         else limitEdits.delete(s.address);
         if (st.ledChanged) tuningEdits.set(ledId, st.v); else tuningEdits.delete(ledId);
         apply.disabled = busy || !st.ok;
-        hint.textContent = !st.limitsFine ? 'No motion below must be a whole number below Motion above (0 to 100).' : !st.ledFine ? 'The status light is a whole number from 0 to 100.' : '';
+        hint.textContent = !st.limitsFine ? 'No motion below must be a whole number below Motion above (0 to 255).' : !st.ledFine ? 'The status light is a whole number from 0 to 100.' : '';
       };
       low.addEventListener('input', sync);
       high.addEventListener('input', sync);
@@ -805,7 +805,7 @@
       if (now.motionLow === null || now.motionHigh === null) continue;
       const lowId = p.name + ':motionLow';
       const highId = p.name + ':motionHigh';
-      const pfield = (id, value, label) => el('input', { type: 'number', min: 0, max: 100, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', 'aria-label': p.name + ': ' + label, value: selfEdits.has(id) ? selfEdits.get(id) : String(value) });
+      const pfield = (id, value, label) => el('input', { type: 'number', min: 0, max: 255, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', 'aria-label': p.name + ': ' + label, value: selfEdits.has(id) ? selfEdits.get(id) : String(value) });
       const plow = pfield(lowId, now.motionLow, 'No motion below');
       const phigh = pfield(highId, now.motionHigh, 'Motion above');
       const papply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
@@ -821,7 +821,7 @@
         if (plow.value !== String(now.motionLow)) selfEdits.set(lowId, plow.value); else selfEdits.delete(lowId);
         if (phigh.value !== String(now.motionHigh)) selfEdits.set(highId, phigh.value); else selfEdits.delete(highId);
         papply.disabled = busy || selfBusy || !st.ok;
-        phint.textContent = st.changed && !st.ok ? 'No motion below must be a whole number below Motion above (0 to 100).' : '';
+        phint.textContent = st.changed && !st.ok ? 'No motion below must be a whole number below Motion above (0 to 255).' : '';
       };
       plow.addEventListener('input', psync);
       phigh.addEventListener('input', psync);

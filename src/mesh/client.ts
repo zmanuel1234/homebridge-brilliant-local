@@ -210,7 +210,7 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   /**
    * Sets one of a switch's two motion thresholds and reads it back, sending again (up to `tries`
    * times) until the switch reports the value. These are the only properties that may ever be
-   * written (`propertySet` refuses the rest and values outside 0–100). A companion may be sent
+   * written (`propertySet` refuses the rest and values outside 0–255). A companion may be sent
    * this: it changes a sensor setting, not the relay, which still never gets a command.
    */
   async setProperty(target: number, property: number, value: number, tries = 3): Promise<number> {

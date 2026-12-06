@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.84 - 2026-12-06
+
+- **Motion thresholds can go above 100 (up to 255).** The downstairs switches read motion levels up to 255, so "Motion above" at 100 could never filter their false triggers. The Sensors & tuning table, the plugin's checks, the panel copy and the panel agent now all accept 0 to 255 (lower still below upper; every change is still read back and put back if it didn't take). The Brilliant app shows 0 to 100, so a value above 100 may look odd there. **Try one switch first** (change it, watch the log, Undo if needed). **Install the agent again on each panel** (Setup tab, Reinstall agent) so a panel's own copy accepts the higher values too.
+
 ## 0.2.0-beta.83 - 2026-12-06
 
 - **The dim levels card is marked Experimental again, and its wording is shorter.** Nothing in it has been tried on real lights yet, so the card says so and the intro tells you to change one light at a time. The column headings are "Lowest level" and "Highest level" with the range ("0 to 500", "500 to 1000") underneath, a companion says "Companion: shares the range of <light>", and a panel's own light says "on Living Room Panel" (it used to say "panel" twice).
