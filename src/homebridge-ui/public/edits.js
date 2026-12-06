@@ -235,8 +235,8 @@
     { key: 'motionLow', label: 'Motion: no motion below', min: 0, max: 100 },
     { key: 'motionHigh', label: 'Motion: motion above', min: 0, max: 100 },
     { key: 'brightness', label: 'Screen brightness', min: 1, max: 15, entry: 'hardware_peripheral', variable: 'screen_brightness' },
-    { key: 'mediaVolume', label: 'Media volume (0 = mute)', min: 0, max: 100, entry: 'hardware_peripheral', variable: 'output_volume' },
-    { key: 'alertVolume', label: 'Alert volume (0 = mute)', min: 0, max: 100, entry: 'hardware_peripheral', variable: 'alert_volume' },
+    { key: 'mediaVolume', label: 'Media volume', min: 0, max: 100, entry: 'hardware_peripheral', variable: 'output_volume' },
+    { key: 'alertVolume', label: 'Alert volume', min: 0, max: 100, entry: 'hardware_peripheral', variable: 'alert_volume' },
   ];
   // Does a change that took still decide what the page shows? Until the panel has been read again well after the change
   // (a reading already under way during the change can finish later and show a half-done state). `kept`: { read, until }.

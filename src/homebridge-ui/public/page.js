@@ -272,12 +272,17 @@
       say(answer.ok, answer.message);
     });
     const read = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-read-' + host, checked: r.read });
-    read.addEventListener('change', () => { r.read = read.checked; r.readTouched = true; });
+    read.addEventListener('change', () => { r.read = read.checked; r.readTouched = true; renderPanels(); });
     const result = el('div', { class: 'small alert ' + (r.ok ? 'alert-success' : 'alert-danger'), text: r.message, style: r.message ? '' : 'display: none' });
     // Without the agent, the login only reads the switches: nothing is installed on the panel.
     const agentBox = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-agent-' + host, checked: r.agent });
     agentBox.addEventListener('change', () => { r.agent = agentBox.checked; renderPanels(); });
-    const go = el('button', { type: 'button', class: 'btn ' + (device ? 'btn-elegant' : 'btn-primary') + ' btn-sm m-0', text: !r.agent ? 'Read switches' : device ? 'Reinstall agent' : 'Set up', disabled: r.busy });
+    // The button says what it will do with the two ticks under Options.
+    const goText = r.read && r.agent ? (device ? 'Read switches and reinstall agent' : 'Read switches and install agent')
+      : r.read ? 'Read switches'
+        : r.agent ? (device ? 'Reinstall agent' : 'Install agent')
+          : 'Tick an option first';
+    const go = el('button', { type: 'button', class: 'btn ' + (device ? 'btn-elegant' : 'btn-primary') + ' btn-sm m-0', text: goText, disabled: r.busy || (!r.read && !r.agent) });
     const remove = device ? el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Remove agent', disabled: r.busy }) : null;
     const say = (ok, text) => { r.ok = ok; r.message = text; renderPanels(); };
 
@@ -745,7 +750,8 @@
       });
       sync();
 
-      const name = el('td', {}, el('div', { text: s.name }), hint);
+      const switchName = (detailOf(s.address) || {}).brilliant;
+      const name = el('td', {}, el('div', { text: s.name }), switchName ? el('div', { class: 'small bl-muted', text: 'switch: ' + switchName }) : null, hint);
       if (s.companion) name.append(el('div', { class: 'small bl-muted', text: 'companion switch' }));
       for (const said of rowSays.get(s.address) || []) name.append(el('div', { class: 'small alert alert-' + (said.ok ? 'success' : 'danger'), role: 'status', text: said.text }));
       // A miss can be on the thresholds (s) or on the status light (t): either one is shown on the row.
@@ -757,7 +763,7 @@
         el('td', {}, apply)));
 
       // ---- what the panels hold for this switch
-      const brilliant = (detailOf(s.address) || {}).brilliant;
+      const brilliant = switchName;
       const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, brilliant) })).filter((c) => c.copy);
       const line = el('td', { colspan: '5', class: 'small pt-0' });
       const differing = [];
@@ -1010,6 +1016,7 @@
     if (!shown.length) return el('p', { class: 'small bl-muted', text: "This panel's own settings weren't shown (install its agent again on the Setup tab to see and change them)." });
     const box = el('div', { class: 'mb-2' });
     const body = el('tbody');
+    let muteRow = null;
     if (now.mediaVolume !== null && now.alertVolume !== null) {
       const saved = Object.prototype.hasOwnProperty.call(selfSaved, name) ? selfSaved[name] : null;
       const muted = now.mediaVolume === 0 && now.alertVolume === 0;
@@ -1023,21 +1030,23 @@
       const buttons = [];
       // With only one volume muted both are offered: mute the rest, or put the muted one back.
       if (!off || (partly && !muted)) {
-        const on = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary me-2', text: 'Mute on' });
+        const on = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', text: 'Mute both' });
         on.disabled = selfBusy;
         on.addEventListener('click', () => void selfChange(name, 'mute', true, was));
         buttons.push(on);
       }
       if (off) {
-        const offBtn = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary me-2', text: 'Mute off' + back });
+        const offBtn = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', text: 'Unmute both' + back });
         offBtn.disabled = selfBusy || !saved;
         offBtn.addEventListener('click', () => void selfChange(name, 'mute', false, was));
         buttons.push(offBtn);
       }
       const say = selfSays.get(name + ':mute');
-      box.append(el('div', { class: 'mb-2' }, ...buttons,
-        el('span', { class: 'small bl-muted', text: (off && !saved ? 'Muted, but no earlier volumes are saved: set them by hand below. ' : '') + 'Mute on remembers the volumes; Mute off puts them back.' }),
-        say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null));
+      // One more row of the table (after the two volumes): the state of both volumes and the button for them.
+      muteRow = el('tr', {}, el('td', { text: 'Mute both volumes' }), el('td', { text: off ? 'muted' : 'on' }),
+        el('td', {}, el('div', { class: 'd-flex flex-wrap align-items-center gap-1' }, ...buttons),
+          off && !saved ? el('div', { class: 'small bl-muted', text: 'No earlier volumes are saved: set them by hand above.' }) : null,
+          say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null));
     }
     for (const r of shown) {
       const id = name + ':' + r.key;
@@ -1079,6 +1088,7 @@
           say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null,
           rowSay ? el('div', { class: 'small ' + (rowSay.ok ? 'bl-muted' : 'text-danger'), text: rowSay.text }) : null)));
     }
+    if (muteRow) body.append(muteRow);
     box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
       el('thead', {}, el('tr', {}, el('th', { text: 'Setting' }), el('th', { text: 'Now' }), el('th', { text: 'New value' }))), body)));
     return box;
@@ -1313,7 +1323,7 @@
   }
 
   // The panels' own units (0-1000), not the app's 0-100 used for the thresholds and the status light.
-const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest dim level', 500, 1000]];
+const DIM_ROWS = [['dimMin', 'Lowest level', 0, 500], ['dimMax', 'Highest level', 500, 1000]];
 
   const renderDimLevels = () => keepFocus($('bl-panelcopy-box'), drawDimLevels);
   function drawDimLevels() {
@@ -1342,7 +1352,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
         rowName = (sw.brilliant || sw.name) + (word ? ' ' + word : '');
         if (!src) { note({ name: rowName }, 'Companion: it dims the light of another switch, which is not known here.'); continue; }
         s = src;
-        shares = 'Companion: same range as ' + src.name + ' (changing it here changes that light)';
+        shares = 'Companion: shares the range of ' + src.name;
       }
       const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, s.brilliant) })).filter((c) => c.copy);
       if (!known.length) { if (!sw.companion) unmatched++; note({ name: rowName }, "No panel holds a copy under this switch's name (renamed in the Brilliant app? read the panels again on the Setup tab)."); continue; } // no panel holds a copy under this name
@@ -1397,7 +1407,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
         editable++;
         const hint = el('div', { class: 'small text-danger' });
         const say = el('div', { class: 'small' });
-        const cells = [el('td', {}, el('div', { text: l.name }), el('div', { class: 'small bl-muted', text: 'on the ' + p.name + ' panel' }), hint, say)];
+        const cells = [el('td', {}, el('div', { text: l.name }), el('div', { class: 'small bl-muted', text: 'on ' + p.name }), hint, say)];
         const fields = [];
         for (const [key, label, min, max] of DIM_ROWS) {
           const current = key === 'dimMin' ? l.dimMin : l.dimMax;
@@ -1447,7 +1457,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
       return;
     }
     box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
-      el('thead', {}, el('tr', {}, el('th', { text: 'Light' }), ...DIM_ROWS.map((r) => el('th', { text: r[1] + ' (' + r[2] + '–' + r[3] + ')' })), el('th', {}))), tbody)));
+      el('thead', {}, el('tr', {}, el('th', { text: 'Light' }), ...DIM_ROWS.map((r) => el('th', {}, el('div', { text: r[1] }), el('div', { class: 'small bl-muted fw-normal', text: r[2] + ' to ' + r[3] }))), el('th', {}))), tbody)));
   }
 
   // Tabs: Setup and Sensors (each a card alone, so the page stays short) and Settings (the settings form alone).

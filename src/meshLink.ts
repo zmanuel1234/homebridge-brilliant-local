@@ -107,7 +107,8 @@ export class MeshLink {
     for (const g of companionGroups(devices)) for (const f of g.followers) lightOf.set(f, g.source);
     const sensors = devices
       .filter((d) => d.motion !== false && !s.hide.includes(d.address))
-      .map((d) => ({ address: d.address, name: names.get(d.address) ?? `Switch ${d.address}`, companion: this.resolved.companions.includes(d.address) || d.role === 'companion', brilliant: appName(d), lightSwitch: lightOf.get(d.address) ?? null }));
+      // The settings page's sensor tables show the motion sensor's name as Home gets it (the light's name is only for a switch without a sensor)
+      .map((d) => ({ address: d.address, name: this.resolved.motionSensors.find((m) => m.address === d.address)?.name ?? names.get(d.address) ?? `Switch ${d.address}`, companion: this.resolved.companions.includes(d.address) || d.role === 'companion', brilliant: appName(d), lightSwitch: lightOf.get(d.address) ?? null }));
     this.sensors = sensors;
     this.deviceNames = devices.map((d) => ({ address: d.address, brilliant: appName(d), companion: d.role === 'companion' }));
     if (s.logSensorLevels) {

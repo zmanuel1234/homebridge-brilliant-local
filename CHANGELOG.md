@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0-beta.83 - 2026-12-06
+
+- **The dim levels card is marked Experimental again, and its wording is shorter.** Nothing in it has been tried on real lights yet, so the card says so and the intro tells you to change one light at a time. The column headings are "Lowest level" and "Highest level" with the range ("0 to 500", "500 to 1000") underneath, a companion says "Companion: shares the range of <light>", and a panel's own light says "on Living Room Panel" (it used to say "panel" twice).
+
+## 0.2.0-beta.82 - 2026-12-06
+
+- **The sensor table names every row the same way.** Each row of the Sensors & tuning table shows its motion sensor's name as Home gets it ("Hallway Ceiling Lights Living Motion Test"), companions included; before, a switch with a light showed its light's name. Under it a small line gives the switch's name in the Brilliant app ("switch: Hallway Ceiling Lights Living Switch").
+
+## 0.2.0-beta.81 - 2026-12-06
+
+- **The panel settings card is tighter.** The table no longer stretches across the card: setting, current value and the new value with its Apply and Mute sit close together. "(0 = mute)" is gone from the volume names (said once in the card's intro), and the two volumes' mute is one row of the table ("Mute both volumes" with a Mute both / Unmute both button) instead of a button above it.
+
+## 0.2.0-beta.80 - 2026-12-06
+
+- **A panel's button says what it will do.** On the Setup tab the button follows the two ticks under Options: "Read switches and install agent" (or "...reinstall agent" for a panel already set up), "Read switches", "Install agent" / "Reinstall agent", or "Tick an option first" (disabled) when neither is ticked.
+
 ## 0.2.0-beta.79 - 2026-12-06
 
 - **The name word moved to the Setup tab.** The tickbox and the word are now in step 3, right above the list of switches, where the names they change are shown, and no longer at the top of the Settings tab. The settings themselves (`nameSuffixOn`, `nameSuffix`) are unchanged.
