@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.72 - 2026-12-06
+
+- **The dim levels list shows every switch.** It listed only the lights that dim, so nine switches showed as five rows. Each switch now has a row: a companion says it has no light of its own, a switch whose light doesn't dim says so, and one the panels hold no copy of under its name says to read the panels again. Only lights that dim have fields and Apply, as before.
+
 ## 0.2.0-beta.71 - 2026-12-06
 
 - **Switches are matched and their motion sensors named by the switch's own name.** Reading a panel on the Setup tab now keeps each switch's own name in the Brilliant app (for example "Hallway Living Switch") next to its light's name ("Hallway Ceiling Lights"). Brilliant's own motion settings are found by the switch name, which is what the panels report, so renaming the lights no longer makes a light "can't tell". A switch's motion sensor in Home is named after it: "Hallway Living Switch" gives "Hallway Living Motion". Lights keep their light names. A keys file made before this release works as before (the light name stands in for the switch name) until you read the panels again. A name you typed in the settings is kept as typed.

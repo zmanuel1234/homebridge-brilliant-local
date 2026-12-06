@@ -1306,11 +1306,16 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
       return;
     }
     let unmatched = 0; // switches no panel has a copy of under the name the plugin knows
+    let editable = 0; // rows with a light that dims
     const tbody = el('tbody');
+    // Every switch is listed, so the list can be checked against the Brilliant app; one that can't dim says why.
+    const note = (s, why) => tbody.append(el('tr', {}, el('td', { class: 'bl-muted' }, el('div', { text: s.name }), el('div', { class: 'small', text: why })), el('td', { colspan: '3', class: 'small bl-muted', text: '' })));
     for (const s of switches) {
+      if (s.companion) { note(s, 'Companion: it has no light of its own, so no dim range.'); continue; }
       const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, s.brilliant) })).filter((c) => c.copy);
-      if (!known.length) { unmatched++; continue; } // no panel holds a copy under this name
-      if (!known.every((c) => c.copy.dimmable)) continue; // only lights that dim
+      if (!known.length) { unmatched++; note(s, "No panel holds a copy under this switch's name (renamed in the Brilliant app? read the panels again on the Setup tab)."); continue; } // no panel holds a copy under this name
+      if (!known.every((c) => c.copy.dimmable)) { note(s, 'Its light does not dim.'); continue; } // only lights that dim
+      editable++;
       const hint = el('div', { class: 'small text-danger' });
       const cells = [el('td', {}, el('div', { text: s.name }), hint)];
       const fields = [];
@@ -1352,8 +1357,8 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
       cells.push(el('td', {}, apply));
       tbody.append(el('tr', {}, ...cells));
     }
-    if (!tbody.children.length) {
-      box.append(el('p', { class: 'small', text: unmatched === switches.length
+    if (!editable) {
+      box.append(el('p', { class: 'small', text: unmatched === switches.filter((x) => !x.companion).length
         ? "The panels hold no copy under any of the plugin's switch names, so no light can be listed. This usually means switches were renamed in the Brilliant app: read the panels again on the Setup tab (tick \"Read my switches\") so the plugin learns the new names."
         : 'None of the switches found on the panels is a dimmable light.' + (unmatched ? ' ' + unmatched + ' of ' + switches.length + " switch(es) couldn't be matched to a panel by name (renamed in the Brilliant app? read the panels again on the Setup tab)." : '') }));
       return;
