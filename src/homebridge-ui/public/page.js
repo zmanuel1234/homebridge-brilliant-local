@@ -1313,7 +1313,24 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     // Every switch is listed, so the list can be checked against the Brilliant app; one that can't dim says why.
     const note = (s, why) => tbody.append(el('tr', {}, el('td', { class: 'bl-muted' }, el('div', { text: s.name }), el('div', { class: 'small', text: why })), el('td', { colspan: '3', class: 'small bl-muted', text: '' })));
     for (const s of switches) {
-      if (s.companion) { note(s, 'Companion: it has no light of its own, so no dim range.'); continue; }
+      if (s.companion) {
+        // No light of its own: it dims the light of another switch, so it shows that light's range (changed on that light's row).
+        const src = s.lightSwitch !== null && s.lightSwitch !== undefined ? switches.find((x) => x.address === s.lightSwitch && !x.companion) : null;
+        const copies = src ? panels.map((p) => panelCopyOf(p, src.brilliant)).filter((c) => c && c.dimmable) : [];
+        // The name word ("Test") goes on as it does on the plugin's own names, unless it is switched off.
+        const word = config.nameSuffixOn === false || typeof config.nameSuffix !== 'string' ? '' : config.nameSuffix.trim().slice(0, 20);
+        const label = (s.brilliant || s.name) + (word ? ' ' + word : '');
+        if (!src) { note({ name: label }, 'Companion: it dims the light of another switch, which is not known here.'); continue; }
+        if (!copies.length) { note({ name: label }, 'Companion: it shares the dim range of ' + src.name + ', which the panels have no dimmable copy of.'); continue; }
+        const cells = [el('td', {}, el('div', { text: label }), el('div', { class: 'small bl-muted', text: 'Companion: same range as ' + src.name + ' (change it there)' }))];
+        for (const [key] of DIM_ROWS) {
+          const theirs = copies.map((c) => c[key]);
+          cells.push(el('td', { text: theirs.every((v) => v === theirs[0]) ? show(theirs[0]) : theirs.map(show).join(' / ') }));
+        }
+        cells.push(el('td', {}));
+        tbody.append(el('tr', { class: 'bl-muted' }, ...cells));
+        continue;
+      }
       const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, s.brilliant) })).filter((c) => c.copy);
       if (!known.length) { unmatched++; note(s, "No panel holds a copy under this switch's name (renamed in the Brilliant app? read the panels again on the Setup tab)."); continue; } // no panel holds a copy under this name
       if (!known.every((c) => c.copy.dimmable)) { note(s, 'Its light does not dim.'); continue; } // only lights that dim

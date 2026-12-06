@@ -45,7 +45,7 @@ export class MeshLink {
   /** The switches that report motion (the Sensors and Details tabs list them). */
   /** Every switch in the keys file with its name in the Brilliant app (hidden and non-motion ones too). */
   deviceNames: Array<{ address: number; brilliant: string | null; companion: boolean }> = [];
-  readonly sensors: { address: number; name: string; companion: boolean; brilliant: string | null }[];
+  readonly sensors: { address: number; name: string; companion: boolean; brilliant: string | null; lightSwitch: number | null }[];
   /** Each switch's name in the Brilliant app (from the keys file), for finding its copy on the panels. */
   readonly brilliantNames = new Map<number, string>();
   private readonly upListeners: Array<() => void> = [];
@@ -103,9 +103,11 @@ export class MeshLink {
     // Every switch that sends motion (the keys file says; older files don't, so those count), not
     // the ones hidden in the settings; companions too: they're only ever asked property reads (and
     // a threshold change the settings page asks for). Named as in the debug log.
+    const lightOf = new Map<number, number>();
+    for (const g of companionGroups(devices)) for (const f of g.followers) lightOf.set(f, g.source);
     const sensors = devices
       .filter((d) => d.motion !== false && !s.hide.includes(d.address))
-      .map((d) => ({ address: d.address, name: names.get(d.address) ?? `Switch ${d.address}`, companion: this.resolved.companions.includes(d.address) || d.role === 'companion', brilliant: appName(d) }));
+      .map((d) => ({ address: d.address, name: names.get(d.address) ?? `Switch ${d.address}`, companion: this.resolved.companions.includes(d.address) || d.role === 'companion', brilliant: appName(d), lightSwitch: lightOf.get(d.address) ?? null }));
     this.sensors = sensors;
     this.deviceNames = devices.map((d) => ({ address: d.address, brilliant: appName(d), companion: d.role === 'companion' }));
     if (s.logSensorLevels) {

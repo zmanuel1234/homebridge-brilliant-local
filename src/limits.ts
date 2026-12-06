@@ -158,6 +158,8 @@ export interface LimitsSensor {
   companion: boolean;
   /** Its name in the Brilliant app (from the keys file), if known. */
   brilliant?: string | null;
+  /** A companion: the address of the switch with the light it controls (null: not known). */
+  lightSwitch?: number | null;
 }
 
 export interface SensorLimitsOptions {
