@@ -16,7 +16,7 @@ For each light:
   or sunset to sunrise) and at **what brightness**. The first profile that fits wins, so an evening
   profile with 50 % can come before an all-day one with 100 %.
 - **Mode:** *auto* (switches on and off), *vacancy* (never switches on, switches off after the quiet
-  time, also a light turned on by hand), or *on only*.
+  time, also a light turned on by hand), or *only switch on, never off*.
 - **Quiet time:** how long without motion before the light goes off.
 - **Also switch off a light turned on by hand:** off by default.
 

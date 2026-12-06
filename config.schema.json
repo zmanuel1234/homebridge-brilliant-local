@@ -20,13 +20,13 @@
         "description": "Shown in the Homebridge log."
       },
       "mesh": {
-        "title": "Mesh switches",
+        "title": "Brilliant switches",
         "description": "The Brilliant switches, over Bluetooth mesh from this computer's own radio.",
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "enabled": {
-            "title": "Enable the mesh switches",
+            "title": "Enable the Brilliant switches",
             "description": "Controls the Brilliant switches over Bluetooth mesh with this computer's own radio. The Setup tab sets it up.",
             "type": "boolean",
             "default": false
@@ -299,7 +299,7 @@
                   "type": "string"
                 },
                 "id": {
-                  "title": "Id (advanced)",
+                  "title": "Panel id (advanced)",
                   "description": "Keeps this panel's accessories in Home when you rename the panel: the name it first had. The Setup tab fills it in when a panel is renamed. Don't empty or change it for a renamed panel: its lights and motion sensor would be treated as new. Leave empty (the name is used) for a panel that was never renamed.",
                   "type": "string"
                 },

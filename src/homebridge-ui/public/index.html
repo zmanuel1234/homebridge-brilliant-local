@@ -56,7 +56,7 @@
 <div class="card mb-3 bl-card" id="bl-setup" role="tabpanel" aria-labelledby="tabSetup">
   <div class="card-body">
     <h5 class="card-title mb-1">Setup</h5>
-    <p class="small bl-muted mb-0">Three steps, in order. Your switches only need the radio (1) and one panel read once (2); the panel agent, which
+    <p class="small bl-muted mb-0">Four steps, in order. Your switches only need the radio (1) and one panel read once (2); the panel agent, which
       adds the panels' own lights and motion sensor, is optional and experimental (under a panel's <strong>Options</strong>, untick <strong>Install the agent</strong> to only read the switches). What you change here is kept when you press <strong>Save</strong> at the bottom;
       every setting is also on the <strong>Settings</strong> tab.</p>
 
@@ -101,7 +101,7 @@
         <li>Turn on <strong>Root SSH</strong> for it (on the panel: Settings → Advanced Settings → Root SSH Login).</li>
         <li>Enter its root password (the one Brilliant emails, or the one you set) and press <strong>Set up</strong>. The first panel also reads your switches.</li>
         <li>Turn Root SSH off again.</li>
-        <li>Press <strong>Save</strong> at the bottom, then restart the plugin's child bridge.</li>
+        <li>Press <strong>Save</strong> at the bottom, then go on to step 4.</li>
       </ol>
       <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
         <button id="bl-find" type="button" class="btn btn-primary btn-sm m-0">Find panels</button>
@@ -119,6 +119,19 @@
         <span class="bl-num btn-primary" aria-hidden="true">3</span><h6 class="mb-0">Switches</h6><span id="bl-badge-3" class="badge bg-secondary">Checking…</span>
       </div>
       <div id="bl-switches" class="small">Checking…</div>
+    </div>
+
+    <!-- 4. Child bridge and Home -->
+    <div class="bl-step">
+      <div class="d-flex align-items-center gap-2 mb-1">
+        <span class="bl-num btn-primary" aria-hidden="true">4</span><h6 class="mb-0">Add it to Home</h6>
+      </div>
+      <ol class="small bl-muted mb-0">
+        <li>Press <strong>Save</strong> at the bottom.</li>
+        <li>On the plugin's card in the Homebridge UI, open the three-dot menu, then <strong>Bridge Settings</strong>, turn on the child bridge and Save (first time only).</li>
+        <li>Restart Homebridge. On the Homebridge UI's status page the child bridge shows a QR code: in the Home app choose <strong>+ → Add Accessory</strong> and scan it.</li>
+        <li>Later changes only need the child bridge restarted: <strong>Plugins</strong>, the plugin's card, the three dots, <strong>Restart</strong>.</li>
+      </ol>
     </div>
 
     <!-- A backup of what can't be re-created -->
