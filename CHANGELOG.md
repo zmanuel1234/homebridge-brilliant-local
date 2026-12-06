@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.79 - 2026-12-06
+
+- **The name word moved to the Setup tab.** The tickbox and the word are now in step 3, right above the list of switches, where the names they change are shown, and no longer at the top of the Settings tab. The settings themselves (`nameSuffixOn`, `nameSuffix`) are unchanged.
+
 ## 0.2.0-beta.78 - 2026-12-06
 
 - **The Setup tab's switch table uses the name word and the switch names.** The starting names it shows are the ones the plugin uses: a light is its Brilliant app name plus the word ("Test"), and a motion sensor is named from its switch ("Hallway Living Switch" gives "Hallway Living Motion Test"), companions included, not from the light. The table follows the tickbox and the word as they are changed on the Settings tab; a name typed in a box is kept as typed.

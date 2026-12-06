@@ -57,7 +57,11 @@ test('settings form: every setting the plugin reads can be changed in the form (
   schema.layout.forEach(collect);
   // An array of objects shown as a whole (no per-field items) shows all its fields.
   const shown = (key: string) => inLayout.has(key) || [...inLayout].some((k) => key.startsWith(`${k}[].`) && !schema.layout.some((l) => JSON.stringify(l).includes(`"${k}[].`)));
-  assert.deepEqual(keys.filter((k) => !shown(k)), []);
+  // The name word is changed on the Setup tab (step 3), not in this form.
+  const onSetupTab = ['nameSuffixOn', 'nameSuffix'];
+  assert.deepEqual(keys.filter((k) => !shown(k) && !onSetupTab.includes(k)), []);
+  const pageScript = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
+  for (const k of onSetupTab) assert.ok(pageScript.includes(`c.${k} =`) || pageScript.includes(`c.${k};`) || pageScript.includes(`config.${k}`), `${k} is changed on the Setup tab`);
   // And every setting src/config.ts reads is in the schema.
   const source = readFileSync(join(root, 'src', 'config.ts'), 'utf8');
   for (const [, field] of source.matchAll(/\bm\.([a-zA-Z]+)/g)) assert.ok(keys.includes(`mesh.${field}`) || keys.some((k) => k.startsWith(`mesh.${field}[]`)), `mesh.${field} is in the form`);

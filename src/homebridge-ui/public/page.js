@@ -468,6 +468,16 @@
     badge(3, m.enabled === true && m.keysFile ? 'ok' : 'todo', list.length + ' found' + (visible < list.length ? ', ' + (list.length - visible) + ' hidden' : ''));
     if (m.enabled !== true || !m.keysFile) box.append(el('div', { class: 'alert alert-warning mb-2', text: 'The switches are found but not turned on yet: set up a panel with "Read my switches" ticked, or turn on "Enable the Brilliant switches" on the Settings tab and set the keys file.' }));
     if (m.discover === false) box.append(el('div', { class: 'alert alert-warning mb-2', text: '"Add the switches listed in the keys file" is off on the Settings tab: only the lights listed there by hand are added.' }));
+    // The name word: put after the names taken from the Brilliant app (so test accessories are easy to tell apart in Home).
+    const wordOn = config.nameSuffixOn !== false;
+    const wordBox = el('input', { type: 'text', class: 'form-control form-control-sm', style: 'width: 9rem', maxlength: '20', value: typeof config.nameSuffix === 'string' ? config.nameSuffix : '', placeholder: 'Test', disabled: !wordOn, 'aria-label': 'The word to add to the names' });
+    const wordTick = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-word-on', checked: wordOn });
+    wordTick.addEventListener('change', () => save((c) => { c.nameSuffixOn = wordTick.checked; }));
+    wordBox.addEventListener('change', () => save((c) => { const w = wordBox.value.trim().slice(0, 20); if (w) c.nameSuffix = w; else delete c.nameSuffix; }));
+    box.append(el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-1' },
+      el('div', { class: 'form-check m-0' }, wordTick, el('label', { class: 'form-check-label', for: 'bl-word-on', text: 'Add a word to the names' })),
+      wordBox,
+      el('span', { class: 'small bl-muted', text: 'For example Test: "Hallway Light Test", "Hallway Living Motion Test". Untick to go back to the plain names (the word is kept). Names you type below are kept as typed.' })));
     box.append(el('p', { class: 'bl-muted mb-1', text: 'Each switch with a light becomes a dimmable light in Home. Companions (extra switches for a light on another switch) never get a light of their own, but their motion sensor can be shown. These are the starting names; a name you change in the Home app is kept there.' }));
 
     const table = el('table', { class: 'table table-sm align-middle mb-0' });

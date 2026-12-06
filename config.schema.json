@@ -21,7 +21,7 @@
       },
       "nameSuffixOn": {
         "title": "Add the word below to the names",
-        "description": "Untick to go back to the plain names; the word is kept, so you can tick it again.",
+        "description": "Set on the Setup tab (step 3). Untick to go back to the plain names; the word is kept, so you can tick it again.",
         "type": "boolean",
         "default": true
       },
@@ -364,13 +364,6 @@
   },
   "footerDisplay": "Problems? [Open an issue](https://github.com/zmanuel1234/homebridge-brilliant-local/issues).",
   "layout": [
-    "nameSuffixOn",
-    {
-      "key": "nameSuffix",
-      "condition": {
-        "functionBody": "return model.nameSuffixOn !== false;"
-      }
-    },
     {
       "type": "fieldset",
       "title": "Brilliant switches (Bluetooth mesh)",
