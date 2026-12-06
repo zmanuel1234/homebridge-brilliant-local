@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.83 - 2026-12-06
+
+- **The dim levels card is marked Experimental again, and its wording is shorter.** Nothing in it has been tried on real lights yet, so the card says so and the intro tells you to change one light at a time. The column headings are "Lowest level" and "Highest level" with the range ("0 to 500", "500 to 1000") underneath, a companion says "Companion: shares the range of <light>", and a panel's own light says "on Living Room Panel" (it used to say "panel" twice).
+
 ## 0.2.0-beta.82 - 2026-12-06
 
 - **The sensor table names every row the same way.** Each row of the Sensors & tuning table shows its motion sensor's name as Home gets it ("Hallway Ceiling Lights Living Motion Test"), companions included; before, a switch with a light showed its light's name. Under it a small line gives the switch's name in the Brilliant app ("switch: Hallway Ceiling Lights Living Switch").

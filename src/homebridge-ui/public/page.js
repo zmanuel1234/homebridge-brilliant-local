@@ -1323,7 +1323,7 @@
   }
 
   // The panels' own units (0-1000), not the app's 0-100 used for the thresholds and the status light.
-const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest dim level', 500, 1000]];
+const DIM_ROWS = [['dimMin', 'Lowest level', 0, 500], ['dimMax', 'Highest level', 500, 1000]];
 
   const renderDimLevels = () => keepFocus($('bl-panelcopy-box'), drawDimLevels);
   function drawDimLevels() {
@@ -1352,7 +1352,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
         rowName = (sw.brilliant || sw.name) + (word ? ' ' + word : '');
         if (!src) { note({ name: rowName }, 'Companion: it dims the light of another switch, which is not known here.'); continue; }
         s = src;
-        shares = 'Companion: same range as ' + src.name + ' (changing it here changes that light)';
+        shares = 'Companion: shares the range of ' + src.name;
       }
       const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, s.brilliant) })).filter((c) => c.copy);
       if (!known.length) { if (!sw.companion) unmatched++; note({ name: rowName }, "No panel holds a copy under this switch's name (renamed in the Brilliant app? read the panels again on the Setup tab)."); continue; } // no panel holds a copy under this name
@@ -1407,7 +1407,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
         editable++;
         const hint = el('div', { class: 'small text-danger' });
         const say = el('div', { class: 'small' });
-        const cells = [el('td', {}, el('div', { text: l.name }), el('div', { class: 'small bl-muted', text: 'on the ' + p.name + ' panel' }), hint, say)];
+        const cells = [el('td', {}, el('div', { text: l.name }), el('div', { class: 'small bl-muted', text: 'on ' + p.name }), hint, say)];
         const fields = [];
         for (const [key, label, min, max] of DIM_ROWS) {
           const current = key === 'dimMin' ? l.dimMin : l.dimMax;
@@ -1457,7 +1457,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
       return;
     }
     box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
-      el('thead', {}, el('tr', {}, el('th', { text: 'Light' }), ...DIM_ROWS.map((r) => el('th', { text: r[1] + ' (' + r[2] + '–' + r[3] + ')' })), el('th', {}))), tbody)));
+      el('thead', {}, el('tr', {}, el('th', { text: 'Light' }), ...DIM_ROWS.map((r) => el('th', {}, el('div', { text: r[1] }), el('div', { class: 'small bl-muted fw-normal', text: r[2] + ' to ' + r[3] }))), el('th', {}))), tbody)));
   }
 
   // Tabs: Setup and Sensors (each a card alone, so the page stays short) and Settings (the settings form alone).
