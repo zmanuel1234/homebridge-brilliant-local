@@ -56,10 +56,10 @@ function setup(opts: { companions?: number[]; copies?: SensorLimitsOptions['copi
   return { mesh, limits, dir, state, request, send, infos, warns };
 }
 
-test('thresholds: whole numbers from 0 to 100, lower below upper', () => {
+test('thresholds: whole numbers from 0 to 255, lower below upper', () => {
   assert.equal(limitsProblem(20, 70), null);
-  assert.equal(limitsProblem(0, 100), null);
-  for (const [l, h] of [[70, 20], [20, 20], [-1, 50], [10, 101], [1.5, 20], ['a', 20], [null, 20], [NaN, 20]]) assert.ok(limitsProblem(l, h), `${l}/${h}`);
+  assert.equal(limitsProblem(0, 255), null);
+  for (const [l, h] of [[70, 20], [20, 20], [-1, 50], [10, 256], [1.5, 20], ['a', 20], [null, 20], [NaN, 20]]) assert.ok(limitsProblem(l, h), `${l}/${h}`);
 });
 
 test('request file: only a valid, recent one is taken', () => {
@@ -80,7 +80,7 @@ test('request file: only a valid, recent one is taken', () => {
     { ...ok, address: 70000 },
     { ...ok, address: 'x' },
     { ...ok, low: 60, high: 10 },
-    { ...ok, high: 101 },
+    { ...ok, high: 256 },
     { ...ok, property: 0x27, action: 'write' },
     { id: 'a', at: now, action: 'undo', address: 52 }, // an undo says which values it means to go back to
     { id: 'a', at: now, action: 'undo', address: 52, expect: { low: 60, high: 10 } },
@@ -248,7 +248,7 @@ test('client: a companion is sent the two threshold writes (read back), and noth
   assert.equal(sw.properties![0x05], 30);
   await assert.rejects(client.setProperty(60, 0x27, 1), /not allowed/); // reboot
   await assert.rejects(client.setProperty(60, 0x1a, 1), /not allowed/); // load type
-  await assert.rejects(client.setProperty(60, 0x05, 101), /outside 0–100/);
+  await assert.rejects(client.setProperty(60, 0x05, 256), /outside 0–255/);
   await assert.rejects(client.setOnOff(60, true), RefusedTargetError);
   await assert.rejects(client.setLevel(60, 500), RefusedTargetError);
   assert.deepEqual(sw.received.filter((a) => a[0] === 0xc1 && a[3] === 0x12).map((a) => a[4]), [0x05], 'only the threshold write went out');
@@ -274,7 +274,7 @@ test('routes: the thresholds as the plugin wrote them, or none yet', () => {
 
 test('routes: a request is checked, written privately, and only one waits at a time', () => {
   const { r, file } = routes();
-  for (const body of [undefined, {}, { action: 'wipe' }, { action: 'set', address: 52, low: 70, high: 20 }, { action: 'set', address: 'x', low: 1, high: 2 }, { action: 'undo' }, { action: 'set', address: 52, low: 1, high: 200 }]) {
+  for (const body of [undefined, {}, { action: 'wipe' }, { action: 'set', address: 52, low: 70, high: 20 }, { action: 'set', address: 'x', low: 1, high: 2 }, { action: 'undo' }, { action: 'set', address: 52, low: 1, high: 300 }]) {
     assert.equal(r.limitsRequest(body as never).ok, false, JSON.stringify(body));
   }
   assert.equal(existsSync(file), false);

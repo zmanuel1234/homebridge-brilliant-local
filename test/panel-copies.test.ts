@@ -50,7 +50,7 @@ function fakePanel(name: string, up: boolean, fail?: string) {
 test('panel copy: only the five settings, each within its range', () => {
   assert.equal(panelValueProblem('motionLow', 0), null);
   assert.equal(panelValueProblem('dimMax', 1000), null);
-  for (const [k, v] of [['motionLow', 101], ['led', 1001], ['dimMin', 501], ['dimMax', 499], ['dimMax', 1001], ['reboot', 1], ['motionLow', 1.5], ['motionLow', '5'], [undefined, 1]]) assert.ok(panelValueProblem(k, v), `${k}=${v}`);
+  for (const [k, v] of [['motionLow', 256], ['led', 1001], ['dimMin', 501], ['dimMax', 499], ['dimMax', 1001], ['reboot', 1], ['motionLow', 1.5], ['motionLow', '5'], [undefined, 1]]) assert.ok(panelValueProblem(k, v), `${k}=${v}`);
 });
 
 test('panel copy: written to every connected panel by the switch\'s Brilliant name; panels that are down are skipped', async () => {

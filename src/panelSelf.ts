@@ -23,8 +23,8 @@ export const PANEL_SELF_KEYS = ['motionLow', 'motionHigh', 'brightness', 'mediaV
 export type PanelSelfKey = (typeof PANEL_SELF_KEYS)[number];
 
 export const PANEL_SELF_RANGES: Record<PanelSelfKey, { min: number; max: number; label: string }> = {
-  motionLow: { min: 0, max: 100, label: 'motion: no motion below' },
-  motionHigh: { min: 0, max: 100, label: 'motion: motion above' },
+  motionLow: { min: 0, max: 255, label: 'motion: no motion below' },
+  motionHigh: { min: 0, max: 255, label: 'motion: motion above' },
   brightness: { min: 1, max: 15, label: 'screen brightness' },
   mediaVolume: { min: 0, max: 100, label: 'media volume' },
   alertVolume: { min: 0, max: 100, label: 'alert volume' },

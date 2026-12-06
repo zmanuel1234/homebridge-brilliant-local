@@ -9,8 +9,8 @@ export const PANEL_KEYS = ['motionLow', 'motionHigh', 'led', 'dimMin', 'dimMax']
 export type PanelKey = (typeof PANEL_KEYS)[number];
 
 export const PANEL_RANGES: Record<PanelKey, { min: number; max: number; label: string }> = {
-  motionLow: { min: 0, max: 100, label: 'motion: no motion below' },
-  motionHigh: { min: 0, max: 100, label: 'motion: motion above' },
+  motionLow: { min: 0, max: 255, label: 'motion: no motion below' },
+  motionHigh: { min: 0, max: 255, label: 'motion: motion above' },
   led: { min: 0, max: 1000, label: 'status light brightness' },
   dimMin: { min: 0, max: 500, label: 'minimum dim level' },
   dimMax: { min: 500, max: 1000, label: 'maximum dim level' },

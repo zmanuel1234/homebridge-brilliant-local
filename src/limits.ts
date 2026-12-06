@@ -12,7 +12,7 @@
 //                        plugin wasn't there to answer can't be applied hours later
 //
 // Only the two thresholds are ever written (the mesh client refuses everything else), within
-// 0–100 and the one for no motion below the one for motion; a change is read back from the switch, and put back if it didn't take.
+// 0–255 and the one for no motion below the one for motion; a change is read back from the switch, and put back if it didn't take.
 import type { Logging } from 'homebridge';
 import { randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -25,7 +25,7 @@ export const LIMITS_FOLDER = 'brilliant-local';
 export const STATE_FILE = 'sensor-limits.json';
 export const REQUEST_FILE = 'limits-request.json';
 export const MIN_LIMIT = 0;
-export const MAX_LIMIT = 100;
+export const MAX_LIMIT = 255;
 /** How old a request may be when the plugin takes it. */
 /**
  * The text of a request file the page left, or null (none, or not a small plain file, in which

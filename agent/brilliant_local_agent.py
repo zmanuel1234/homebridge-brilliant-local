@@ -554,8 +554,8 @@ SWITCH_PREFIX = 'switch_config:'
 # The only settings that can be written to the panel's stored copy of a mesh switch: which entry
 # holds them (the light's own, or the switch's), the variable, and the allowed range.
 MESH_CONFIG_KEYS = {
-    'motionLow': ('light', 'motion_low_threshold', 0, 100),
-    'motionHigh': ('light', 'motion_high_threshold', 0, 100),
+    'motionLow': ('light', 'motion_low_threshold', 0, 255),
+    'motionHigh': ('light', 'motion_high_threshold', 0, 255),
     'led': ('switch', 'status_light_max_brightness', 0, 1000),
     'dimMin': ('light', 'minimum_dim_level', 0, 500),
     'dimMax': ('light', 'maximum_dim_level', 500, 1000),
@@ -601,8 +601,8 @@ def check_mesh_config(name, key, value):
 # The only settings of the panel itself that can be written: which entry holds them, the variable and
 # the allowed range (the Brilliant app's own scales). Everything else on the panel is refused here.
 OWN_CONFIG_KEYS = {
-    'motionLow': ('faceplate_peripheral', 'pir_motion_detection_low_threshold', 0, 100),
-    'motionHigh': ('faceplate_peripheral', 'pir_motion_detection_high_threshold', 0, 100),
+    'motionLow': ('faceplate_peripheral', 'pir_motion_detection_low_threshold', 0, 255),
+    'motionHigh': ('faceplate_peripheral', 'pir_motion_detection_high_threshold', 0, 255),
     'brightness': ('hardware_peripheral', 'screen_brightness', 1, 15),
     'mediaVolume': ('hardware_peripheral', 'output_volume', 0, 100),
     'alertVolume': ('hardware_peripheral', 'alert_volume', 0, 100),

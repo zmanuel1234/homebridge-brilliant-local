@@ -262,7 +262,7 @@ test('messages: only five properties can ever be written, each within its own ra
     assert.throws(() => msg.propertySet(dangerous, 1), /not allowed/, `0x${dangerous.toString(16)}`);
   }
   assert.deepEqual([...msg.WRITABLE_PROPERTIES].sort((a, b) => a - b), [0x05, 0x06, 0x07, 0x20, 0x50]);
-  assert.throws(() => msg.propertySet(0x05, 101), RangeError);
+  assert.throws(() => msg.propertySet(0x05, 256), RangeError);
   assert.throws(() => msg.propertySet(0x07, 1001), RangeError);
   assert.throws(() => msg.propertySet(0x20, 0), RangeError);
   assert.throws(() => msg.propertySet(0x50, 10), RangeError);
