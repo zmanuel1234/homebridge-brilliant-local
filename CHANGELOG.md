@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.68 - 2026-12-06
+
+- **A panel's own motion thresholds are in the switches' table on Sensors & tuning.** "No motion below" and "Motion above" were in "The panels' own settings" card; they are now a row per panel in the same table as the switches' (the panel's row has no status light), with its own Apply. The card keeps screen brightness and volumes.
+
 ## 0.2.0-beta.67 - 2026-12-06
 
 - **The Details tab shows which plugin release each panel's agent came from.** The installer (the Setup tab and `install-panel-agent.sh`) puts the plugin's release number into the agent, and the agent reports it. Next to each panel on Details you see "agent 0.2.0-beta.67", and, when the plugin is newer, the plugin's version beside it. An agent installed before this release shows "version not reported": **install the agent again on each panel** (Setup tab) once to get a version shown.

@@ -775,6 +775,55 @@
       }
       tbody.append(el('tr', {}, line));
     }
+    // The panels' own motion sensors share this table: the same two thresholds, written to the panel itself.
+    for (const p of panels) {
+      if (!p.details) continue;
+      const now = panelSelfNow(p.name, p.details, p.read);
+      if (now.motionLow === null || now.motionHigh === null) continue;
+      const lowId = p.name + ':motionLow';
+      const highId = p.name + ':motionHigh';
+      const pfield = (id, value, label) => el('input', { type: 'number', min: 0, max: 100, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', 'aria-label': p.name + ': ' + label, value: selfEdits.has(id) ? selfEdits.get(id) : String(value) });
+      const plow = pfield(lowId, now.motionLow, 'No motion below');
+      const phigh = pfield(highId, now.motionHigh, 'Motion above');
+      const papply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
+      const phint = el('div', { class: 'small text-danger' });
+      const pstate = () => {
+        const l = whole(plow.value);
+        const h = whole(phigh.value);
+        const changed = l !== now.motionLow || h !== now.motionHigh;
+        return { l, h, changed, ok: changed && limitsOk(l, h) };
+      };
+      const psync = () => {
+        const st = pstate();
+        if (plow.value !== String(now.motionLow)) selfEdits.set(lowId, plow.value); else selfEdits.delete(lowId);
+        if (phigh.value !== String(now.motionHigh)) selfEdits.set(highId, phigh.value); else selfEdits.delete(highId);
+        papply.disabled = busy || selfBusy || !st.ok;
+        phint.textContent = st.changed && !st.ok ? 'No motion below must be a whole number below Motion above (0 to 100).' : '';
+      };
+      plow.addEventListener('input', psync);
+      phigh.addEventListener('input', psync);
+      papply.addEventListener('click', async () => {
+        const st = pstate();
+        selfClearSays(p.name);
+        // One at a time, in the order that keeps "no motion below" under "motion above" at every step.
+        const order = st.h >= now.motionHigh ? [['motionHigh', st.h, now.motionHigh], ['motionLow', st.l, now.motionLow]] : [['motionLow', st.l, now.motionLow], ['motionHigh', st.h, now.motionHigh]];
+        let first = true;
+        for (const [key, value, was] of order) {
+          if (value === was) continue;
+          if (!first) await sleep(PAUSE_BETWEEN_WRITES_MS);
+          first = false;
+          await selfChange(p.name, key, value);
+        }
+        renderLimits();
+      });
+      psync();
+      const pname = el('td', {}, el('div', { text: p.name }), el('div', { class: 'small bl-muted', text: "the panel's own motion sensor" }), phint);
+      for (const k of ['motionLow', 'motionHigh']) {
+        const said = selfSays.get(p.name + ':' + k);
+        if (said) pname.append(el('div', { class: 'small alert alert-' + (said.ok ? 'success' : 'danger'), role: 'status', text: said.text }));
+      }
+      tbody.append(el('tr', {}, pname, el('td', {}, plow), el('td', {}, phigh), el('td', { class: 'bl-muted', text: '–' }), el('td', {}, papply)));
+    }
     box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
       el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), el('th', { text: 'No motion below' }), el('th', { text: 'Motion above' }),
         el('th', { text: 'Status light brightness' }), el('th', {}))), tbody)));
@@ -834,6 +883,7 @@
     selfClearSays(panel);
     selfSays.set(id, { ok: true, text: 'Changing…' });
     renderDetails();
+    renderLimits();
     try {
       const sent = await ask('/panel-self-request', key.indexOf('mute') === 0 ? { panel, action: 'mute', on: value, which: key === 'muteMedia' ? 'media' : key === 'muteAlert' ? 'alert' : 'all', was: was || {} } : { panel, key, value });
       if (!sent.ok) {
@@ -870,6 +920,7 @@
     } finally {
       selfBusy = false;
       renderDetails();
+      renderLimits();
     }
     if (selfSays.get(id) && selfSays.get(id).ok) await loadDetailsAfterChange();
   }
@@ -922,16 +973,21 @@
 
   // The panel's own settings that can be changed: its motion thresholds, screen brightness, volumes. One row each,
   // with what the panel shows now; the plugin checks the range, reads back, and puts the old value back if it did not take.
-  function drawPanelSelf(name, d, read) {
+  // What the panel shows now for its own settings; a change that took shows at once, and once the panel has been read again, what it says is shown.
+  function panelSelfNow(name, d, read) {
     const now = edits.panelSelfValues(d);
-    // A change that took shows at once; once the panel has been read again, what it says is shown.
     for (const r of edits.PANEL_SELF) {
       const kept = selfShown.get(name + ':' + r.key);
       if (!kept) continue;
       if (edits.selfShownCurrent(kept, read)) now[r.key] = kept.value;
       else selfShown.delete(name + ':' + r.key);
     }
-    const shown = edits.PANEL_SELF.filter((r) => now[r.key] !== null);
+    return now;
+  }
+  function drawPanelSelf(name, d, read) {
+    const now = panelSelfNow(name, d, read);
+    // The panel's motion thresholds are in the switches' table on the same tab; the rest are here.
+    const shown = edits.PANEL_SELF.filter((r) => now[r.key] !== null && r.key !== 'motionLow' && r.key !== 'motionHigh');
     if (!shown.length) return el('p', { class: 'small bl-muted', text: "This panel's own settings weren't shown (install its agent again on the Setup tab to see and change them)." });
     const box = el('div', { class: 'mb-2' }, el('p', { class: 'small bl-muted mb-1', text: 'Change the panel itself. It is read back after the change, and the old value is put back if it did not take. Changes can take a few seconds to show in the Brilliant app.' }));
     const body = el('tbody');

@@ -367,9 +367,10 @@ minute is dropped, never done later.
 
 ### Sensors & tuning tab: the panels' own settings
 
+A panel's own **motion thresholds** (the app's "Motion Sensitivity" screen, 0 to 100, no motion below must stay under motion above) are a row of the switches' table above, one row per panel, written to the panel itself.
+
 Below the dim levels, the **Sensors & tuning** tab has a card, **The panels' own settings**, with a short list of settings of each panel itself that
-can be changed from the page (the **Details** tab only reads and changes nothing): its **motion thresholds** (the app's "Motion Sensitivity" screen, 0 to 100,
-the one for no motion must stay below the one for motion), **screen brightness** (1 to 15, "Display
+can be changed from the page (the **Details** tab only reads and changes nothing): **screen brightness** (1 to 15, "Display
 Settings"), **media volume** and **alert volume** (0 to 100, "Audio Settings"). Type a
 value and press **Apply**: the panel's agent writes it, reads it back, and puts the old value back if it didn't
 take. The agent changes nothing else on the panel (reboot, reset, Wi-Fi, updates and the wiring settings of
