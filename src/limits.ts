@@ -494,6 +494,16 @@ export class SensorLimits {
       const copy = await this.o.copies(entry.address, target.low, target.high);
       result = { ok: copy.ok, message: `${base} ${copy.ok ? '' : 'The switch was changed. '}${copy.message}`.trim() };
     }
+    // A companion changed by hand while mirroring is on is put back to its source's values by the next check: say so.
+    if (!matching) {
+      const owner = (this.o.mirror ?? []).find((g) => g.followers.includes(entry.address));
+      const source = owner && this.state.sensors.find((e) => e.address === owner.source);
+      if (source && source.low !== null && source.high !== null && (source.low !== target.low || source.high !== target.high)) {
+        const notice = `"${entry.name}" follows "${source.name}" (${source.low} / ${source.high}), so the hourly check will put it back; to keep different values, turn off "Keep a companion's motion sensitivity the same as its light's switch" in the settings.`;
+        this.o.log.info(`Mesh: ${notice}`);
+        result = { ...result, message: `${result.message} ${notice}`.trim() };
+      }
+    }
     // The switch with the light is the golden source: its companions get the same thresholds.
     const group = (this.o.mirror ?? []).find((g) => g.source === entry.address);
     if (group) {
@@ -530,7 +540,7 @@ export class SensorLimits {
       const source = this.state.sensors.find((e) => e.address === group.source);
       if (!source || source.low === null || source.high === null || limitsProblem(source.low, source.high)) continue;
       const done = await this.followers(group, { low: source.low, high: source.high });
-      if (done) this.o.log.info(`Mesh: "${source.name}" has the motion thresholds ${source.low}/${source.high}: ${done.message}`);
+      if (done) this.o.log.info(`Mesh: "${source.name}" has the motion thresholds ${source.low}/${source.high}: ${done.message} (companion mirroring is on; switch it off in the settings to keep different values)`);
     }
     this.save();
   }
