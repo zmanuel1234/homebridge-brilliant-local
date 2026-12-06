@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.74 - 2026-12-06
+
+- **A tickbox for the name word.** At the top of the settings, "Add the word below to the names" turns the word ("Test") on or off without deleting it; the word's field shows while it is ticked. A word already set stays on until you untick it.
+
 ## 0.2.0-beta.73 - 2026-12-06
 
 - **The panels' own lights are in the dim levels list.** Each panel keeps a lowest and a highest dim level for its own wired lights too (on a probe of a Living Room panel: all four lights, both settable). They are listed under their panel's name, below the switches, with the same fields and Apply, and no need for "Keep the panels in step with the switches". **Install the agent again on each panel** (Setup tab, Reinstall agent): the agent gets a new write, limited to the lowest and highest dim level of one of the panel's own dimmable lights (0 to 500 and 500 to 1000), checked on the agent as well as in the plugin; the lowest must stay below the highest, the change is read back, and the old value is put back if it did not take. An older agent shows no rows for the panel's lights.

@@ -71,6 +71,10 @@ test('settings: the name suffix is read at the top, trimmed to 20 characters, an
   assert.equal(settings.mesh.nameSuffix, 'Test');
   assert.equal(parseSettings({ nameSuffix: 'x'.repeat(40) }).settings.nameSuffix.length, 20);
   assert.equal(parseSettings({}).settings.nameSuffix, '');
+  // The tickbox: off adds nothing but keeps the word in the settings; on, or never touched, adds it.
+  assert.equal(parseSettings({ nameSuffix: 'Test', nameSuffixOn: false, mesh: { keysFile: '/k' } }).settings.mesh.nameSuffix, '');
+  assert.equal(parseSettings({ nameSuffix: 'Test', nameSuffixOn: true }).settings.nameSuffix, 'Test');
+  assert.equal(parseSettings({ nameSuffix: 'Test', nameSuffixOn: 'no' }).settings.nameSuffix, 'Test', 'only a real false turns it off');
 });
 
 test('settings: switches to hide, a motion sensor for every switch, and turning the keys file\'s list off', () => {

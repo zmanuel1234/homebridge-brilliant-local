@@ -19,8 +19,14 @@
         "default": "Brilliant Local",
         "description": "Shown in the Homebridge log."
       },
+      "nameSuffixOn": {
+        "title": "Add the word below to the names",
+        "description": "Untick to go back to the plain names; the word is kept, so you can tick it again.",
+        "type": "boolean",
+        "default": true
+      },
       "nameSuffix": {
-        "title": "Add to the names (for example Test)",
+        "title": "The word to add (for example Test)",
         "description": "Put after the names taken from the keys file and the panels' motion sensors: a light is called \"Hallway Light Test\" and its motion sensor \"Hallway Light Motion Test\". Names you type in the lists are kept as typed. Leave empty to add nothing.",
         "type": "string",
         "maxLength": 20,
@@ -352,7 +358,13 @@
   },
   "footerDisplay": "Problems? [Open an issue](https://github.com/zmanuel1234/homebridge-brilliant-local/issues).",
   "layout": [
-    "nameSuffix",
+    "nameSuffixOn",
+    {
+      "key": "nameSuffix",
+      "condition": {
+        "functionBody": "return model.nameSuffixOn !== false;"
+      }
+    },
     {
       "type": "fieldset",
       "title": "Brilliant switches (Bluetooth mesh)",
