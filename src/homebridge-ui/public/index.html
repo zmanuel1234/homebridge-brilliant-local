@@ -107,10 +107,10 @@
       </div>
       <p class="small bl-muted mb-1">For each panel:</p>
       <ol class="small bl-muted mb-2">
-        <li>Turn on <strong>Root SSH</strong> for it (on the panel: Settings → Advanced Settings → Root SSH Login).</li>
-        <li>Enter its root password (the one Brilliant emails, or the one you set) and press <strong>Set up</strong>. The first panel also reads your switches.</li>
+        <li>Turn on <strong>Root SSH</strong> for it (on the panel: Settings → Advanced Settings → Root SSH Login). Brilliant permanently notes that Root SSH was on, which may affect support or warranty; it is needed only for the one-time read and the agent install.</li>
+        <li>Enter its root password (the one Brilliant emails, or the one you set) and press the button under <strong>Options</strong> (it says <em>Read switches and install agent</em>, or just one of them, matching the ticks). The first panel also reads your switches.</li>
         <li>Turn Root SSH off again.</li>
-        <li>Press <strong>Save</strong> at the bottom, then go on to step 4.</li>
+        <li>Check the names in step 3, then press <strong>Save</strong> at the bottom.</li>
       </ol>
       <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
         <button id="bl-find" type="button" class="btn btn-primary btn-sm m-0">Find panels</button>
@@ -146,7 +146,7 @@
     <!-- A backup of what can't be re-created -->
     <div class="bl-step">
       <h6 class="mb-1">Backup</h6>
-      <p class="small bl-muted mb-2">One file with the mesh keys, these settings (with the panels' tokens) and each panel's identity, locked with a passphrase. Keep the passphrase: without it the backup can't be opened. To restore, use the command in the README (Homebridge stopped).</p>
+      <p class="small bl-muted mb-2">One file with the mesh keys, these settings (with the panels' tokens) and each panel's identity, locked with a passphrase. Keep the passphrase: without it the backup can't be opened. The file holds secrets, so keep it off this computer and don't share it. To restore, use the command in the README (Homebridge stopped).</p>
       <div class="d-flex flex-wrap align-items-center gap-2">
         <input id="bl-backup-pass" type="password" autocomplete="new-password" class="form-control form-control-sm" style="width: 12rem" placeholder="Passphrase (8+ characters)">
         <input id="bl-backup-pass2" type="password" autocomplete="new-password" class="form-control form-control-sm" style="width: 12rem" placeholder="Passphrase again">
@@ -180,7 +180,7 @@
     <h5 class="card-title mb-1">Sensors &amp; tuning</h5>
     <p class="small bl-muted mb-1">Each switch's motion sensor reports <strong>motion</strong> when its level rises above <strong>Motion above</strong>,
       and <strong>no motion</strong> when it falls below <strong>No motion below</strong>. A higher <em>Motion above</em> makes a sensor less
-      sensitive. The numbers go from 0 to 255: the Brilliant app shows 0 to 100, but some switches read higher than that, so these can be set higher to make them less sensitive. <strong>Try one switch at a time.</strong></p>
+      sensitive. The numbers go from 0 to 255: the Brilliant app shows 0 to 100, but some switches read higher than that, so these can be set higher to make them less sensitive. <strong>Try one switch at a time.</strong> Applying writes to the switch right away and there is no Undo, so note the old values first.</p>
     <details class="small bl-muted mb-2">
       <summary>How it works</summary>
       <ul class="mb-0">

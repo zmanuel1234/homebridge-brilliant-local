@@ -9,7 +9,7 @@
 //   panel-self-request.json  the page writes it, the plugin takes it (and deletes it); one older
 //                            than a minute is dropped
 import type { Logging } from 'homebridge';
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REQUEST_MAX_AGE_MS, takeRequestText, writePrivate } from './limits.js';
@@ -223,12 +223,20 @@ export class PanelSelf {
     const text = takeRequestText(this.requestFile);
     if (text === null) return;
     const req = parsePanelSelfRequest(text, this.now());
-    try {
-      rmSync(this.requestFile, { force: true });
-    } catch {
+    if (!req) {
+      this.o.log.debug("Panel settings: dropped an old or invalid request from the settings page.");
+      // Said to the page when it can tell which request it was, so it doesn't wait for nothing.
+      try {
+        const id = (JSON.parse(text) as { id?: unknown }).id;
+        if (typeof id === 'string' && ID.test(id)) {
+          this.state.result = { id, ok: false, message: 'That request was too old or not valid, so it was dropped. Try again.', at: this.iso(), panel: '', key: '' };
+          this.save();
+        }
+      } catch {
+        // not even JSON
+      }
       return;
     }
-    if (!req) return;
     this.busy = true;
     void this.change(req).finally(() => {
       this.busy = false;

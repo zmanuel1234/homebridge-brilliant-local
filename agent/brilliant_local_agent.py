@@ -1450,8 +1450,12 @@ def main(argv=None):
     ap.add_argument('--token-file', default='/var/brilliant-local-agent/token')
     ap.add_argument('--allow', action='append', default=[], metavar='ADDRESS',
                     help='only this address may connect (repeatable; the installer sets the Homebridge computer)')
+    ap.add_argument('--allow-any', action='store_true',
+                    help='let any address connect (not recommended: the traffic is signed but not encrypted; the installer never sets this)')
     ap.add_argument('--fake-bus', action='store_true', help='a simulated panel, for tests')
     args = ap.parse_args(argv)
+    if not args.allow and not args.allow_any and not args.fake_bus:
+        ap.error('--allow ADDRESS is needed (the Homebridge computer; the installer sets it), or --allow-any to let any address connect')
     for a in args.allow:
         try:
             ipaddress.ip_address(a)

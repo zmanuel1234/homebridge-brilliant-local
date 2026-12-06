@@ -2,12 +2,12 @@
 // them (read back, put back when it doesn't take), the request file, and the page's routes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Logging } from 'homebridge';
 import { MeshClient, RefusedTargetError } from '../src/mesh/client.js';
-import { LIMITS_FOLDER, REQUEST_FILE, STATE_FILE, SensorLimits, limitsProblem, parseRequest, type LimitsState, type SensorLimitsOptions } from '../src/limits.js';
+import { LIMITS_FOLDER, REQUEST_FILE, STATE_FILE, SensorLimits, limitsProblem, parseRequest, postRequest, takeRequestText, type LimitsState, type SensorLimitsOptions } from '../src/limits.js';
 import { SetupRoutes, type Deps } from '../src/homebridge-ui/routes.js';
 import { SimulatedMesh } from './helpers/simulated-mesh.js';
 
@@ -424,4 +424,31 @@ test('limits: a companion changed in the Brilliant app is put right by the hourl
   await alone.limits.refresh();
   alone.limits.stop();
   assert.deepEqual([other.properties![0x05], other.properties![0x06]], [25, 63]);
+});
+
+test('request files: one is moved aside before it is read, so a new one is never lost; posting is one at a time', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'req-'));
+  const file = join(dir, 'request.json');
+  assert.equal(takeRequestText(file), null, 'none waiting');
+  postRequest(file, '{"id":"a"}');
+  assert.throws(() => postRequest(file, '{"id":"b"}'), /Another request is still waiting/);
+  assert.equal(readFileSync(file, 'utf8'), '{"id":"a"}', 'the first request is untouched');
+  assert.equal(takeRequestText(file), '{"id":"a"}');
+  assert.equal(existsSync(file), false, 'taken');
+  assert.deepEqual(readdirSync(dir), [], 'nothing left behind');
+  // A request written after the first was taken is a new file, and is taken in its turn.
+  postRequest(file, '{"id":"c"}');
+  assert.equal(takeRequestText(file), '{"id":"c"}');
+  // An old request waiting is replaced; one that may be replaced is too.
+  writeFileSync(file, '{"id":"old"}');
+  utimesSync(file, new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
+  postRequest(file, '{"id":"d"}');
+  assert.equal(takeRequestText(file), '{"id":"d"}');
+  postRequest(file, '{"id":"e"}');
+  postRequest(file, '{"id":"f"}', () => true);
+  assert.equal(takeRequestText(file), '{"id":"f"}');
+  // Something that is not a plain small file is removed, and nothing is read from it.
+  writeFileSync(file, 'x'.repeat(5000));
+  assert.equal(takeRequestText(file), null);
+  assert.deepEqual(readdirSync(dir), []);
 });

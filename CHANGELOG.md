@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.0-beta.87 - 2026-12-06
+
+- **A request from the settings page can no longer be lost or overwritten.** The plugin used to read the page's request file and then delete it, so a request written in between was thrown away unseen; and the "one at a time" check and the write were two steps, so two browser tabs could overwrite each other. The plugin now moves the file aside in one step before reading it, and the page leaves its request with an exclusive create (the second tab gets "Another request is still waiting"). Plugin only: nothing to do on the panels.
+- **The panel agent refuses to start without an allow-list.** Started with no `--allow`, it used to let any address connect (its traffic is signed but not encrypted). It now stops with a message unless `--allow ADDRESS` or an explicit `--allow-any` is given. The installer always sets `--allow`, so a panel installed from the Setup tab keeps working unchanged; the new check only takes effect when you **Reinstall agent** on a panel (optional).
+
+## 0.2.0-beta.86 - 2026-12-06
+
+- **A dropped panel-settings request is now answered.** When the plugin threw away an old or invalid request for a panel's own settings (motion thresholds, screen brightness, volumes), the page waited 90 seconds and then said the plugin hadn't answered. It now says at once that the request was too old or not valid, as the switch thresholds already did.
+- Tests: the 0 to 255 motion thresholds are checked at 254, 255 and 256 (plugin, panel copy, panel's own settings), and one test checks that the plugin, the page and the panel agent agree on the range.
+
+## 0.2.0-beta.85 - 2026-12-06
+
+Documentation and wording only (no behaviour change). **Upgrade notes:** none.
+
+- The README now says up front what you need (a panel is required even for switches only, Linux with Bluetooth, Homebridge 2), lists everything the settings page can write (thresholds, status light, experimental dim levels, panel screen brightness and volumes), has a short dim-levels section, says the thresholds go to 255 and that there is no Undo, and defines "Read my switches".
+- The Setup page warns about Root SSH and the agent where you act, names the real button, and the Backup card says to keep the file off the Homebridge computer. The name-word hint says changing it renames accessories in Home.
+- Schema descriptions: the radio service and keys file are named as prerequisites, the adapter choices are explained, the motion-rules doc is a real link, "Sensors tab" is "Sensors & tuning tab".
+
 ## 0.2.0-beta.84 - 2026-12-06
 
 - **Motion thresholds can go above 100 (up to 255).** The downstairs switches read motion levels up to 255, so "Motion above" at 100 could never filter their false triggers. The Sensors & tuning table, the plugin's checks, the panel copy and the panel agent now all accept 0 to 255 (lower still below upper; every change is still read back and put back if it didn't take). The Brilliant app shows 0 to 100, so a value above 100 may look odd there. **Try one switch first** (change it, watch the log, Undo if needed). **Install the agent again on each panel** (Setup tab, Reinstall agent) so a panel's own copy accepts the higher values too.
