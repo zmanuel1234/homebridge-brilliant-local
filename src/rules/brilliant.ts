@@ -44,16 +44,18 @@ function recordsFrom(panels: ReadonlyArray<PanelRead>): LightMotionEntry[] {
 
 export function brilliantMotionFor(
   panels: ReadonlyArray<PanelRead>,
-  devices: ReadonlyArray<{ address: number; brilliant?: string | null }>,
+  devices: ReadonlyArray<{ address: number; brilliant?: string | null; companion?: boolean }>,
 ): Map<number, BrilliantMotion> {
   const out = new Map<number, BrilliantMotion>();
   // A panel's own lights are not mesh lights: they can't be any of the plugin's lights, and never make those unknown.
   const records = recordsFrom(panels).filter((r) => !r.panelLight);
   if (!records.length) return out;
   if (records.some((r) => r.unreadable && !r.host)) return out;
+  // A companion hosts no light and Brilliant names it after the light it forwards to, so it never makes that name ambiguous.
+  const hosts = devices.filter((d) => !d.companion);
   const count = new Map<string, number>();
-  for (const d of devices) if (d.brilliant) count.set(norm(d.brilliant), (count.get(norm(d.brilliant)) ?? 0) + 1);
-  for (const d of devices) {
+  for (const d of hosts) if (d.brilliant) count.set(norm(d.brilliant), (count.get(norm(d.brilliant)) ?? 0) + 1);
+  for (const d of hosts) {
     if (!d.brilliant || count.get(norm(d.brilliant)) !== 1) continue;
     const mine = records.filter((r) => r.host && norm(r.host) === norm(d.brilliant ?? ''));
     if (!mine.length) continue;

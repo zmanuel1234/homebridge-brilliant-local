@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.69 - 2026-12-06
+
+- **A companion switch named after its light no longer makes the light "can't tell" for Brilliant's own motion lighting.** Brilliant gives a companion the name of the light it forwards to ("Hallway Ceiling Lights" on the switch that carries the light and on its companion), and the plugin treated two switches with one name as unclear, so neither was matched. Companions host no light, so only switches with a light are counted. Two lights with one name are still unclear.
+
 ## 0.2.0-beta.68 - 2026-12-06
 
 - **A panel's own motion thresholds are in the switches' table on Sensors & tuning.** "No motion below" and "Motion above" were in "The panels' own settings" card; they are now a row per panel in the same table as the switches' (the panel's row has no status light), with its own Apply. The card keeps screen brightness and volumes.
