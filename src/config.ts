@@ -230,7 +230,8 @@ function panels(raw: unknown, errors: string[]): PanelsSettings {
 export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
   const errors: string[] = [];
   const name = text(raw.name) ?? DEFAULT_NAME;
-  const nameSuffix = (text(raw.nameSuffix) ?? '').slice(0, 20);
+  // The word stays in the settings when the tickbox is off, so it can be turned back on; only an explicit false turns it off.
+  const nameSuffix = raw.nameSuffixOn === false ? '' : (text(raw.nameSuffix) ?? '').slice(0, 20);
 
   let mesh: MeshSettings = {
     enabled: false,
