@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0-beta.64 - 2026-12-06
+
+- **The Setup tab now ends with "Add it to Home".** It gives the child-bridge and QR code steps and the restart click path; before, they were only in the README, after the Setup tab had finished.
+- **First-time setup in the README.** Supported systems are stated (Raspberry Pi OS / Debian with systemd; not Docker, Windows, macOS or HOOBS), Root SSH on one panel is listed as a requirement for the switches too, a short "Words used here" explains switch, companion, panel agent, radio helper, keys file and mesh address, and the section numbers that disagreed with the Setup tab are gone.
+- **Troubleshooting covers setup and rules:** Find panels finds nothing, can't log in, "identity changed", the radio badge stays red, no lights in Home, rules not switching, and "No record from any panel" after a rename. A new "Removing everything" section says how to go back to Brilliant's own HomeKit bridge.
+- **Motion rules moved up in the README** (it was after Credits) and is in the Contents.
+- **Settings names:** "Brilliant switches" (not "Mesh switches"), "Panel id (advanced)", and the rule mode in the docs reads as in the form.
+
 ## 0.2.0-beta.63 - 2026-12-06
 
 - **A switch renamed in the Brilliant app is no longer a silent "No record from any panel".** When the panels use switch names the plugin doesn't know, the Rules tab lists them and says to read the panels again on the Setup tab.

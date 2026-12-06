@@ -29,6 +29,7 @@ experimental.
 - [What the plugin can change](#what-the-plugin-can-change)
 - [Requirements](#requirements)
 - [Setup](#setup)
+- [Motion rules](#motion-rules-experimental)
 - [How it works](#how-it-works)
 - [Troubleshooting](#troubleshooting)
 - [Updates and compatibility](#updates-and-compatibility)
@@ -55,7 +56,7 @@ The plugin does as little as possible. Everything it can change, and what has to
 
 | Where | What it can do from the Home app | Needs |
 |---|---|---|
-| Brilliant switches | Turn a light on or off, set its brightness | The mesh switches turned on in the settings, the radio helper running and the mesh keys |
+| Brilliant switches | Turn a light on or off, set its brightness | The Brilliant switches turned on in the settings, the radio helper running and the mesh keys |
 | Panel lights | Turn a panel's own light on or off, set its brightness | The panels turned on in the settings and the agent installed on that panel |
 
 It never changes a switch's or a panel's settings. Writing any switch setting except the two
@@ -81,12 +82,16 @@ Turning things on takes three things that need care:
 - For the switches: Linux with Python 3.9 or later and a Bluetooth 4.2 or later radio (a
   Raspberry Pi 4's built-in one works), within range of at least one switch. Nothing else on the
   computer should be using Bluetooth advertising.
-- For the panels: Root SSH on each panel for the install, and a fixed address for each panel (a
-  DHCP reservation).
+- Supported: Raspberry Pi OS or another Debian-based Linux with systemd, with Homebridge installed the
+  usual way (the Homebridge UI's own installer or `hb-service`). **Not supported:** Docker, Windows, macOS
+  and HOOBS: the Bluetooth radio runs as a systemd service the plugin can't install there.
+- Root SSH on **one panel, once**, even if you only want the switches: the mesh keys are read from a panel.
+  For the panels' own lights, Root SSH on each panel for the install and a fixed address for each (a DHCP
+  reservation).
 
 ## Setup
 
-### 1. Install the plugin
+### Install the plugin
 
 In the Homebridge UI, search **Plugins** for `homebridge-brilliant-local` and install it. Or run:
 
@@ -95,7 +100,17 @@ npm install -g homebridge-brilliant-local
 ```
 
 Updates come through the Homebridge UI like any plugin's. If an update changed the radio helper,
-the **Setup** tab says so and shows the command to update its service (section 2).
+the **Setup** tab says so and shows the command to update its service (see *The radio helper*, below).
+
+### Words used here
+
+- **Switch:** a Brilliant wall switch. **Companion:** a switch that only forwards its touches to another
+  switch and has no light of its own.
+- **Panel:** a Brilliant control panel. **Panel agent:** a small program the plugin installs on a panel to
+  reach the panel's own lights. **Radio helper:** the service on the Homebridge computer that talks to the
+  switches over Bluetooth.
+- **Keys file:** a private file with your mesh's keys and the list of your switches, read once from a panel.
+  **Mesh address:** a number that identifies a switch (or the plugin) on the Bluetooth mesh.
 
 ### The settings page does the rest
 
@@ -103,12 +118,12 @@ Open the plugin's settings in the Homebridge UI. They have five tabs, all follow
 light or dark theme: **Setup** (the guided steps below), **Sensors & tuning**, **Rules** (motion
 lighting, experimental), **Details** (read only) and **Settings** (every setting, in the
 usual form). The page opens on **Setup** until something is set up, then on **Settings**. The
-**Setup** tab does sections 2 to 4 below for you, without a terminal apart from one command to
+**Setup** tab does *The radio helper*, *The keys file* and *The panel agent* (below) for you, without a terminal apart from one command to
 copy for the radio service:
 
-1. **Bluetooth radio** (section 2): shows whether the radio service runs; if not, the command to
+1. **Bluetooth radio**: shows whether the radio service runs; if not, the command to
    install it, with a Copy button, for the Homebridge UI's Terminal.
-2. **Panels** (sections 3 and 4): **Find panels** lists the panels on your network (by their own
+2. **Panels**: **Find panels** lists the panels on your network (by their own
    announcements). For each one, turn on Root SSH in the Brilliant app, enter the panel's root
    password (the one Brilliant emails, or one you set) and press **Set up**: one login reads your
    switches and their keys (the first time) into a private keys file in Homebridge's storage
@@ -135,10 +150,10 @@ saved password* deletes it. A panel with a kept password shows the box ticked; u
 password again forgets the kept one. It is used only for a panel whose identity is already known and unchanged.
 Note that Homebridge's own backups include that storage folder (the keys file too). Everything the card fills in is
 on the **Settings** tab, where you can change it. **Nothing is saved until you press
-Save**; then go on with section 5's last step (the child bridge). Sections 2 to 4 below are the
+Save**; then do the last step below (put the plugin on its own child bridge and add it to Home). The sections after this one are the
 same thing by hand.
 
-### 2. Switches: the radio helper (once)
+### The radio helper (once)
 
 The plugin talks to the switches through a small service, `brilliant-mesh-radio`, that owns the
 Bluetooth adapter. It comes with the plugin. Install its service once, after the plugin: the
@@ -169,7 +184,7 @@ Setup tab lists the adapters it finds. If a USB adapter ever hangs (the kernel l
 Raspberry Pi OS as is; use the Pi's black USB 2.0 ports, which are farther from the USB 3.0
 ports' radio noise.
 
-### 3. Switches: the keys file
+### The keys file
 
 A small private JSON file kept outside the plugin, so updates never touch it. It holds the mesh
 keys and the list of your switches. [`tools/extract-mesh.py`](tools/extract-mesh.py), which
@@ -236,7 +251,7 @@ seen, so they would ignore the plugin until it counts past them. The file:
 | `iv_index` | The mesh's current IV index |
 | `devices` | The switches: `address`, `name` (in the Brilliant app) and `role` (`light` or `companion`). Optional: without it, list the lights in the settings. |
 
-### 4. Panels: the agent (experimental, once per panel)
+### The panel agent (experimental, once per panel)
 
 A panel's own wired lights aren't on the mesh, so the plugin reaches them through a small agent
 installed on the panel. It talks to the panel's internal message bus the way Brilliant's own
@@ -256,7 +271,7 @@ services do.
   the same). `--uninstall <address>` removes it.
 - The agent also turns off the panel's Wi-Fi power saving, which drops incoming packets.
 
-### 5. Settings
+### Settings, and adding the plugin to Home
 
 Set it up in the plugin's settings in the Homebridge UI (the Setup tab fills in most of it), or
 add a platform block to config.json. Then, the first time, put the plugin on its own child bridge
@@ -269,8 +284,17 @@ and add that bridge to the Home app:
    app, **+ → Add Accessory**, and scan it. The lights and motion sensors appear, ready to put in
    rooms.
 
-Later changes in the settings only need the child bridge restarted (its menu on the plugin's
-card), not a new pairing.
+Later changes in the settings only need the child bridge restarted (in the Homebridge UI: **Plugins**,
+the plugin's card, the three dots, **Restart**), not a new pairing.
+
+### Removing everything
+
+To go back to Brilliant's own HomeKit bridge: remove the plugin's child bridge accessory in Home, uninstall
+the plugin in the Homebridge UI, and remove the radio service with
+`sudo systemctl disable --now brilliant-mesh-radio && sudo rm /etc/systemd/system/brilliant-mesh-radio.service && sudo rm -r /usr/local/lib/brilliant-mesh && sudo systemctl daemon-reload`.
+For each panel, remove its agent from the Setup tab (or `--uninstall <address>`). Your Brilliant app and panels
+are untouched by the plugin otherwise; the keys file and backups stay in `brilliant-local/` in Homebridge's
+storage folder until you delete them.
 
 ```json
 {
@@ -404,6 +428,16 @@ never read above the threshold for motion marked (a level can rise above it and 
 two readings a second apart). The level is the switch's property `0x0b`, taken to be its motion level (its values move
 as someone walks past). Turn the setting off when you're done.
 
+## Motion rules (experimental)
+
+Switch a light on when a motion sensor sees someone, and off after a quiet time, all inside the
+plugin. In the settings, turn on **Motion rules (experimental)** and add a rule per light: its
+sensors, when (always, sunset to sunrise, or between two times), brightness, and the quiet time.
+Nothing happens until you do, and a light someone switched on by hand is left alone. Turn Brilliant's
+own motion lighting off for those lights first. Start with one light. Rules you save take effect
+within a few seconds, without restarting the plugin (other settings still need a restart). What the rules promise, how
+sunset and sunrise are worked out, and what they can't do are in [docs/motion-rules.md](docs/motion-rules.md).
+
 ## How it works
 
 **Switches.**
@@ -461,6 +495,13 @@ Home app so each light appears once.
 
 | What you see | Check |
 | --- | --- |
+| **Find panels** finds nothing | The panel and the Homebridge computer must be on the same network; add the panel by its address instead |
+| The panel setup says it can't log in | Root SSH is on for that panel (Brilliant app: Settings → Advanced Settings → Root SSH Login) and the root password is the one Brilliant emailed or you set there |
+| "The panel's identity changed" | Normal after a panel software update: click again to go on |
+| The radio badge stays red after the command | The command's output says why. It needs `sudo`; if the Homebridge UI's Terminal asks for a password it doesn't have, run the command over SSH as a user with sudo |
+| The Setup tab finished but there are no lights in Home | Put the plugin on its own child bridge, restart Homebridge and add that bridge in Home (below) |
+| Rules don't switch a light | Is **Preview only** ticked on the rule? Is Brilliant's own motion lighting still on for that light? Is a light you switched on by hand being left alone, as intended? |
+| The Rules tab says "No record from any panel" for a switch | The switch was renamed in the Brilliant app: read the panels again on the Setup tab so the plugin learns the new name |
 | Every switch is **No Response** | `systemctl status brilliant-mesh-radio`; the Homebridge log says "radio helper unavailable" with the reason |
 | "the keys file … doesn't exist" or "can't read" | `mesh.keysFile` is the full path, readable by Homebridge's user |
 | One light: "switch N didn't answer" | Range: the computer must hear at least one switch; other switches relay |
@@ -534,16 +575,6 @@ exists.
   and lessons (fresh client names, never cancelling a bus write, watching for a silent stream).
 - The [Bluetooth Mesh Profile specification](https://www.bluetooth.com/specifications/specs/mesh-profile-1-0-1/)
   and its sample data, for the mesh layer and its tests.
-
-## Motion rules (experimental)
-
-Switch a light on when a motion sensor sees someone, and off after a quiet time, all inside the
-plugin. In the settings, turn on **Motion rules (experimental)** and add a rule per light: its
-sensors, when (always, sunset to sunrise, or between two times), brightness, and the quiet time.
-Nothing happens until you do, and a light someone switched on by hand is left alone. Turn Brilliant's
-own motion lighting off for those lights first. Start with one light. Rules you save take effect
-within a few seconds, without restarting the plugin (other settings still need a restart). What the rules promise, how
-sunset and sunrise are worked out, and what they can't do are in [docs/motion-rules.md](docs/motion-rules.md).
 
 ## License
 

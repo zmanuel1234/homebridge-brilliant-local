@@ -466,7 +466,7 @@
     const motion = new Map((Array.isArray(m.motionSensors) ? m.motionSensors : []).filter((s) => s && s.address).map((s) => [s.address, s.name]));
     const visible = list.filter((x) => !hidden.has(x.address)).length;
     badge(3, m.enabled === true && m.keysFile ? 'ok' : 'todo', list.length + ' found' + (visible < list.length ? ', ' + (list.length - visible) + ' hidden' : ''));
-    if (m.enabled !== true || !m.keysFile) box.append(el('div', { class: 'alert alert-warning mb-2', text: 'The switches are found but not turned on yet: set up a panel with "Read my switches" ticked, or turn on "Enable the mesh switches" on the Settings tab and set the keys file.' }));
+    if (m.enabled !== true || !m.keysFile) box.append(el('div', { class: 'alert alert-warning mb-2', text: 'The switches are found but not turned on yet: set up a panel with "Read my switches" ticked, or turn on "Enable the Brilliant switches" on the Settings tab and set the keys file.' }));
     if (m.discover === false) box.append(el('div', { class: 'alert alert-warning mb-2', text: '"Add the switches listed in the keys file" is off on the Settings tab: only the lights listed there by hand are added.' }));
     box.append(el('p', { class: 'bl-muted mb-1', text: 'Each switch with a light becomes a dimmable light in Home. Companions (extra switches for a light on another switch) never get a light of their own, but their motion sensor can be shown. These are the starting names; a name you change in the Home app is kept there.' }));
 
