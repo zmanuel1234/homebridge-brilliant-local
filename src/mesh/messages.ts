@@ -3,6 +3,8 @@
 // opcode bytes c1 20 08) with a get (11) / set (12) / report (13) property scheme.
 // Formats as observed on real switches (Brilliant Mesh Findings, Nov 2026).
 
+import { RANGES } from '../ranges.js';
+
 export const OP_ONOFF_GET = 0x8201;
 export const OP_ONOFF_SET = 0x8202;
 export const OP_ONOFF_STATUS = 0x8204;
@@ -38,12 +40,12 @@ export const PROP_MOTION_MEDIAN_FILTER = 0x50;
  * filtering are experiments from the Tuning tab: bounded tightly, one switch at a time, read back
  * and put back if they don't take.
  */
-export const WRITABLE_RANGES: ReadonlyMap<number, { min: number; max: number }> = new Map([
-  [PROP_MOTION_LOW_THRESHOLD, { min: 0, max: 255 }],
-  [PROP_MOTION_HIGH_THRESHOLD, { min: 0, max: 255 }],
-  [PROP_STATUS_LIGHT_MAX_BRIGHTNESS, { min: 0, max: 1000 }],
-  [PROP_MOTION_MIN_SAMPLES, { min: 1, max: 200 }],
-  [PROP_MOTION_MEDIAN_FILTER, { min: 1, max: 9 }],
+export const WRITABLE_RANGES: ReadonlyMap<number, { min: number; max: number }> = new Map<number, { min: number; max: number }>([
+  [PROP_MOTION_LOW_THRESHOLD, RANGES.motionThreshold],
+  [PROP_MOTION_HIGH_THRESHOLD, RANGES.motionThreshold],
+  [PROP_STATUS_LIGHT_MAX_BRIGHTNESS, RANGES.statusLight],
+  [PROP_MOTION_MIN_SAMPLES, RANGES.motionMinSamples],
+  [PROP_MOTION_MEDIAN_FILTER, RANGES.motionMedianFilter],
 ]);
 export const WRITABLE_PROPERTIES: ReadonlySet<number> = new Set(WRITABLE_RANGES.keys());
 

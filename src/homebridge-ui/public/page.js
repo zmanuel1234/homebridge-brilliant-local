@@ -1,7 +1,13 @@
 // The settings page: its tabs, the Setup steps, Sensors & tuning, Rules and Details. Loaded by index.html
 // after edits.js (the settings edits) and after Homebridge has set up `window.homebridge`.
 (async () => {
-  const { homebridge, BrilliantEdits: edits } = window;
+  const { homebridge, BrilliantEdits: edits, BrilliantRanges: RANGES } = window;
+  const rangeText = (r) => r.min + ' to ' + r.max;
+  for (const span of document.querySelectorAll('[data-range]')) {
+    const from = RANGES[span.dataset.range];
+    const to = span.dataset.to ? RANGES[span.dataset.to] : from;
+    span.textContent = from.min + ' to ' + to.max;
+  }
   const $ = (id) => document.getElementById(id);
   const el = (tag, props = {}, ...children) => {
     const e = document.createElement(tag);
@@ -618,7 +624,7 @@
   for (const b of document.querySelectorAll('.bl-cancel')) b.addEventListener('click', () => { cancelWait = true; });
   const showCancel = () => { for (const b of document.querySelectorAll('.bl-cancel')) b.style.display = limitsBusy || tuningBusy || detailsBusy ? '' : 'none'; };
   const whole = (v) => (v === '' || v === null || v === undefined ? NaN : Number(v));
-  const limitsOk = (low, high) => Number.isInteger(low) && Number.isInteger(high) && low >= 0 && high <= 255 && low < high;
+  const limitsOk = (low, high) => Number.isInteger(low) && Number.isInteger(high) && low >= RANGES.motionThreshold.min && high <= RANGES.motionThreshold.max && low < high;
 
   async function loadLimits() {
     const answer = await ask('/limits');
@@ -703,7 +709,7 @@
     for (const s of sensors) {
       // ---- the motion thresholds (written together)
       const typed = limitEdits.get(s.address) || { low: s.low, high: s.high };
-      const field = (value, label) => el('input', { type: 'number', min: 0, max: 255, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', value: value === null || value === undefined ? '' : String(value), 'aria-label': label + ' of ' + s.name, disabled: busy });
+      const field = (value, label) => el('input', { type: 'number', min: RANGES.motionThreshold.min, max: RANGES.motionThreshold.max, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', value: value === null || value === undefined ? '' : String(value), 'aria-label': label + ' of ' + s.name, disabled: busy });
       const low = field(typed.low, 'No motion below');
       const high = field(typed.high, 'Motion above');
       const apply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
@@ -715,7 +721,7 @@
       const now = appLevel(rawNow);
       const ledId = s.address + ':led';
       const ledTyped = tuningEdits.has(ledId) ? tuningEdits.get(ledId) : now;
-      const led = el('input', { type: 'number', min: 0, max: 100, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', value: ledTyped === null || ledTyped === undefined ? '' : String(ledTyped), placeholder: 'not read', 'aria-label': 'Status light brightness of ' + s.name, disabled: busy });
+      const led = el('input', { type: 'number', min: RANGES.statusLightApp.min, max: RANGES.statusLightApp.max, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', value: ledTyped === null || ledTyped === undefined ? '' : String(ledTyped), placeholder: 'not read', 'aria-label': 'Status light brightness of ' + s.name, disabled: busy });
 
       // One Apply per switch: it applies whichever of the two (the thresholds, the status light) was changed.
       const state = () => {
@@ -725,7 +731,7 @@
         const limitsChanged = l !== s.low || h !== s.high;
         const ledChanged = led.value !== '' && Math.round(v * 10) !== rawNow;
         const limitsFine = !limitsChanged || limitsOk(l, h);
-        const ledFine = led.value === '' || (Number.isInteger(v) && v >= 0 && v <= 100);
+        const ledFine = led.value === '' || (Number.isInteger(v) && v >= RANGES.statusLightApp.min && v <= RANGES.statusLightApp.max);
         return { l, h, v, limitsChanged, ledChanged, limitsFine, ledFine, ok: (limitsChanged || ledChanged) && limitsFine && ledFine };
       };
       const sync = () => {
@@ -734,7 +740,7 @@
         else limitEdits.delete(s.address);
         if (st.ledChanged) tuningEdits.set(ledId, st.v); else tuningEdits.delete(ledId);
         apply.disabled = busy || !st.ok;
-        hint.textContent = !st.limitsFine ? 'No motion below must be a whole number below Motion above (0 to 255).' : !st.ledFine ? 'The status light is a whole number from 0 to 100.' : '';
+        hint.textContent = !st.limitsFine ? 'No motion below must be a whole number below Motion above (' + rangeText(RANGES.motionThreshold) + ').' : !st.ledFine ? 'The status light is a whole number from ' + rangeText(RANGES.statusLightApp) + '.' : '';
       };
       low.addEventListener('input', sync);
       high.addEventListener('input', sync);
@@ -805,7 +811,7 @@
       if (now.motionLow === null || now.motionHigh === null) continue;
       const lowId = p.name + ':motionLow';
       const highId = p.name + ':motionHigh';
-      const pfield = (id, value, label) => el('input', { type: 'number', min: 0, max: 255, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', 'aria-label': p.name + ': ' + label, value: selfEdits.has(id) ? selfEdits.get(id) : String(value) });
+      const pfield = (id, value, label) => el('input', { type: 'number', min: RANGES.motionThreshold.min, max: RANGES.motionThreshold.max, step: 1, class: 'form-control form-control-sm', style: 'width: 5.5rem', 'aria-label': p.name + ': ' + label, value: selfEdits.has(id) ? selfEdits.get(id) : String(value) });
       const plow = pfield(lowId, now.motionLow, 'No motion below');
       const phigh = pfield(highId, now.motionHigh, 'Motion above');
       const papply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
@@ -821,7 +827,7 @@
         if (plow.value !== String(now.motionLow)) selfEdits.set(lowId, plow.value); else selfEdits.delete(lowId);
         if (phigh.value !== String(now.motionHigh)) selfEdits.set(highId, phigh.value); else selfEdits.delete(highId);
         papply.disabled = busy || selfBusy || !st.ok;
-        phint.textContent = st.changed && !st.ok ? 'No motion below must be a whole number below Motion above (0 to 255).' : '';
+        phint.textContent = st.changed && !st.ok ? 'No motion below must be a whole number below Motion above (' + rangeText(RANGES.motionThreshold) + ').' : '';
       };
       plow.addEventListener('input', psync);
       phigh.addEventListener('input', psync);
@@ -1323,7 +1329,7 @@
   }
 
   // The panels' own units (0-1000), not the app's 0-100 used for the thresholds and the status light.
-const DIM_ROWS = [['dimMin', 'Lowest level', 0, 500], ['dimMax', 'Highest level', 500, 1000]];
+const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.max], ['dimMax', 'Highest level', RANGES.dimMax.min, RANGES.dimMax.max]];
 
   const renderDimLevels = () => keepFocus($('bl-panelcopy-box'), drawDimLevels);
   function drawDimLevels() {
@@ -1383,7 +1389,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', 0, 500], ['dimMax', 'Highest level'
         }
         const todo = changes();
         apply.disabled = tuningBusy || !todo.length || !todo.every(valid);
-        hint.textContent = todo.every(valid) ? '' : 'Whole numbers: lowest 0 to 500, highest 500 to 1000.';
+        hint.textContent = todo.every(valid) ? '' : 'Whole numbers: lowest ' + rangeText(RANGES.dimMin) + ', highest ' + rangeText(RANGES.dimMax) + '.';
       };
       for (const f of fields) f.input.addEventListener('input', sync);
       apply.addEventListener('click', async () => {
@@ -1427,7 +1433,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', 0, 500], ['dimMax', 'Highest level'
           }
           const todo = changes();
           apply.disabled = selfBusy || tuningBusy || !todo.length || !todo.every(valid);
-          hint.textContent = todo.every(valid) ? '' : 'Whole numbers: lowest 0 to 500, highest 500 to 1000.';
+          hint.textContent = todo.every(valid) ? '' : 'Whole numbers: lowest ' + rangeText(RANGES.dimMin) + ', highest ' + rangeText(RANGES.dimMax) + '.';
         };
         for (const f of fields) f.input.addEventListener('input', sync);
         const shown = selfSays.get(p.name + ':' + l.id + ':dimMin') || selfSays.get(p.name + ':' + l.id + ':dimMax');

@@ -288,7 +288,8 @@ type Config = Record<string, unknown>;
 const at = (c: unknown, path: string): unknown => path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), c);
 
 const edits = (() => {
-  const sandbox: { BrilliantEdits?: Edits } = {};
+  const sandbox: { BrilliantEdits?: Edits; BrilliantRanges?: unknown } = {};
+  runInNewContext(readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'ranges.js'), 'utf8'), sandbox);
   runInNewContext(readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'edits.js'), 'utf8'), sandbox);
   return sandbox.BrilliantEdits!;
 })();
@@ -525,7 +526,7 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.doesNotMatch(page, /localStorage|sessionStorage|document\.cookie/);
   assert.match(page, /homebridge\.showSchemaForm\(\)/, 'the Settings tab shows the full settings form');
   assert.match(page, /homebridge\.hideSchemaForm\(\)/, 'the Setup tab hides it');
-  assert.match(page, /<script src="edits\.js"><\/script>/);
+  assert.match(page, /<script src="ranges\.js"><\/script>\s*<script src="edits\.js"><\/script>/, "the ranges load before the edits and the page");
   assert.match(page, /id="tabSensors"/);
   assert.match(page, /ask\('\/limits'\)/);
   assert.match(page, /ask\('\/limits-request', body\)/);
@@ -570,6 +571,7 @@ test('settings page: wired up in the schema and the package; builds its text wit
   if (existsSync(join(root, 'dist'))) {
     assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'server.js')));
     assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'public', 'index.html')));
+    assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'public', 'ranges.js')));
     assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'public', 'edits.js')));
     assert.ok(existsSync(join(root, 'dist', 'homebridge-ui', 'public', 'page.js')));
   }

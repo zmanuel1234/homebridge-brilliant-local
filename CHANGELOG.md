@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.90 - 2026-12-06
+
+No behaviour change: the allowed range of every setting is now in one place.
+
+- **One table of ranges (`src/ranges.ts`).** The plugin's checks, the settings page (inputs, "0 to 255" hints, the dim-level headings) and the Details/Sensors text all take their numbers from it, where they used to be typed in about 15 places. The page gets a generated copy (`npm run gen:ranges`). The panel agent keeps its own table as a second check on the panel; a test fails if the generated page copy is out of date or the agent's table differs, so adding or changing a range can't be done halfway.
+
 ## 0.2.0-beta.89 - 2026-12-06
 
 Fixes from a code review. Plugin only: nothing to do on the panels.

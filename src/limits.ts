@@ -19,13 +19,14 @@ import { closeSync, constants, fstatSync, linkSync, mkdirSync, openSync, readFil
 import { join } from 'node:path';
 
 import type { MeshClient } from './mesh/client.js';
+import { RANGES } from './ranges.js';
 import { PROP_MOTION_HIGH_THRESHOLD, PROP_MOTION_LOW_THRESHOLD } from './mesh/messages.js';
 
 export const LIMITS_FOLDER = 'brilliant-local';
 export const STATE_FILE = 'sensor-limits.json';
 export const REQUEST_FILE = 'limits-request.json';
-export const MIN_LIMIT = 0;
-export const MAX_LIMIT = 255;
+export const MIN_LIMIT = RANGES.motionThreshold.min;
+export const MAX_LIMIT = RANGES.motionThreshold.max;
 /**
  * Takes the request file the page left: moved aside first (one atomic step), then read and removed,
  * so a request the page writes a moment later is a new file that is never lost. Returns its text, or
