@@ -76,6 +76,7 @@ export function takeRequestText(file: string): string | null {
   }
 }
 
+/** How old a request may be when the plugin takes it. */
 export const REQUEST_MAX_AGE_MS = 60_000;
 
 export interface Limits {
@@ -211,7 +212,7 @@ export interface SensorLimitsOptions {
   /** The plugin's folder in Homebridge's storage. */
   dir: string;
   sensors: LimitsSensor[];
-  client: Pick<MeshClient, 'getProperty' | 'setProperty'>;
+  client: Pick<MeshClient, 'getProperty' | 'setProperty'> & Partial<Pick<MeshClient, 'exclusive'>>;
   isUp: () => boolean;
   log: Pick<Logging, 'info' | 'warn' | 'debug'>;
   /** How often the request file is looked for (default 2 s). */
@@ -339,7 +340,7 @@ export class SensorLimits {
   private run(task: () => Promise<void>): Promise<void> {
     this.queued++;
     this.chain = this.chain
-      .then(task)
+      .then(() => (this.o.client.exclusive ? this.o.client.exclusive(task) : task()))
       .catch((err) => this.o.log.debug(`Mesh: sensor thresholds: ${(err as Error).message}`))
       .finally(() => void this.queued--);
     return this.chain;

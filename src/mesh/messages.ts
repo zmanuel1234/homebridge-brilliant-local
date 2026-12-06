@@ -25,16 +25,15 @@ export const PROP_STATUS_LIGHT_MAX_BRIGHTNESS = 0x07;
 export const PROP_DOUBLE_TAP_ENABLED = 0x19;
 
 
-/**
- * Properties the plugin may ever write. Everything else (load type, dimming limits, reboot,
- * proxy and replay-cache resets, firmware update, touch tuning…) can damage hardware or break
- * the mesh, so writing it is refused in code, not just left out of the settings.
- */
+// The motion filtering properties (experiments from the Tuning tab).
 export const PROP_MOTION_MIN_SAMPLES = 0x20;
 export const PROP_MOTION_MEDIAN_FILTER = 0x50;
 
 /**
- * The properties this plugin may write, each with the range it may be set within. The two motion
+ * The properties this plugin may ever write, each with the range it may be set within. Everything
+ * else (load type, dimming limits, reboot, proxy and replay-cache resets, firmware update, touch
+ * tuning…) can damage hardware or break the mesh, so writing it is refused in code, not just left
+ * out of the settings. The two motion
  * thresholds are 0–255 (the Brilliant app shows 0–100, but the switches read up to 255). The status light's brightness and the motion
  * filtering are experiments from the Tuning tab: bounded tightly, one switch at a time, read back
  * and put back if they don't take.

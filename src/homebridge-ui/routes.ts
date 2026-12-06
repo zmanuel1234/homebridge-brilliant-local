@@ -133,10 +133,6 @@ export class SetupRoutes {
   constructor(private readonly d: Deps) {}
 
   /**
-   * Logs in to a panel. Its SSH identity is remembered from the first login and checked before the
-   * password is sent; a changed one is accepted only when the page sends it back (`acceptHostKey`).
-   */
-  /**
    * The password typed for this request, or else the one kept for this panel. A kept one is used only for a panel whose
    * SSH identity is already known and unchanged: for a new or changed identity the password has to be typed again.
    */
@@ -162,6 +158,10 @@ export class SetupRoutes {
     else this.d.passwords?.set(h, picked.pw);
   }
 
+  /**
+   * Logs in to a panel. Its SSH identity is remembered from the first login and checked before the
+   * password is sent; a changed one is accepted only when the page sends it back (`acceptHostKey`).
+   */
   private async login(body: Body, h: string, pw: string): Promise<PanelShell> {
     const known = this.d.knownHostKey(h);
     const expected = isFingerprint(body?.acceptHostKey) ? body.acceptHostKey : known;
@@ -172,6 +172,15 @@ export class SetupRoutes {
 
   get defaultKeysFile(): string {
     return join(this.d.storagePath, 'brilliant-local', 'mesh.json');
+  }
+
+  /** The real path of a file (links followed), so what was checked is what is read; the path itself if it can't be resolved. */
+  private resolved(path: string): string {
+    try {
+      return realpathSync(path);
+    } catch {
+      return path;
+    }
   }
 
   /** A keys file the page may show the switches of: in the plugin's storage folder, or the saved one. */
@@ -218,7 +227,7 @@ export class SetupRoutes {
       let switches: DiscoveredSwitch[] | null = null;
       let keysProblem = '';
       try {
-        switches = parseDevices(JSON.parse(readFileSync(keysFile, 'utf8')) as Record<string, unknown>).devices;
+        switches = parseDevices(JSON.parse(readFileSync(this.resolved(keysFile), 'utf8')) as Record<string, unknown>).devices;
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
         keysProblem = code === 'ENOENT' ? 'no keys file yet' : code === 'EACCES' ? "the keys file can't be read" : 'the keys file is not valid';
@@ -316,10 +325,13 @@ export class SetupRoutes {
       if (keysFile) shown.keysFile = keysFile.startsWith(storage) ? '<Homebridge storage>/' + keysFile.slice(storage.length) : '<elsewhere>';
       if (mesh.radioSocket !== undefined) shown.radioSocket = mesh.radioSocket === '/run/brilliant-mesh/radio.sock' ? 'default' : 'changed';
       add(`Switch settings: ${JSON.stringify(shown)}`);
-      if (keysFile) {
+      if (keysFile && !(keysFile.startsWith('/') && keysFile.endsWith('.json') && this.mayRead(keysFile))) {
+        add('Keys file: not checked here (it is not a .json file in the plugin\'s folder or the saved one)');
+      } else if (keysFile) {
         try {
-          const mode = (statSync(keysFile).mode & 0o777).toString(8);
-          const { devices, problems } = parseDevices(JSON.parse(readFileSync(keysFile, 'utf8')) as Record<string, unknown>);
+          const readFrom = this.resolved(keysFile);
+          const mode = (statSync(readFrom).mode & 0o777).toString(8);
+          const { devices, problems } = parseDevices(JSON.parse(readFileSync(readFrom, 'utf8')) as Record<string, unknown>);
           add(`Keys file: readable, mode ${mode}, ${devices.length} switch(es)${problems.length ? `, problems: ${problems.join('; ')}` : ''}`);
           for (const s of devices) add(`  ${s.address} ${s.role} ${s.name ?? '(no name)'}${s.motion === undefined ? '' : s.motion ? ', motion set up' : ', no motion in Brilliant'}`);
         } catch (err) {

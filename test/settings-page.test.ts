@@ -819,3 +819,12 @@ test('rules tab: Brilliant\'s own motion lighting is listed for every light, wit
   assert.match(script, /kind not read/);
   assert.doesNotMatch(script, /bl-rules-brilliant'\)\.innerHTML/);
 });
+
+test('report: a keys file outside the plugin\'s folder and the saved settings is not opened', async () => {
+  const { routes, storagePath } = setup();
+  const elsewhere = join(storagePath, 'elsewhere.json');
+  writeFileSync(elsewhere, KEYS_TEXT, { mode: 0o600 });
+  const text = String((await routes.report({ config: { mesh: { enabled: true, keysFile: elsewhere } } })).report);
+  assert.match(text, /Keys file: not checked here/);
+  assert.doesNotMatch(text, /Keys file: readable/);
+});

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0-beta.89 - 2026-12-06
+
+Fixes from a code review. Plugin only: nothing to do on the panels.
+
+- **Radio writes from the settings page and the hourly reads can no longer interleave.** A switch-threshold change and a status-light or dim-level change each read, compare, write and read back; they now take turns on the radio instead of mixing their steps.
+- **A panel copy that fails is tried once more** before it is reported (the panel is sometimes slow to show its own change). The line under each switch still shows what the panels hold, and "Copy the switch's values" still fixes a difference.
+- **Reading the keys file is checked on the real path.** The Setup page reads the file it checked, with links followed, and the problem report no longer opens a keys file outside the plugin's folder and the saved settings.
+- Small clean-ups: doc comments back next to the code they describe.
+
 ## 0.2.0-beta.88 - 2026-12-06
 
 - **Changing a companion's thresholds by hand now says it will be put back.** With "Keep a companion's motion sensitivity the same as its light's switch" on, the hourly check (and the check at start) copies the light's switch's values onto its companions, so a value you set on a companion by hand disappeared without a word. The change is still written, but the message now says which switch the companion follows and that the hourly check will put it back, and the log says so too. The log line for an automatic match also says mirroring is on and how to turn it off. To keep different values on a companion, turn mirroring off in the settings.

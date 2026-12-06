@@ -141,8 +141,17 @@ export class MeshClient extends EventEmitter<MeshClientEvents> {
   private readonly waiters = new Set<Waiter>();
   private readonly neverSend: ReadonlySet<number>;
   private tid = Math.floor(Math.random() * 256);
+  /** The read-compare-write-readback sequences of the settings page and the hourly reads, one at a time across modules. */
+  private exclusiveTail: Promise<unknown> = Promise.resolve();
   private readonly turns = new Map<string, Turn>();
   private readonly trace?: (event: MeshTrace) => void;
+
+  /** Runs `task` when no other exclusive task is running (a failure of an earlier one doesn't stop it). */
+  exclusive<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.exclusiveTail.then(task, task);
+    this.exclusiveTail = run.catch(() => undefined);
+    return run;
+  }
 
   constructor(
     private readonly creds: MeshCredentials,
