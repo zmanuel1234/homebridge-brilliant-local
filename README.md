@@ -20,8 +20,13 @@ it keeps working if the cloud doesn't.
 > their trademark, used here only to say what the plugin works with. Read
 > [What the plugin can change](#what-the-plugin-can-change) before turning anything on.
 
-The two parts are independent: use either or both. **Switches** work; **panels** are
-experimental.
+The two parts are independent: use either or both. **Switches** work; **panels**, the motion rules
+and the dim levels are experimental.
+
+**You need:** Brilliant switches; at least one Brilliant control panel (even for the switches alone: the
+switches' keys are read from a panel, once); a Linux computer running Homebridge 2 with a Bluetooth
+radio (a Raspberry Pi 4 is fine; Docker, Windows, macOS and HOOBS are not supported). Details are under
+[Requirements](#requirements).
 
 ## Contents
 
@@ -59,11 +64,13 @@ The plugin does as little as possible. Everything it can change, and what has to
 | Brilliant switches | Turn a light on or off, set its brightness | The Brilliant switches turned on in the settings, the radio helper running and the mesh keys |
 | Panel lights | Turn a panel's own light on or off, set its brightness | The panels turned on in the settings and the agent installed on that panel |
 
-It never changes a switch's or a panel's settings. Writing any switch setting except the two
-motion thresholds is refused in its code (and none is written in this version): load type,
-dimming limits, reboot, firmware update and similar settings can damage LED drivers or the
-dimmer, or break the mesh. The panel agent refuses anything but "on" and "brightness" on that
-panel's own lights.
+From the Home app it only switches lights and sets their brightness. From the plugin's settings page it
+writes only these settings, and only when you press Apply: a switch's two motion thresholds and status
+light brightness, the lowest and highest dim level of a light (**experimental**: not tried on real lights
+yet, so change one light at a time), and on a panel its motion thresholds, screen brightness and volumes.
+Each change is read back and put back if it didn't take. It never writes load type, reboot, firmware,
+Wi-Fi or wiring settings: those can damage LED drivers or the dimmer, or break the mesh, and the code
+refuses them. The panel agent refuses anything but this short list.
 
 Turning things on takes three things that need care:
 
@@ -125,13 +132,14 @@ copy for the radio service:
    install it, with a Copy button, for the Homebridge UI's Terminal.
 2. **Panels**: **Find panels** lists the panels on your network (by their own
    announcements). For each one, turn on Root SSH in the Brilliant app, enter the panel's root
-   password (the one Brilliant emails, or one you set) and press **Set up**: one login reads your
+   password (the one Brilliant emails, or one you set) and press the button (**Read switches and install agent**, or just **Read switches** / **Install agent**, matching the ticks under *Options*): one login reads your
    switches and their keys (the first time) into a private keys file in Homebridge's storage
    folder, and installs the panel agent. The panel and its token are added to the settings. It
    says while Root SSH is still on, so you remember to turn it off. **Reinstall agent** after a
    panel update; **Remove agent** to take it off. The page remembers each panel's SSH identity
    from its first login and checks it before sending the password; if it changes (normal after
    a panel software update), it says so and goes on only when you click again.
+   (*Read my switches* means reading the switches' names and keys from a panel into the keys file.)
 3. **Switches:** every switch from the keys file, with its name in the Brilliant app: rename a
    light, add a switch's motion sensor and name it (companions too), or hide a switch. In
    Brilliant, a switch's motion sensor only reports when its motion controls a light (set in the
@@ -323,14 +331,14 @@ storage folder until you delete them.
 | `mesh.discover` | `true` | Adds the switches the keys file lists (off: only `mesh.lights` are added, and the file's companions still can't be lights): each switch with a light becomes a dimmable light named as in the Brilliant app; companions (switches that only forward their touches to another switch) are never sent a command. |
 | `mesh.motionAll` | `false` | A motion sensor for every switch in the keys file, companions included, named "<switch> Motion"; not for switches whose motion isn't set up in Brilliant (they never report it). |
 | `nameSuffix` | empty | (Setup tab, step 3.) A word added after the names taken from the keys file and the panels' motion sensors ("Test": "Hallway Light Test", "Hallway Light Motion Test"). Names typed in the settings are kept as typed. The panels' own lights are not affected. |
-| `mesh.mirrorCompanions` | `true` | A companion's two motion thresholds follow those of the switch with the light it forwards to (the golden source): changed on the Sensors tab they are applied to the companions too, and the hourly check puts a companion right when it differs. |
+| `mesh.mirrorCompanions` | `true` | A companion's two motion thresholds follow those of the switch with the light it forwards to (the one that owns the light): changed on the Sensors & tuning tab they are applied to the companions too, and the hourly check puts a companion right when it differs. |
 | `nameSuffixOn` | `true` | (Setup tab, step 3.) Untick to add nothing while keeping the word in `nameSuffix` for later. |
 | `mesh.hide` | none | Mesh addresses of switches to leave out of Home entirely (light and motion sensor). |
 | `mesh.lights` | none | `address` (1–32767) and `name`: renames that switch's light, or adds a switch the keys file doesn't list as a dimmable light. |
 | `mesh.motionSensors` | none | `address` and an optional `name`: adds a switch's motion sensor. Without a name it is called the light's name with "Motion" after it (the switch's name in the Brilliant app for a companion). |
-| `mesh.companions` | none | Addresses to treat as companions even if the keys file says otherwise. They're never sent a command (only reads of their motion level and thresholds, and a change to the thresholds you ask for on the Sensors tab) and can't be lights. |
+| `mesh.companions` | none | Addresses to treat as companions even if the keys file says otherwise. They're never sent a command (only reads of their motion level and thresholds, and a change to the thresholds you ask for on the Sensors & tuning tab) and can't be lights. |
 | `mesh.pollSeconds` | `300` | How often every light's state is read, as a safety net. `0` = never. |
-| `mesh.adapter` | `builtin` | The Bluetooth adapter the radio service uses: `builtin`, `usb`, or `hci0` to `hci3`. Run the radio service command again after changing it (section 2). |
+| `mesh.adapter` | `builtin` | The Bluetooth adapter the radio service uses: `builtin`, `usb`, or `hci0` to `hci3` (advanced: a numbered adapter). Run the radio service command again after changing it (Setup tab, step 1). |
 | `mesh.logSensorLevels` | `false` | Tuning aid: logs each motion sensor's level and thresholds to `sensor-levels.csv` (see "Tuning the motion sensors"). |
 | `mesh.address` | `32513` (0x7F01) | Advanced: the plugin's own address on the mesh. Must not be used by any switch, panel or other tool. |
 | `mesh.radioSocket` | `/run/brilliant-mesh/radio.sock` | Advanced: where the radio helper listens. |
@@ -350,15 +358,23 @@ A panel entry looks like this:
 }
 ```
 
+### Dim levels (experimental)
+
+The **Sensors & tuning** tab also lists each light's **Lowest level** (0 to 500) and **Highest level** (500 to 1000)
+in the panels' own units (1000 = 100 %). A companion switch shares the range of its light: change it on that
+light's row. Nothing here has been tried on real lights yet, so change one light at a time. The plugin checks
+the numbers, reads them back and puts the old ones back if they didn't take; a value outside the range is
+refused without writing anything.
+
 ### Sensors & tuning tab: the motion thresholds and the status light
 
 The plugin's settings page has a **Sensors & tuning** tab listing each switch that sends motion (companions
-too, not the ones you hide) with its **No motion below** and **Motion above** thresholds, 0 to 100, the
-same two as in the Brilliant app (the app's "Motion Sensitivity" screen), and its **Status light
+too, not the ones you hide) with its **No motion below** and **Motion above** thresholds, 0 to 255 (the
+same two as in the Brilliant app's "Motion Sensitivity" screen, which shows 0 to 100; some switches read higher than that, so a higher "Motion above" makes a sensor less sensitive), and its **Status light
 brightness**, 0 to 100 (the app's "LED Preferences"). Type new values and press **Apply**: the plugin writes them to
 the switch and reads them back to be sure they took (and puts the old ones back if they didn't), then copies them to the
 panels' own copy of the switch's settings (when **Keep the panels in step with the switches** is on). There is no Undo
-button: to go back, type the old values and press **Apply** again. The line under each switch shows
+button: write the old values down first, and to go back type them and press **Apply** again. The line under each switch shows
 what the panels hold; if it differs from the switch, **Copy the switch's values** writes the switch's values to the panels.
 **Read from the switches and panels** reads everything again. The plugin
 reads the switches a short while after it starts and then about once an hour (so changes made in the Brilliant app show up), so the plugin and the Bluetooth radio service have to be
@@ -528,7 +544,7 @@ Home app so each light appears once.
 - The plugin talks to nobody but your own switches (over Bluetooth) and panels (on your network):
   no cloud, no analytics, no update checks of its own.
 - The mesh keys stay in your keys file and the panel tokens in your Homebridge settings (and, on
-  the Homebridge computer, in `~/.brilliant-local`); neither is ever logged or sent anywhere.
+  the Homebridge computer, in `brilliant-local` under Homebridge's storage folder); neither is ever logged or sent anywhere.
 - Panels are identified to the plugin by an anonymous hash, not their Brilliant device ID.
 - The optional sensor level log (off by default) is a file on your own computer; it shows when
   people move around the house, so it's readable by Homebridge's user only.

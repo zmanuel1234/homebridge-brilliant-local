@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0-beta.85 - 2026-12-06
+
+Documentation and wording only (no behaviour change). **Upgrade notes:** none.
+
+- The README now says up front what you need (a panel is required even for switches only, Linux with Bluetooth, Homebridge 2), lists everything the settings page can write (thresholds, status light, experimental dim levels, panel screen brightness and volumes), has a short dim-levels section, says the thresholds go to 255 and that there is no Undo, and defines "Read my switches".
+- The Setup page warns about Root SSH and the agent where you act, names the real button, and the Backup card says to keep the file off the Homebridge computer. The name-word hint says changing it renames accessories in Home.
+- Schema descriptions: the radio service and keys file are named as prerequisites, the adapter choices are explained, the motion-rules doc is a real link, "Sensors tab" is "Sensors & tuning tab".
+
 ## 0.2.0-beta.84 - 2026-12-06
 
 - **Motion thresholds can go above 100 (up to 255).** The downstairs switches read motion levels up to 255, so "Motion above" at 100 could never filter their false triggers. The Sensors & tuning table, the plugin's checks, the panel copy and the panel agent now all accept 0 to 255 (lower still below upper; every change is still read back and put back if it didn't take). The Brilliant app shows 0 to 100, so a value above 100 may look odd there. **Try one switch first** (change it, watch the log, Undo if needed). **Install the agent again on each panel** (Setup tab, Reinstall agent) so a panel's own copy accepts the higher values too.

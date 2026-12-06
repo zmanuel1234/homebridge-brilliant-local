@@ -369,7 +369,7 @@
       remove || forget ? el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mt-1' }, remove, forget) : null,
       el('div', { class: 'form-check mt-1' }, rememberBox, el('label', { class: 'form-check-label', for: 'bl-remember-' + host, text: 'Remember the password on this computer (a private file in Homebridge\'s storage; the page never shows it)' })),
       el('div', { class: 'form-check mt-1' }, read, el('label', { class: 'form-check-label', for: 'bl-read-' + host, text: 'Read my switches from this panel (needed once; again after adding or renaming switches in the Brilliant app)' })),
-      el('div', { class: 'form-check' }, agentBox, el('label', { class: 'form-check-label', for: 'bl-agent-' + host, text: 'Install the agent, for this panel\'s own lights (untick to only read the switches: nothing is installed)' })));
+      el('div', { class: 'form-check' }, agentBox, el('label', { class: 'form-check-label', for: 'bl-agent-' + host, text: 'Install the agent, for this panel\'s own lights: a small program on the panel that a panel update can remove and Brilliant may not support (untick to only read the switches: nothing is installed)' })));
     options.open = r.optionsOpen;
     options.addEventListener('toggle', () => { r.optionsOpen = options.open; });
     return el('div', { class: 'bl-row' },
@@ -482,7 +482,7 @@
     box.append(el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-1' },
       el('div', { class: 'form-check m-0' }, wordTick, el('label', { class: 'form-check-label', for: 'bl-word-on', text: 'Add a word to the names' })),
       wordBox,
-      el('span', { class: 'small bl-muted', text: 'For example Test: "Hallway Light Test", "Hallway Living Motion Test". Untick to go back to the plain names (the word is kept). Names you type below are kept as typed.' })));
+      el('span', { class: 'small bl-muted', text: 'For example Test: "Hallway Light Test", "Hallway Living Motion Test". Untick to go back to the plain names (the word is kept). Changing it renames the accessories in Home, so leave it off normally. Names you type below are kept as typed.' })));
     box.append(el('p', { class: 'bl-muted mb-1', text: 'Each switch with a light becomes a dimmable light in Home. Companions (extra switches for a light on another switch) never get a light of their own, but their motion sensor can be shown. These are the starting names; a name you change in the Home app is kept there.' }));
 
     const table = el('table', { class: 'table table-sm align-middle mb-0' });

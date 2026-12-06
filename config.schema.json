@@ -40,7 +40,7 @@
         "properties": {
           "enabled": {
             "title": "Enable the Brilliant switches",
-            "description": "Controls the Brilliant switches over Bluetooth mesh with this computer's own radio. The Setup tab sets it up.",
+            "description": "Controls the Brilliant switches over Bluetooth mesh with this computer's own radio. The Setup tab sets it up: it needs the Bluetooth radio service (Setup step 1) and a keys file (step 2).",
             "type": "boolean",
             "default": false
           },
@@ -52,13 +52,13 @@
           },
           "discover": {
             "title": "Add the switches listed in the keys file",
-            "description": "The extractor (see the README) lists every switch with its name in the Brilliant app and whether it has a light of its own. Switches with a light become lights; companions are recognised and never sent a command.",
+            "description": "The Setup tab (or the extraction script described in the README) lists every switch with its name in the Brilliant app and whether it has a light of its own. Switches with a light become lights; companions are recognised and never sent a command.",
             "type": "boolean",
             "default": true
           },
           "mirrorCompanions": {
             "title": "Keep a companion's motion sensitivity the same as its light's switch",
-            "description": "A companion switch's two motion thresholds (no motion below, motion above) follow those of the switch that has the light it forwards to. Changed from the Sensors tab, they are applied to the companions too, and an hourly check puts a companion right if it differs (for example after a change in the Brilliant app). Untick to set each one alone.",
+            "description": "A companion switch's two motion thresholds (no motion below, motion above) follow those of the switch that has the light it forwards to. Changed from the Sensors & tuning tab, they are applied to the companions too, and an hourly check puts a companion right if it differs (for example after a change in the Brilliant app). Untick to set each one alone.",
             "type": "boolean",
             "default": true
           },
@@ -150,12 +150,12 @@
             "type": "string",
             "default": "builtin",
             "oneOf": [
-              { "title": "Built-in", "enum": ["builtin"] },
+              { "title": "Built-in (this computer's own Bluetooth)", "enum": ["builtin"] },
               { "title": "USB adapter", "enum": ["usb"] },
-              { "title": "hci0", "enum": ["hci0"] },
-              { "title": "hci1", "enum": ["hci1"] },
-              { "title": "hci2", "enum": ["hci2"] },
-              { "title": "hci3", "enum": ["hci3"] }
+              { "title": "Advanced: numbered adapter hci0", "enum": ["hci0"] },
+              { "title": "Advanced: numbered adapter hci1", "enum": ["hci1"] },
+              { "title": "Advanced: numbered adapter hci2", "enum": ["hci2"] },
+              { "title": "Advanced: numbered adapter hci3", "enum": ["hci3"] }
             ]
           },
           "pollSeconds": {
@@ -183,7 +183,7 @@
       },
       "motionRules": {
         "title": "Motion rules (experimental)",
-        "description": "Switch a light on when a motion sensor sees someone, and off after a quiet time. Off until you turn it on and add a rule. Turn Brilliant's own motion lighting off for these lights first, or both will switch them. How it works and what it promises: docs/motion-rules.md in the plugin's GitHub page.",
+        "description": "Switch a light on when a motion sensor sees someone, and off after a quiet time. Off until you turn it on and add a rule. Turn Brilliant's own motion lighting off for these lights first, or both will switch them. How it works and what it promises: https://github.com/zmanuel1234/homebridge-brilliant-local/blob/main/docs/motion-rules.md",
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -295,13 +295,13 @@
         "properties": {
           "enabled": {
             "title": "Enable the panels",
-            "description": "Adds each panel's own lights, through the agent the Setup tab installs on it.",
+            "description": "Adds each panel's own lights, through the agent the Setup tab installs on it (step 2).",
             "type": "boolean",
             "default": false
           },
           "updateMeshLights": {
             "title": "Keep the panels in step with the switches (experimental)",
-            "description": "After the plugin dims or switches a light from Home, also tell each panel, so the panel screens and the Brilliant app show the change. What you change on the Sensors & tuning tab (motion thresholds, status light, dim levels) is copied to the panels too. Off by default. The panel agent must be installed again (Setup tab) to support it; problems are written to the Homebridge log.",
+            "description": "After the plugin dims or switches a light from Home, also write the light's state into each panel's own record, so the panel screens and the Brilliant app show the change. What you change on the Sensors & tuning tab (motion thresholds, status light, dim levels) is copied to the panels too. Off by default. The panel agent must be installed again (Setup tab) to support it; problems are written to the Homebridge log.",
             "type": "boolean",
             "default": false
           },
