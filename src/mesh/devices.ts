@@ -90,11 +90,16 @@ export function resolveMesh(s: MeshSettings, found: DiscoveredSwitch[]): Resolve
   const defaultName = (d: DiscoveredSwitch) => d.name ?? `Brilliant switch ${d.address}`;
   const renamed = new Map(s.lights.map((l) => [l.address, l.name]));
 
+  // A suffix (for example "Test") goes on the names that come from the keys file; a name typed in the settings is kept as typed.
+  const sfx = s.nameSuffix ? ` ${s.nameSuffix}` : '';
   const lights = new Map<MeshAddress, string>();
+  const lightBase = new Map<MeshAddress, string>(); // a light's name without the suffix: a sensor derived from it adds its own
   for (const d of switches) {
     if (d.role !== 'light' || hidden.has(d.address)) continue;
     if (companions.has(d.address)) continue; // listed as a companion in the settings: the user's call
-    lights.set(d.address, renamed.get(d.address) ?? defaultName(d));
+    const custom = renamed.get(d.address);
+    lightBase.set(d.address, custom ?? defaultName(d));
+    lights.set(d.address, custom ?? `${defaultName(d)}${sfx}`);
   }
   for (const l of s.lights) {
     if (hidden.has(l.address) || lights.has(l.address)) continue;
@@ -111,7 +116,7 @@ export function resolveMesh(s: MeshSettings, found: DiscoveredSwitch[]): Resolve
     for (const d of switches) {
       // A switch whose motion isn't set up in Brilliant never reports: no sensor that stays clear
       if (hidden.has(d.address) || d.motion === false) continue;
-      motion.set(d.address, `${lights.get(d.address) ?? defaultName(d)} Motion`);
+      motion.set(d.address, `${lightBase.get(d.address) ?? defaultName(d)} Motion${sfx}`);
     }
   }
   const silent: string[] = [];
@@ -120,7 +125,7 @@ export function resolveMesh(s: MeshSettings, found: DiscoveredSwitch[]): Resolve
     // Named after the light unless given a name of its own (a companion: after its name in the Brilliant app)
     // (the keys file's name is used even when its switches aren't added, as the Setup tab shows it)
     const known = found.find((d) => d.address === m.address);
-    const name = m.name ?? `${lights.get(m.address) ?? (known ? defaultName(known) : `Brilliant switch ${m.address}`)} Motion`;
+    const name = m.name ?? `${lightBase.get(m.address) ?? lights.get(m.address) ?? (known ? defaultName(known) : `Brilliant switch ${m.address}`)} Motion${sfx}`;
     motion.set(m.address, name);
     if (switches.some((d) => d.address === m.address && d.motion === false)) silent.push(name);
   }

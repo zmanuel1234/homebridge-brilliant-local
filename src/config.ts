@@ -32,6 +32,8 @@ export interface MeshSettings {
   hide: MeshAddress[];
   /** A motion sensor for every switch in the keys file. */
   motionAll: boolean;
+  /** Added to the names that come from the keys file ("Test": "Hall Light Test", "Hall Light Motion Test"); empty: nothing added. */
+  nameSuffix: string;
   /** The plugin's own address on the mesh: must not be used by any other node. */
   address: MeshAddress;
   /** The radio helper's unix socket. */
@@ -73,6 +75,8 @@ export interface PanelsSettings {
 
 export interface BrilliantLocalSettings {
   name: string;
+  /** Added to the names from the keys file and to the panels' motion sensors ("Test"); empty: nothing. */
+  nameSuffix: string;
   mesh: MeshSettings;
   panels: PanelsSettings;
   /** Switch lights on from motion and off after a quiet time (off until turned on and given rules). */
@@ -226,6 +230,7 @@ function panels(raw: unknown, errors: string[]): PanelsSettings {
 export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
   const errors: string[] = [];
   const name = text(raw.name) ?? DEFAULT_NAME;
+  const nameSuffix = (text(raw.nameSuffix) ?? '').slice(0, 20);
 
   let mesh: MeshSettings = {
     enabled: false,
@@ -236,6 +241,7 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
     discover: true,
     hide: [],
     motionAll: false,
+    nameSuffix: '',
     address: DEFAULT_MESH_ADDRESS,
     radioSocket: DEFAULT_RADIO_SOCKET,
     pollSeconds: DEFAULT_POLL_SECONDS,
@@ -272,6 +278,7 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
       discover: m.discover !== false,
       hide: addresses(m.hide, 'mesh.hide', errors),
       motionAll: m.motionAll === true,
+      nameSuffix,
       address,
       radioSocket: text(m.radioSocket) ?? DEFAULT_RADIO_SOCKET,
       pollSeconds,
@@ -293,5 +300,5 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
     }
   }
 
-  return { settings: { name, mesh, panels: panels(raw.panels, errors), motionRules: parseMotionRules(raw.motionRules, errors) }, errors };
+  return { settings: { name, nameSuffix, mesh, panels: panels(raw.panels, errors), motionRules: parseMotionRules(raw.motionRules, errors) }, errors };
 }

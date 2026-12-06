@@ -56,12 +56,21 @@ test('settings: a full mesh section is read as given, with defaults for the rest
     discover: true,
     hide: [],
     motionAll: false,
+    nameSuffix: '',
     address: DEFAULT_MESH_ADDRESS,
     radioSocket: DEFAULT_RADIO_SOCKET,
     pollSeconds: DEFAULT_POLL_SECONDS,
     adapter: 'builtin',
     logSensorLevels: false,
   });
+});
+
+test('settings: the name suffix is read at the top, trimmed to 20 characters, and reaches the mesh section', () => {
+  const { settings } = parseSettings({ nameSuffix: ' Test ', mesh: { keysFile: '/k' } });
+  assert.equal(settings.nameSuffix, 'Test');
+  assert.equal(settings.mesh.nameSuffix, 'Test');
+  assert.equal(parseSettings({ nameSuffix: 'x'.repeat(40) }).settings.nameSuffix.length, 20);
+  assert.equal(parseSettings({}).settings.nameSuffix, '');
 });
 
 test('settings: switches to hide, a motion sensor for every switch, and turning the keys file\'s list off', () => {

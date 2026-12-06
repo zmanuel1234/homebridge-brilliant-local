@@ -19,6 +19,13 @@
         "default": "Brilliant Local",
         "description": "Shown in the Homebridge log."
       },
+      "nameSuffix": {
+        "title": "Add to the names (for example Test)",
+        "description": "Put after the names taken from the keys file and the panels' motion sensors: a light is called \"Hallway Light Test\" and its motion sensor \"Hallway Light Motion Test\". Names you type in the lists are kept as typed. Leave empty to add nothing.",
+        "type": "string",
+        "maxLength": 20,
+        "placeholder": "Test"
+      },
       "mesh": {
         "title": "Brilliant switches",
         "description": "The Brilliant switches, over Bluetooth mesh from this computer's own radio.",
@@ -345,6 +352,7 @@
   },
   "footerDisplay": "Problems? [Open an issue](https://github.com/zmanuel1234/homebridge-brilliant-local/issues).",
   "layout": [
+    "nameSuffix",
     {
       "type": "fieldset",
       "title": "Brilliant switches (Bluetooth mesh)",

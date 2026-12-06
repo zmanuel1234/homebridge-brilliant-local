@@ -9,7 +9,10 @@ import { parseDevices, resolveMesh, type DiscoveredSwitch } from '../src/mesh/de
 import { loadKeysFile } from '../src/mesh/keys.js';
 
 const KEYS = { net_key: '11'.repeat(16), app_key: '22'.repeat(16), iv_index: 0 };
-const mesh = (m: Record<string, unknown>) => parseSettings({ mesh: { keysFile: '/k', ...m } }).settings.mesh;
+const mesh = (m: Record<string, unknown>) => {
+  const { nameSuffix, ...rest } = m;
+  return parseSettings({ nameSuffix, mesh: { keysFile: '/k', ...rest } }).settings.mesh;
+};
 const FOUND: DiscoveredSwitch[] = [
   { address: 31, name: 'Hall', role: 'light' },
   { address: 35, name: 'Upstairs', role: 'companion' },
@@ -121,3 +124,13 @@ test('resolve: "a motion sensor for every switch" leaves out switches whose moti
   assert.ok(byHand.notes.some((n) => /^Stairs Motion: motion isn't set up for this switch in Brilliant, so it stays clear until its motion controls a light there$/.test(n)), byHand.notes.join(' | '));
 });
 
+
+test('resolve: a name suffix goes on the names from the keys file, not on names typed in the settings', () => {
+  const r = resolveMesh(mesh({ nameSuffix: 'Test', lights: [{ address: 50, name: 'Family' }], motionAll: true }), FOUND);
+  assert.deepEqual(r.lights, [{ address: 31, name: 'Hall Test' }, { address: 50, name: 'Family' }]);
+  assert.deepEqual(r.motionSensors.map((m) => m.name), ['Hall Motion Test', 'Upstairs Motion Test', 'Family Motion Test']);
+  const own = resolveMesh(mesh({ nameSuffix: 'Test', motionSensors: [{ address: 31 }, { address: 35, name: 'Typed' }] }), FOUND);
+  assert.deepEqual(own.motionSensors, [{ address: 31, name: 'Hall Motion Test' }, { address: 35, name: 'Typed' }]);
+  // No suffix: nothing changes.
+  assert.deepEqual(resolveMesh(mesh({}), FOUND).lights, [{ address: 31, name: 'Hall' }, { address: 50, name: 'Brilliant switch 50' }]);
+});
