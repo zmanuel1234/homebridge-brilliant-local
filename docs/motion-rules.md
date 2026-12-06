@@ -17,7 +17,7 @@ For each light:
   profile with 50 % can come before an all-day one with 100 %.
 - **Mode:** *auto* (switches on and off), *vacancy* (never switches on, switches off after the quiet
   time, also a light turned on by hand), or *on only*.
-- **Hold time:** how long without motion before the light goes off.
+- **Quiet time:** how long without motion before the light goes off.
 - **Also switch off a light turned on by hand:** off by default.
 
 **Changing rules while the plugin runs.** When the settings are saved, the plugin notices the change in
@@ -45,8 +45,8 @@ Tick "Preview only" on a rule to see what it would do before it does it. It read
 - A light that someone switched on (wall switch, Home app, Siri, a scene or automation, the panel, the
   Brilliant app) is left alone and is never switched off by the rules, unless you ask for that.
 - After you switch a light off by hand, the rules don't switch it back on until the area has been
-  quiet for the hold time. A light you just turned off doesn't come back as you walk away.
-- The hold time is kept between 30 seconds and 12 hours whatever the settings say, and the
+  quiet for the quiet time. A light you just turned off doesn't come back as you walk away.
+- The quiet time is kept between 30 seconds and 12 hours whatever the settings say, and the
   brightness between 1 and 100 %, so a typo can't make lights flap or stay on all day.
 - A command that fails is tried three times over about nine seconds, then given up. After that the
   rules wait before trying that light again (30 seconds, then 1, 2, 5 and at most 10 minutes, back to
@@ -55,7 +55,7 @@ Tick "Preview only" on a rule to see what it would do before it does it. It read
 - A light that fails three times within an hour is flagged once in the log (a warning).
 - If the light itself reports it got there, the command counts as done even if the radio lost the answer.
 - Someone who walks in while the light is being switched off gets the light switched back on.
-- Stairs and other places where a light going off is a hazard: give them a longer hold time. The
+- Stairs and other places where a light going off is a hazard: give them a longer quiet time. The
   hold restarts on every motion from any of the light's sensors.
 
 **Local and private**
@@ -80,12 +80,12 @@ Tick "Preview only" on a rule to see what it would do before it does it. It read
   Home app, a scene and the Brilliant app all look the same to it, so all count as "by hand".
 - **See every motion message.** The Bluetooth mesh drops some messages, and the quiet time counts
   from the last motion heard. So a light can go off a little early if messages were missed; the next
-  motion switches it on again. A longer hold time makes that rarer. The rules never rely on seeing a
+  motion switches it on again. A longer quiet time makes that rarer. The rules never rely on seeing a
   "motion ended" message.
 - **Measure daylight.** The switches have no light sensor; "sunset to sunrise" stands in.
-- **Keep a light on while someone sits still.** A motion sensor sees movement. Pick a longer hold time
+- **Keep a light on while someone sits still.** A motion sensor sees movement. Pick a longer quiet time
   for places where people sit.
 
 ## Brilliant's own motion lighting
 
-Each panel stores, per light, whether Brilliant's own motion lighting switches it on and/or off. The panel helper reads that (read-only) and the plugin matches it to your lights by the name of the switch that hosts each light. If it is on for a light that has a rule, the Rules tab shows it in red on that rule and the log warns once; turn it off in the Brilliant app, or both will switch the light. "Can't tell" means the panels didn't say (older panel helper, no panel connected, or the light's name isn't unique); it never means "off". The stored default (both flags false) counts as off.
+Each panel stores, per light, whether Brilliant's own motion lighting switches it on and/or off. The panel agent reads that (read-only) and the plugin matches it to your lights by the name of the switch that hosts each light. If it is on for a light that has a rule, the Rules tab shows it in red on that rule and the log warns once; turn it off in the Brilliant app, or both will switch the light. "Can't tell" means the panels didn't say (older panel agent, no panel connected, or the light's name isn't unique); it never means "off". The stored default (both flags false) counts as off.

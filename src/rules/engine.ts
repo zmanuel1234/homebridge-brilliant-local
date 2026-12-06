@@ -4,16 +4,16 @@
 // for what it wants done through `RulesEnv`, so it can be tested with a fake clock and fake lights.
 //
 // The rules it follows:
-//  - Each light has a hold time. Any motion from any of the light's sensors restarts it; it runs
+//  - Each light has a quiet time. Any motion from any of the light's sensors restarts it; it runs
 //    from the last motion heard, because a missed "motion started" or "cleared" message is normal.
-//  - A light the rules switched on is switched off after the hold time. A light switched on by
+//  - A light the rules switched on is switched off after the quiet time. A light switched on by
 //    anything else (the wall switch, Home, the panel, a scene) counts as "by hand" and is left
 //    alone, unless the light's rule says otherwise or it is in vacancy mode.
 //  - After a light is switched off by anything but the rules, they don't switch it on again until
-//    the area has been quiet for the hold time, so a light you just turned off doesn't come back.
+//    the area has been quiet for the quiet time, so a light you just turned off doesn't come back.
 //  - A command that fails is tried again a few times; a light that keeps failing is flagged.
 
-/** However the settings were edited, a hold time is kept between these: shorter would make lights flap, longer would leave them on all day. */
+/** However the settings were edited, a quiet time is kept between these: shorter would make lights flap, longer would leave them on all day. */
 export const MIN_HOLD_SECONDS = 30;
 export const MAX_HOLD_SECONDS = 12 * 3600;
 

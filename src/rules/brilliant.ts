@@ -25,7 +25,7 @@ const norm = (s: string): string => s.trim().replace(/\s+/g, ' ').toLowerCase();
  * For each light (it has its hosting switch's address): what the panels that answered say. A light is
  * left out ("unknown") unless exactly one of the plugin's devices has the name of the switch hosting it
  * and at least one panel holds a record for it: a panel that doesn't hold the light says nothing about
- * it, so no record is never taken to mean "off". Records from an older panel helper (no `host`) are
+ * it, so no record is never taken to mean "off". Records from an older panel agent (no `host`) are
  * not used. A record that couldn't be read, or whose host switch has no clear name, makes the light
  * unknown unless another record says it is ON; one with no host at all could be for any light, so then
  * every light is unknown.

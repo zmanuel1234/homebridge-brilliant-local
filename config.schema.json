@@ -70,7 +70,7 @@
               "additionalProperties": false,
               "properties": {
                 "address": {
-                  "title": "Address",
+                  "title": "Mesh address",
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 32767
@@ -92,7 +92,7 @@
               "additionalProperties": false,
               "properties": {
                 "address": {
-                  "title": "Address",
+                  "title": "Mesh address",
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 32767
@@ -304,7 +304,7 @@
                   "type": "string"
                 },
                 "host": {
-                  "title": "Address",
+                  "title": "Panel address (host)",
                   "description": "The panel's IP address or host name.",
                   "type": "string"
                 },

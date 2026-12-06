@@ -1322,7 +1322,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
   function brilliantLine(r) {
     const light = rulesState ? findLight(r && r.light !== undefined ? r.light : '') : undefined;
     const b = light && rulesState.brilliant ? rulesState.brilliant.find((x) => x.light === light.address) : undefined;
-    if (!b) return ["Brilliant's own motion lighting: can't tell for this light (the panels aren't connected in the plugin, the panel helper is an older version, or the panel didn't say clearly). Check the light's Motion settings in the Brilliant app and turn motion lighting off there.", 'unknown'];
+    if (!b) return ["Brilliant's own motion lighting: can't tell for this light (the panels aren't connected in the plugin, the panel agent is an older version, or the panel didn't say clearly). Check the light's Motion settings in the Brilliant app and turn motion lighting off there.", 'unknown'];
     if (!b.active) return ["Brilliant's own motion lighting is off for this light (as the panel stores it).", 'off'];
     const what = b.on && b.off ? 'turns it on and off' : b.on ? 'turns it on' : 'turns it off';
     return ["Brilliant's own motion lighting is ON for this light: motion " + what + (b.seconds ? ', off after ' + Math.round(b.seconds / 6) / 10 + ' min' : '') + (b.limited ? ', only in a time window' : '') + windowText(b) + '. Turn it off in the Brilliant app, or Brilliant and these rules will both switch this light.', 'on'];
@@ -1357,7 +1357,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
         const own = r.host && norm(r.host) === norm(sw);
         const target = 'light "' + r.light + '"' + (r.panelLight ? ' (not a mesh light: a light of the panel itself, or of another kind)' : r.host && !own ? ' (on switch "' + r.host + '")' : '');
         const what = r.unreadable ? "can't tell (the record couldn't be read, or the light's switch has no clear name)"
-          : !r.host && !r.panelLight ? "can't tell (the panel helper is older than beta.54: update it on the Setup tab)"
+          : !r.host && !r.panelLight ? "can't tell (the panel agent is older than beta.54: update it on the Setup tab)"
           : !active ? 'off (the stored default)'
             : 'ON: motion turns it on' + (r.on && r.off ? ' and off' : r.off ? ' (off only)' : '') + (r.seconds ? ', off after ' + Math.round(r.seconds / 6) / 10 + ' min' : '') + (r.limited && !r.window ? ', only in a time window (hours not read)' : '') + windowText({ windows: r.window ? [r.window] : [] });
         wrap.append(el('div', { class: active ? 'text-danger ms-3' : 'bl-muted ms-3', text: target + ': ' + what }));
@@ -1370,8 +1370,12 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
       .filter((d) => d.address > 0) // a panel's own sensor has no switch record to look for
       .filter((d, i, all) => all.findIndex((o) => o.address === d.address) === i)
       .filter((d) => !d.names.some((n) => seen.has(norm(n))));
-    if (!records.length) box.append(el('div', { class: 'bl-muted mb-2', text: "No motion records from any panel yet (older panel helper, panels not read yet, or none stored): can't tell for any light. Update the helper on the Setup tab and wait about 10 minutes." }));
+    if (!records.length) box.append(el('div', { class: 'bl-muted mb-2', text: "No motion records from any panel yet (older panel agent, panels not read yet, or none stored): can't tell for any light. Update the helper on the Setup tab and wait about 10 minutes." }));
     if (devices.length) box.append(el('div', { class: 'bl-muted', text: 'No record from any panel for: ' + devices.map((d) => d.name).sort((x, y) => x.localeCompare(y)).join(', ') + '.' }));
+    // Host names the panels use that none of the plugin's devices knows: usually a switch renamed in the Brilliant app.
+    const known = new Set([...(rulesState ? rulesState.lights : []), ...(rulesState ? rulesState.sensors : [])].flatMap((d) => d.names.map(norm)));
+    const unknownHosts = [...new Set(records.map((r) => (r.host || '').trim()).filter((h) => h && !known.has(norm(h))))].sort((x, y) => x.localeCompare(y));
+    if (devices.length && unknownHosts.length) box.append(el('div', { class: 'bl-muted mt-1', text: 'The panels call these switches: ' + unknownHosts.join(', ') + ". If you renamed switches in the Brilliant app, read the panels again on the Setup tab so the plugin learns the new names; until then it can't match their records." }));
   }
   function renderRules() {
     renderBrilliantList();
