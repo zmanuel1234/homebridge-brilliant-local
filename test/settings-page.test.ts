@@ -548,7 +548,8 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.match(script, /s\.lightSwitch/, 'dim levels: a companion finds the switch with its light');
   assert.match(script, /action: 'load', load, key, value/, 'dim levels: a panel light\'s range is changed through the panel-self request with its light');
   assert.match(script, /on the ' \+ p\.name \+ ' panel/, 'dim levels: the panels\' own lights are listed with their panel');
-  assert.match(page, /The panels' dim levels <span class="badge[^>]*>Experimental/, 'the dim levels still are');
+  assert.match(page, /<h5 class="card-title mb-1">Dim levels<\/h5>/, 'the dim levels card has a plain title');
+  assert.doesNotMatch(page, /Needs Keep the panels|what it does isn't confirmed/, 'the old intro wording is gone');
   assert.match(page, /ask\('\/tuning'\)/);
   assert.match(page, /ask\('\/tuning-request', body\)/);
   assert.match(page, /ask\('\/details'\)/);

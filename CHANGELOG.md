@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.77 - 2026-12-06
+
+- **The Sensors & tuning tab is tidier.** Smaller text and thinner lines in its tables; the dim-levels card has a plain title and a short intro (no "Experimental" badge); the panel settings card is one compact table (brightness and volumes with their Apply and Mute on the same line) with the long explanations gone.
+
 ## 0.2.0-beta.76 - 2026-12-06
 
 - **Companions in the dim-levels table show their switch's name and their light's range.** A companion row is named as the switch is in the Brilliant app (no "Motion"), with the name word ("Test") when it is on, says which switch's light it shares, and shows that light's lowest and highest dim level (read-only: change them on the light's row).

@@ -991,7 +991,7 @@
     // The panel's motion thresholds are in the switches' table on the same tab; the rest are here.
     const shown = edits.PANEL_SELF.filter((r) => now[r.key] !== null && r.key !== 'motionLow' && r.key !== 'motionHigh');
     if (!shown.length) return el('p', { class: 'small bl-muted', text: "This panel's own settings weren't shown (install its agent again on the Setup tab to see and change them)." });
-    const box = el('div', { class: 'mb-2' }, el('p', { class: 'small bl-muted mb-1', text: 'Change the panel itself. It is read back after the change, and the old value is put back if it did not take. Changes can take a few seconds to show in the Brilliant app.' }));
+    const box = el('div', { class: 'mb-2' });
     const body = el('tbody');
     if (now.mediaVolume !== null && now.alertVolume !== null) {
       const saved = Object.prototype.hasOwnProperty.call(selfSaved, name) ? selfSaved[name] : null;
@@ -1019,7 +1019,7 @@
       }
       const say = selfSays.get(name + ':mute');
       box.append(el('div', { class: 'mb-2' }, ...buttons,
-        el('span', { class: 'small bl-muted', text: (off && !saved ? 'Muted, but no earlier volumes are saved: set them by hand below. ' : '') + 'Volume 0 is mute, for the panel\'s own speaker (not Sonos or other speakers). Mute on remembers the volumes; Mute off puts them back. Each volume below also has its own Mute and Unmute.' }),
+        el('span', { class: 'small bl-muted', text: (off && !saved ? 'Muted, but no earlier volumes are saved: set them by hand below. ' : '') + 'Mute on remembers the volumes; Mute off puts them back.' }),
         say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null));
     }
     for (const r of shown) {
@@ -1057,12 +1057,13 @@
         rowMute.addEventListener('click', () => void selfChange(name, muteKey, !isOff, { mediaVolume: now.mediaVolume, alertVolume: now.alertVolume }));
         rowSay = selfSays.get(name + ':' + muteKey);
       }
-      body.append(el('tr', {}, el('td', { text: r.label }), el('td', { text: String(now[r.key]) }), el('td', {}, input),
-        el('td', {}, apply, rowMute, say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null,
+      body.append(el('tr', {}, el('td', { text: r.label }), el('td', { text: String(now[r.key]) }),
+        el('td', {}, el('div', { class: 'd-flex flex-wrap align-items-center gap-1' }, input, apply, rowMute),
+          say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null,
           rowSay ? el('div', { class: 'small ' + (rowSay.ok ? 'bl-muted' : 'text-danger'), text: rowSay.text }) : null)));
     }
     box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
-      el('thead', {}, el('tr', {}, el('th', { text: 'Setting' }), el('th', { text: 'Now' }), el('th', { text: 'New value' }), el('th', {}))), body)));
+      el('thead', {}, el('tr', {}, el('th', { text: 'Setting' }), el('th', { text: 'Now' }), el('th', { text: 'New value' }))), body)));
     return box;
   }
 
