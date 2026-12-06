@@ -272,12 +272,17 @@
       say(answer.ok, answer.message);
     });
     const read = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-read-' + host, checked: r.read });
-    read.addEventListener('change', () => { r.read = read.checked; r.readTouched = true; });
+    read.addEventListener('change', () => { r.read = read.checked; r.readTouched = true; renderPanels(); });
     const result = el('div', { class: 'small alert ' + (r.ok ? 'alert-success' : 'alert-danger'), text: r.message, style: r.message ? '' : 'display: none' });
     // Without the agent, the login only reads the switches: nothing is installed on the panel.
     const agentBox = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-agent-' + host, checked: r.agent });
     agentBox.addEventListener('change', () => { r.agent = agentBox.checked; renderPanels(); });
-    const go = el('button', { type: 'button', class: 'btn ' + (device ? 'btn-elegant' : 'btn-primary') + ' btn-sm m-0', text: !r.agent ? 'Read switches' : device ? 'Reinstall agent' : 'Set up', disabled: r.busy });
+    // The button says what it will do with the two ticks under Options.
+    const goText = r.read && r.agent ? (device ? 'Read switches and reinstall agent' : 'Read switches and install agent')
+      : r.read ? 'Read switches'
+        : r.agent ? (device ? 'Reinstall agent' : 'Install agent')
+          : 'Tick an option first';
+    const go = el('button', { type: 'button', class: 'btn ' + (device ? 'btn-elegant' : 'btn-primary') + ' btn-sm m-0', text: goText, disabled: r.busy || (!r.read && !r.agent) });
     const remove = device ? el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Remove agent', disabled: r.busy }) : null;
     const say = (ok, text) => { r.ok = ok; r.message = text; renderPanels(); };
 

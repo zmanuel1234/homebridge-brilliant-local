@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.80 - 2026-12-06
+
+- **A panel's button says what it will do.** On the Setup tab the button follows the two ticks under Options: "Read switches and install agent" (or "...reinstall agent" for a panel already set up), "Read switches", "Install agent" / "Reinstall agent", or "Tick an option first" (disabled) when neither is ticked.
+
 ## 0.2.0-beta.79 - 2026-12-06
 
 - **The name word moved to the Setup tab.** The tickbox and the word are now in step 3, right above the list of switches, where the names they change are shown, and no longer at the top of the Settings tab. The settings themselves (`nameSuffixOn`, `nameSuffix`) are unchanged.
