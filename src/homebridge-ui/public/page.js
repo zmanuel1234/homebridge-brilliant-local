@@ -1013,9 +1013,31 @@
     section.open = innerOpen.get(key) === true;
     section.addEventListener('toggle', () => innerOpen.set(key, section.open));
   }
+  // The panels' own settings (the only things on these pages that change a panel) live on the Sensors & tuning tab; Details only reads.
+  function renderPanelSelf() {
+    const box = $('bl-panelself-box');
+    box.textContent = '';
+    const panels = details && Array.isArray(details.panels) ? details.panels : [];
+    const withDetails = panels.filter((p) => p.details);
+    if (!withDetails.length) {
+      box.append(el('p', { class: 'small' }, 'Nothing from the panels yet. It needs a panel set up with its agent on the ', tabLink('setup', 'Setup tab'), ' (installed again there if it was installed with an older version).'));
+      return;
+    }
+    for (const p of withDetails) {
+      const section = el('details', { class: 'mt-2' });
+      section.append(el('summary', { class: 'fw-semibold', text: 'Panel: ' + p.name }));
+      const key = 'self:' + p.name;
+      section.open = innerOpen.has(key) ? innerOpen.get(key) === true : withDetails.length === 1;
+      section.addEventListener('toggle', () => innerOpen.set(key, section.open));
+      section.append(drawPanelSelf(p.name, p.details, p.read));
+      box.append(section);
+    }
+  }
+
   function renderDetails() {
     const box = $('bl-details-box');
     box.textContent = '';
+    renderPanelSelf();
     $('bl-details-read').disabled = detailsBusy;
     $('bl-details-when').textContent = details && details.updated ? 'Updated ' + new Date(details.updated).toLocaleString() : '';
     const panels = details && Array.isArray(details.panels) ? details.panels : [];
@@ -1052,7 +1074,6 @@
         ...(t.modules || []).map((m) => ['Module: ' + m.name, degrees(m.c)]),
       ];
       section.append(table(['', ''], rows));
-      section.append(drawPanelSelf(p.name, d, p.read));
       if (Array.isArray(d.meshLights) && d.meshLights.length) {
         section.append(el('p', { class: 'small bl-muted mb-1', text: "The panel's own stored copy of each light's motion thresholds and of its switch's status light (read only). Compare with the switches below." }));
         section.append(table(['Light on the panel', 'No motion below', 'Motion above', 'Status light', 'Can be changed'],
@@ -1560,6 +1581,7 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
     if (which === 'rules') loadRules().then(renderRules);
     if (which === 'sensors') { loadLimits(); loadDetails().then(() => loadTuning()); }
     $('bl-tuning').classList.toggle('d-none', which !== 'sensors');
+    $('bl-panelself').classList.toggle('d-none', which !== 'sensors');
     if (which === 'details') { loadDetails(); refreshPanelsSoon(); }
     if (which === 'settings') homebridge.showSchemaForm();
     else homebridge.hideSchemaForm();

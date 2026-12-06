@@ -365,10 +365,10 @@ plugin pass requests through small files in the plugin's folder in Homebridge's 
 `tuning-request.json` for the rest); a request the plugin doesn't pick up within a
 minute is dropped, never done later.
 
-### Details tab: the panel's own settings
+### Sensors & tuning tab: the panels' own settings
 
-Under each panel's readings, the **Details** tab has a short list of settings of the panel itself that
-can be changed from the page: its **motion thresholds** (the app's "Motion Sensitivity" screen, 0 to 100,
+Below the dim levels, the **Sensors & tuning** tab has a card, **The panels' own settings**, with a short list of settings of each panel itself that
+can be changed from the page (the **Details** tab only reads and changes nothing): its **motion thresholds** (the app's "Motion Sensitivity" screen, 0 to 100,
 the one for no motion must stay below the one for motion), **screen brightness** (1 to 15, "Display
 Settings"), **media volume** and **alert volume** (0 to 100, "Audio Settings"). Type a
 value and press **Apply**: the panel's agent writes it, reads it back, and puts the old value back if it didn't
