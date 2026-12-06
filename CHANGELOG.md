@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.70 - 2026-12-06
+
+- **A name suffix for the plugin's lights and motion sensors.** A new setting at the top of the settings, "Add to the names (for example Test)", puts a word after the names taken from the keys file and the panels' motion sensors: with "Test" a light is "Hallway Ceiling Lights Test" and its motion sensor "Hallway Ceiling Lights Motion Test". The panels' own lights keep the names the panels give them. Names typed in the settings are kept as typed. Use it while the plugin's lights sit next to Brilliant's own in Home; empty the field later to drop the word. A light or sensor already in Home keeps the name you gave it there.
+
 ## 0.2.0-beta.69 - 2026-12-06
 
 - **A companion switch named after its light no longer makes the light "can't tell" for Brilliant's own motion lighting.** Brilliant gives a companion the name of the light it forwards to ("Hallway Ceiling Lights" on the switch that carries the light and on its companion), and the plugin treated two switches with one name as unclear, so neither was matched. Companions host no light, so only switches with a light are counted. Two lights with one name are still unclear.

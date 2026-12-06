@@ -168,7 +168,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       link.start();
       this.rules = new MotionRulesRunner({ link, settings: this.settings.motionRules, log: this.log, stateDir: join(this.api.user.storagePath(), LIMITS_FOLDER), brilliantRecords: () => brilliantRecordsOf(this.details?.panelsNow() ?? []),
         brilliantMotion: () => brilliantMotionFor(this.details?.panelsNow() ?? [], link.deviceNames),
-        panelSensors: () => this.settings.panels.devices.filter((p) => p.motion).map((p) => ({ id: p.id, name: `${p.name} Motion` })) });
+        panelSensors: () => this.settings.panels.devices.filter((p) => p.motion).map((p) => ({ id: p.id, name: `${p.name} Motion${this.suffix()}` })) });
       try {
         this.rules.start();
       } catch (err) {
@@ -271,6 +271,11 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
    * keys file gave no names at all this time: it would rename the tile in Home and back again. A name from the settings, or
    * a keys file that does list names, is believed.
    */
+  /** The word added to names ("Test"), with its space; empty when none is set. */
+  private suffix(): string {
+    return this.settings.nameSuffix ? ` ${this.settings.nameSuffix}` : '';
+  }
+
   private steadyName(kind: 'light' | 'motion', address: number, name: string): string {
     if (!/^Brilliant switch \d+( Motion)?$/.test(name)) return name;
     if ((this.mesh?.brilliantNames.size ?? 0) > 0) return name;
@@ -399,7 +404,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       } else if (ctx.kind === 'panel-motion' && panel.motion) {
         wanted.add(accessory.UUID);
         // Named after the panel as it is called now (a rename follows, unless the name was changed in Home)
-        const motionName = `${panel.name} Motion`;
+        const motionName = `${panel.name} Motion${this.suffix()}`;
         ctx.name = motionName;
         if (accessory.displayName !== motionName) {
           accessory.updateDisplayName(motionName);
@@ -456,7 +461,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       present.add(uuid);
       let motion = this.panelMotion.get(uuid);
       if (!motion) {
-        const name = `${panel.name} Motion`;
+        const name = `${panel.name} Motion${this.suffix()}`;
         const accessory = new this.api.platformAccessory<PanelAccessoryContext>(name, uuid);
         accessory.context = { kind: 'panel-motion', panel: panel.id, load: '', name };
         motion = new PanelMotion(this.api, client, accessory, name, this.log);
