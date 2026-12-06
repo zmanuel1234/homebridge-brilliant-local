@@ -876,16 +876,16 @@
   function selfClearSays(panel) {
     for (const k of [...selfSays.keys()]) if (k.indexOf(panel + ':') === 0) selfSays.delete(k);
   }
-  async function selfChange(panel, key, value, was) {
+  async function selfChange(panel, key, value, was, load) {
     if (selfBusy) return;
     selfBusy = true;
-    const id = panel + ':' + key;
+    const id = panel + ':' + (load ? load + ':' : '') + key;
     selfClearSays(panel);
     selfSays.set(id, { ok: true, text: 'Changing…' });
     renderDetails();
     renderLimits();
     try {
-      const sent = await ask('/panel-self-request', key.indexOf('mute') === 0 ? { panel, action: 'mute', on: value, which: key === 'muteMedia' ? 'media' : key === 'muteAlert' ? 'alert' : 'all', was: was || {} } : { panel, key, value });
+      const sent = await ask('/panel-self-request', load ? { panel, action: 'load', load, key, value } : key.indexOf('mute') === 0 ? { panel, action: 'mute', on: value, which: key === 'muteMedia' ? 'media' : key === 'muteAlert' ? 'alert' : 'all', was: was || {} } : { panel, key, value });
       if (!sent.ok) {
         selfSays.set(id, { ok: false, text: sent.message });
         return;
@@ -1356,6 +1356,51 @@ const DIM_ROWS = [['dimMin', 'Lowest dim level', 0, 500], ['dimMax', 'Highest di
       sync();
       cells.push(el('td', {}, apply));
       tbody.append(el('tr', {}, ...cells));
+    }
+    // The panels' own lights: each panel keeps a dim range for them too.
+    for (const p of panels) {
+      const loads = p.details && Array.isArray(p.details.loads) ? p.details.loads : [];
+      for (const l of loads) {
+        if (l.dimmable !== true || typeof l.dimMin !== 'number' || typeof l.dimMax !== 'number') continue;
+        editable++;
+        const hint = el('div', { class: 'small text-danger' });
+        const say = el('div', { class: 'small' });
+        const cells = [el('td', {}, el('div', { text: l.name }), el('div', { class: 'small bl-muted', text: 'on the ' + p.name + ' panel' }), hint, say)];
+        const fields = [];
+        for (const [key, label, min, max] of DIM_ROWS) {
+          const current = key === 'dimMin' ? l.dimMin : l.dimMax;
+          const settable = key === 'dimMin' ? l.dimMinSet : l.dimMaxSet;
+          const id = p.name + ':' + l.id + ':' + key;
+          const typed = selfEdits.has(id) ? selfEdits.get(id) : current;
+          const input = el('input', { type: 'number', min, max, step: 1, class: 'form-control form-control-sm', style: 'width: 6rem', value: String(typed), 'aria-label': label + ' of ' + l.name + ' on the ' + p.name + ' panel', disabled: selfBusy || tuningBusy || !settable });
+          fields.push({ key, min, max, id, input, current });
+          cells.push(el('td', {}, input));
+        }
+        const apply = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Apply' });
+        const changes = () => fields.filter((f) => f.input.value !== '' && Number(f.input.value) !== f.current);
+        const valid = (f) => Number.isInteger(Number(f.input.value)) && Number(f.input.value) >= f.min && Number(f.input.value) <= f.max;
+        const sync = () => {
+          for (const f of fields) {
+            if (f.input.value !== '' && Number(f.input.value) !== f.current) selfEdits.set(f.id, Number(f.input.value)); else selfEdits.delete(f.id);
+          }
+          const todo = changes();
+          apply.disabled = selfBusy || tuningBusy || !todo.length || !todo.every(valid);
+          hint.textContent = todo.every(valid) ? '' : 'Whole numbers: lowest 0 to 500, highest 500 to 1000.';
+        };
+        for (const f of fields) f.input.addEventListener('input', sync);
+        const shown = selfSays.get(p.name + ':' + l.id + ':dimMin') || selfSays.get(p.name + ':' + l.id + ':dimMax');
+        if (shown) { say.textContent = shown.text; say.className = 'small ' + (shown.ok ? 'text-success' : 'text-danger'); }
+        apply.addEventListener('click', async () => {
+          const todo = changes();
+          for (let i = 0; i < todo.length; i++) {
+            if (i) await sleep(PAUSE_BETWEEN_WRITES_MS);
+            await selfChange(p.name, todo[i].key, Number(todo[i].input.value), undefined, l.id);
+          }
+        });
+        sync();
+        cells.push(el('td', {}, apply));
+        tbody.append(el('tr', {}, ...cells));
+      }
     }
     if (!editable) {
       box.append(el('p', { class: 'small', text: unmatched === switches.filter((x) => !x.companion).length

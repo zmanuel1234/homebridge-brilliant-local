@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { Logging } from 'homebridge';
 import { LIMITS_FOLDER } from '../src/limits.js';
 import { PanelClient } from '../src/panels/client.js';
-import { PANEL_SELF_FILE, PANEL_SELF_KEYS, PANEL_SELF_REQUEST_FILE, PanelSelf, panelSelfProblem, parsePanelSelfRequest, type PanelSelfState } from '../src/panelSelf.js';
+import { PANEL_SELF_FILE, PANEL_SELF_KEYS, PANEL_SELF_REQUEST_FILE, PanelSelf, panelLoadProblem, panelSelfProblem, parsePanelSelfRequest, type PanelSelfState } from '../src/panelSelf.js';
 import { SetupRoutes, type Deps } from '../src/homebridge-ui/routes.js';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -20,7 +20,7 @@ async function until(cond: () => boolean, ms = 4000): Promise<void> {
   }
 }
 
-function setup(client: { isUp: boolean; ownConfig(key: string, value: number): Promise<{ before: number | null; now: number }> }) {
+function setup(client: { isUp: boolean; ownConfig(key: string, value: number): Promise<{ before: number | null; now: number }>; loadConfig?(load: string, key: string, value: number): Promise<{ before: number | null; now: number }> }) {
   const warns: string[] = [];
   const infos: string[] = [];
   const log = { debug: () => undefined, warn: (m: string) => warns.push(m), info: (m: string) => infos.push(m), error: () => undefined } as unknown as Logging;
@@ -428,4 +428,62 @@ test('mute: a write whose answer was lost is still remembered (from what the pag
   } finally {
     t2.self.stop();
   }
+});
+
+test('panel light dim range: only a light of the panel, the two dim settings, within their ranges', () => {
+  for (const [l, k, v] of [['gangbox_peripheral_0', 'dimMin', 0], ['gangbox_peripheral_3', 'dimMin', 500], ['gangbox_peripheral_12', 'dimMax', 500], ['gangbox_peripheral_0', 'dimMax', 1000]]) assert.equal(panelLoadProblem(l, k, v), null, `${l} ${k}=${v}`);
+  for (const [l, k, v] of [['gangbox_peripheral_0', 'dimMin', 501], ['gangbox_peripheral_0', 'dimMax', 499], ['gangbox_peripheral_0', 'intensity', 5], ['gangbox_peripheral_0', 'dimMin', 5.5],
+    ['hardware_peripheral', 'dimMin', 5], ['gangbox_peripheral_123', 'dimMin', 5], ['../gangbox_peripheral_0', 'dimMin', 5], ['gangbox_peripheral_0 ', 'dimMin', 5], [undefined, 'dimMin', 5]]) assert.ok(panelLoadProblem(l, k, v), `${l} ${k}=${v}`);
+  const now = 1_000_000;
+  const ok = { id: 'a-1', at: now, action: 'load', panel: 'Hall panel', load: 'gangbox_peripheral_1', key: 'dimMin', value: 200 };
+  assert.deepEqual(parsePanelSelfRequest(JSON.stringify(ok), now), { id: 'a-1', panel: 'Hall panel', action: 'load', load: 'gangbox_peripheral_1', key: 'dimMin', value: 200 });
+  for (const r of [{ ...ok, load: 'x' }, { ...ok, key: 'motionLow' }, { ...ok, value: 900 }]) assert.equal(parsePanelSelfRequest(JSON.stringify(r), now), null, JSON.stringify(r));
+});
+
+test('panel light dim range: a change is made, answered and logged; an agent without it says so', async () => {
+  const calls: [string, string, number][] = [];
+  const t = setup({ isUp: true, ownConfig: async () => ({ before: 0, now: 0 }), loadConfig: async (l, k, v) => (calls.push([l, k, v]), { before: 0, now: v }) });
+  t.self.start();
+  try {
+    const r = await t.send({ action: 'load', panel: 'Hall panel', load: 'gangbox_peripheral_2', key: 'dimMin', value: 200 });
+    assert.equal(r.ok, true);
+    assert.equal(r.value, 200);
+    assert.match(r.message, /Hall panel: the lowest dim level is now 200 \(was 0\)/);
+    assert.deepEqual(calls, [['gangbox_peripheral_2', 'dimMin', 200]]);
+    assert.equal(t.changed(), 1);
+  } finally {
+    t.self.stop();
+  }
+  const old = setup({ isUp: true, ownConfig: async () => ({ before: 0, now: 0 }) });
+  old.self.start();
+  try {
+    const r = await old.send({ action: 'load', panel: 'Hall panel', load: 'gangbox_peripheral_2', key: 'dimMax', value: 900 });
+    assert.equal(r.ok, false);
+    assert.match(r.message, /install it again/);
+  } finally {
+    old.self.stop();
+  }
+  const failing = setup({ isUp: true, ownConfig: async () => ({ before: 0, now: 0 }), loadConfig: async () => { throw new Error('the panel kept 0'); } });
+  failing.self.start();
+  try {
+    const r = await failing.send({ action: 'load', panel: 'Hall panel', load: 'gangbox_peripheral_2', key: 'dimMax', value: 900 });
+    assert.equal(r.ok, false);
+    assert.match(r.message, /highest dim level was not changed \(the panel kept 0\)/);
+    assert.equal(failing.warns.length, 1);
+  } finally {
+    failing.self.stop();
+  }
+});
+
+test('panel light dim range: the page asks for it with a light, a key and a value, all checked', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'panelself-load-'));
+  mkdirSync(join(dir, LIMITS_FOLDER), { recursive: true });
+  const r = new SetupRoutes({ storagePath: dir } as unknown as Deps);
+  for (const body of [{ panel: 'P', action: 'load', key: 'dimMin', value: 5 }, { panel: 'P', action: 'load', load: 'hardware_peripheral', key: 'dimMin', value: 5 },
+    { panel: 'P', action: 'load', load: 'gangbox_peripheral_0', key: 'intensity', value: 5 }, { panel: 'P', action: 'load', load: 'gangbox_peripheral_0', key: 'dimMin', value: 600 }]) {
+    assert.equal(r.panelSelfRequest(body as never).ok, false, JSON.stringify(body));
+  }
+  assert.equal(r.panelSelfRequest({ panel: 'P', action: 'load', load: 'gangbox_peripheral_0', key: 'dimMax', value: 900 }).ok, true);
+  const written = JSON.parse(readFileSync(join(dir, LIMITS_FOLDER, PANEL_SELF_REQUEST_FILE), 'utf8')) as Record<string, unknown>;
+  assert.deepEqual([written.action, written.load, written.key, written.value], ['load', 'gangbox_peripheral_0', 'dimMax', 900]);
 });

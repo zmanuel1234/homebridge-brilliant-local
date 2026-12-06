@@ -13,7 +13,8 @@ when the plugin's "update the panels" option is on, "mesh_set": it tells the pan
 new on/intensity, on the one mesh light ("ble_mesh") with that name whose variables the panel marks
 settable from outside; and "mesh_config": one setting of the panel's stored copy of a mesh switch (its
 motion thresholds, status light brightness, or a light's dim range), found by the switch's name and the
-start of its id, only within the ranges in MESH_CONFIG_KEYS; again nothing else is ever written.
+start of its id, only within the ranges in MESH_CONFIG_KEYS; and "load_config": the dim range (lowest and
+highest level) of one of the panel's own dimmable lights, only within the ranges in LOAD_CONFIG_KEYS; again nothing else is ever written.
 
 Security: the plugin and the agent share a secret token (64 hex characters, in the token file).
 It never crosses the network: each connection starts with a challenge-response in both
@@ -232,13 +233,24 @@ def details_of(device):
             v = variables(pid)
             name = v.get('display_name')
             modules.append({'name': str(name.value)[:60] if name is not None and name.value else pid, 'c': _number(v.get('temperature'), -50, 200)})
+    # The panel's own lights with a dim range: shown on the settings page, and the only ones load_config can change.
+    loads = []
+    for pid in sorted(peripherals):
+        if LOAD_ID.fullmatch(pid) and getattr(peripherals[pid], 'peripheral_type', None) == LIGHT:
+            v = variables(pid)
+            name = v.get('display_name')
+            loads.append({'id': pid, 'name': str(name.value)[:60] if name is not None and name.value else pid,
+                          'dimmable': (v.get('dimmable').value == '1') if v.get('dimmable') is not None else None,
+                          'dimMin': _number(v.get('minimum_dim_level'), 0, 1000), 'dimMax': _number(v.get('maximum_dim_level'), 0, 1000),
+                          'dimMinSet': bool(getattr(v.get('minimum_dim_level'), 'externally_settable', False)),
+                          'dimMaxSet': bool(getattr(v.get('maximum_dim_level'), 'externally_settable', False))})
     temps = {
         'cpu': _number(variables('hardware_peripheral').get('cpu_temperature'), -50, 200),
         'faceplateMin': _number(fp.get('coldest_internal_temperature'), -50, 200),
         'faceplateMax': _number(fp.get('hottest_internal_temperature'), -50, 200),
         'modules': modules[:8],
     }
-    return {'sensor': sensor, 'temps': temps}
+    return {'sensor': sensor, 'temps': temps, 'loads': loads[:8]}
 
 
 def mesh_thresholds_of(device):
@@ -595,6 +607,28 @@ OWN_CONFIG_KEYS = {
     'mediaVolume': ('hardware_peripheral', 'output_volume', 0, 100),
     'alertVolume': ('hardware_peripheral', 'alert_volume', 0, 100),
 }
+
+
+# The only settings that can be written to one of the panel's own lights (gangbox_peripheral_N): the
+# variable and the allowed range (the panel's own units, 0 to 1000).
+LOAD_CONFIG_KEYS = {
+    'dimMin': ('minimum_dim_level', 0, 500),
+    'dimMax': ('maximum_dim_level', 500, 1000),
+}
+LOAD_ID = re.compile(r'gangbox_peripheral_[0-9]{1,2}')
+
+
+def check_load_config(load, key, value):
+    """((entry, variable, low, high), None) for a dim range setting of one of the panel's own lights the agent
+    may write, or (None, why)."""
+    if not isinstance(load, str) or not LOAD_ID.fullmatch(load):
+        return None, 'not one of this panel\'s lights'
+    spec = LOAD_CONFIG_KEYS.get(key) if isinstance(key, str) else None
+    if spec is None:
+        return None, 'not a setting this agent changes'
+    if isinstance(value, bool) or not isinstance(value, int) or value < spec[1] or value > spec[2]:
+        return None, 'bad value (%d to %d)' % (spec[1], spec[2])
+    return (load, spec[0], spec[1], spec[2]), None
 
 
 def check_own_config(key, value):
@@ -966,6 +1000,26 @@ class RealBus:
         async with self.own_lock:
             return await self._own_config(spec, key, value)
 
+    async def load_config(self, load, key, value):
+        """Changes the dim range (lowest or highest level) of one of the panel's own dimmable lights (see
+        LOAD_CONFIG_KEYS): the light must be a LIGHT entry that dims, the new end must stay on its side of the other
+        end, the panel must mark the variable settable; read back after, and put back if it did not take."""
+        spec, why = check_load_config(load, key, value)
+        if spec is None:
+            raise RuntimeError(why)
+        async with self.own_lock:
+            try:
+                async with self.read_lock:
+                    device = await asyncio.wait_for(self._obs.get_device(self._own), 3)
+            except asyncio.TimeoutError:
+                raise RuntimeError('the panel did not answer in time')
+            p = (getattr(device, 'peripherals', None) or {}).get(load)
+            if p is None or getattr(p, 'peripheral_type', None) != LIGHT:
+                raise RuntimeError('the panel has no light "%s"' % load)
+            if str(getattr(((getattr(p, 'variables', None) or {}).get('dimmable')), 'value', '0')) != '1':
+                raise RuntimeError('this light does not dim')
+            return await self._own_config(spec, key, value)
+
     async def _own_config(self, spec, key, value):
         entry, variable, low, high = spec
 
@@ -996,6 +1050,12 @@ class RealBus:
                 raise RuntimeError('the other motion threshold is not readable')
             if (key == 'motionLow' and value >= other) or (key == 'motionHigh' and value <= other):
                 raise RuntimeError('"no motion below" must stay below "motion above" (the other is now %d)' % other)
+        if key in ('dimMin', 'dimMax'):
+            _, other = number(device, 'maximum_dim_level' if key == 'dimMin' else 'minimum_dim_level')
+            if other is None:
+                raise RuntimeError('the other end of the dim range is not readable')
+            if (key == 'dimMin' and value >= other) or (key == 'dimMax' and value <= other):
+                raise RuntimeError('the lowest level must stay below the highest (the other is now %d)' % other)
         await self._write(entry, {variable: str(value)}, self._own, own=False)
         now_value = None
         unreadable = False
@@ -1063,6 +1123,7 @@ class FakeBus:
         self.writes = []
         self.mesh_writes = []
         self.mesh_config_writes = []
+        self.load_config_writes = []
         self.own_config_writes = []
 
     async def start(self):
@@ -1105,6 +1166,15 @@ class FakeBus:
             raise RuntimeError(why)
         self.own_config_writes.append((key, value))
         return {'before': 16, 'now': value}
+
+    async def load_config(self, load, key, value):
+        spec, why = check_load_config(load, key, value)
+        if spec is None:
+            raise RuntimeError(why)
+        if load != 'gangbox_peripheral_0':
+            raise RuntimeError('the panel has no light "%s"' % load)
+        self.load_config_writes.append((load, key, value))
+        return {'before': 200, 'now': value}
 
     async def set(self, load_id, values):
         self.writes.append((load_id, dict(values)))
@@ -1298,6 +1368,10 @@ class Agent:
                 spec, error = check_own_config(body.get('key'), body.get('value'))
                 if error is None:
                     done = await self.bus.own_config(body['key'], body['value'])
+            elif op == 'load_config':
+                spec, error = check_load_config(body.get('load'), body.get('key'), body.get('value'))
+                if error is None:
+                    done = await self.bus.load_config(body['load'], body['key'], body['value'])
             else:
                 spec, error = check_mesh_config(body.get('name'), body.get('key'), body.get('value'))
                 if error is None:
@@ -1330,7 +1404,7 @@ class Agent:
                 except Exception as e:
                     error = str(e) or 'failed'
             s.send({'ev': 'result', 'id': req_id, 'ok': error is None, **({'error': error} if error else {})})
-        elif op in ('mesh_set', 'mesh_config', 'own_config'):
+        elif op in ('mesh_set', 'mesh_config', 'own_config', 'load_config'):
             # Slow (a read, a write, a read): run alongside, so the panel's own lights on this connection aren't held up.
             task = asyncio.ensure_future(self.mesh_op(s, op, body))
             self.tasks.add(task)

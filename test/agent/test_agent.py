@@ -240,6 +240,72 @@ class MeshEntries(unittest.TestCase):
         self.assertIsNone(a.check_mesh_config('x' * 100, 'led', 5)[0])
 
 
+class LoadConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
+    """The dim range of the panel's own lights (LOAD_CONFIG_KEYS): which lights, range, order of the two ends, settable flag, read-back."""
+
+    async def asyncSetUp(self):
+        bus_stub.STATE.__init__()
+        self.bus = a.RealBus()
+        await self.bus.start()
+        self.dev = bus_stub.STATE.device
+        for i, dim in ((0, '1'), (1, '0')):
+            self.dev.peripherals['gangbox_peripheral_%d' % i].variables.update({'dimmable': var(dim, True), 'minimum_dim_level': var('0', True), 'maximum_dim_level': var('1000', True)})
+        self.dev.peripherals['gangbox_peripheral_2'] = NS(peripheral_type=46, status=1, variables={'display_name': var('Outlet', True), 'minimum_dim_level': var('0', True)})
+        self.sets = []
+        real_set = self.bus._obs.request_set_variables_in_peripheral
+
+        async def set_vars(pid, values, device_id=None):
+            self.sets.append((pid, dict(values), device_id))
+            r = await real_set(pid, values, device_id=device_id)
+            for k, v in values.items():
+                self.dev.peripherals[pid].variables[k] = var(v, True)
+            return r
+        self.bus._obs.request_set_variables_in_peripheral = set_vars
+
+    def test_only_the_two_dim_settings_on_a_panel_light_within_range(self):
+        for load, key, value in (('gangbox_peripheral_0', 'dimMin', 0), ('gangbox_peripheral_3', 'dimMin', 500), ('gangbox_peripheral_12', 'dimMax', 500), ('gangbox_peripheral_0', 'dimMax', 1000)):
+            self.assertIsNone(a.check_load_config(load, key, value)[1], (load, key, value))
+        for load, key, value in (('gangbox_peripheral_0', 'dimMin', 501), ('gangbox_peripheral_0', 'dimMax', 499), ('gangbox_peripheral_0', 'dimMax', 1001), ('gangbox_peripheral_0', 'dimMin', -1),
+                                 ('gangbox_peripheral_0', 'dimMin', True), ('gangbox_peripheral_0', 'dimMin', '5'), ('gangbox_peripheral_0', 'dimMin', 5.5),
+                                 ('gangbox_peripheral_0', 'intensity', 5), ('gangbox_peripheral_0', 'on', 1), ('gangbox_peripheral_0', None, 5),
+                                 ('hardware_peripheral', 'dimMin', 5), ('faceplate_peripheral', 'dimMin', 5), ('gangbox_peripheral_', 'dimMin', 5), ('gangbox_peripheral_123', 'dimMin', 5),
+                                 ('gangbox_peripheral_0 ', 'dimMin', 5), ('x/gangbox_peripheral_0', 'dimMin', 5), (None, 'dimMin', 5), (5, 'dimMin', 5)):
+            self.assertIsNotNone(a.check_load_config(load, key, value)[1], (load, key, value))
+
+    async def test_writes_the_dim_variable_of_that_light_and_reads_back(self):
+        self.assertEqual(await self.bus.load_config('gangbox_peripheral_0', 'dimMin', 200), {'before': 0, 'now': 200})
+        self.assertEqual(await self.bus.load_config('gangbox_peripheral_0', 'dimMax', 900), {'before': 1000, 'now': 900})
+        self.assertEqual(self.sets, [('gangbox_peripheral_0', {'minimum_dim_level': '200'}, 'own-device'), ('gangbox_peripheral_0', {'maximum_dim_level': '900'}, 'own-device')])
+
+    async def test_the_lowest_must_stay_below_the_highest(self):
+        with self.assertRaisesRegex(RuntimeError, 'must stay below'):
+            await self.bus.load_config('gangbox_peripheral_0', 'dimMax', 500)  # lowest is 0: fine
+            await self.bus.load_config('gangbox_peripheral_0', 'dimMin', 500)
+        self.assertEqual(len(self.sets), 1)
+
+    async def test_refused_for_a_light_that_does_not_dim_an_entry_that_is_not_a_light_or_one_that_is_not_there(self):
+        with self.assertRaisesRegex(RuntimeError, 'does not dim'):
+            await self.bus.load_config('gangbox_peripheral_1', 'dimMin', 100)
+        with self.assertRaisesRegex(RuntimeError, 'has no light'):
+            await self.bus.load_config('gangbox_peripheral_2', 'dimMin', 100)  # an always-on circuit
+        with self.assertRaisesRegex(RuntimeError, 'has no light'):
+            await self.bus.load_config('gangbox_peripheral_9', 'dimMin', 100)
+        with self.assertRaisesRegex(RuntimeError, 'not one of this panel'):
+            await self.bus.load_config('hardware_peripheral', 'dimMin', 100)
+        self.assertEqual(self.sets, [])
+
+    async def test_refused_when_the_panel_does_not_let_it_be_changed(self):
+        self.dev.peripherals['gangbox_peripheral_0'].variables['minimum_dim_level'] = var('0', False)
+        with self.assertRaisesRegex(RuntimeError, 'does not let'):
+            await self.bus.load_config('gangbox_peripheral_0', 'dimMin', 100)
+        self.assertEqual(self.sets, [])
+
+    def test_the_details_list_the_panels_dimmable_lights_and_their_range(self):
+        d = a.details_of(self.dev)
+        self.assertEqual([(x['id'], x['dimmable'], x['dimMin'], x['dimMax'], x['dimMinSet']) for x in d['loads']],
+                         [('gangbox_peripheral_0', True, 0.0, 1000.0, True), ('gangbox_peripheral_1', False, 0.0, 1000.0, True)])  # the outlet (type 46) is left out
+
+
 class OwnConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
     """The panel's own settings (OWN_CONFIG_KEYS): range, settable flag, read-back, put-back."""
 
