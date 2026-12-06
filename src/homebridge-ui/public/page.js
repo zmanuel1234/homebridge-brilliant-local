@@ -1015,6 +1015,7 @@
     if (!shown.length) return el('p', { class: 'small bl-muted', text: "This panel's own settings weren't shown (install its agent again on the Setup tab to see and change them)." });
     const box = el('div', { class: 'mb-2' });
     const body = el('tbody');
+    let muteRow = null;
     if (now.mediaVolume !== null && now.alertVolume !== null) {
       const saved = Object.prototype.hasOwnProperty.call(selfSaved, name) ? selfSaved[name] : null;
       const muted = now.mediaVolume === 0 && now.alertVolume === 0;
@@ -1028,21 +1029,23 @@
       const buttons = [];
       // With only one volume muted both are offered: mute the rest, or put the muted one back.
       if (!off || (partly && !muted)) {
-        const on = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary me-2', text: 'Mute on' });
+        const on = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', text: 'Mute both' });
         on.disabled = selfBusy;
         on.addEventListener('click', () => void selfChange(name, 'mute', true, was));
         buttons.push(on);
       }
       if (off) {
-        const offBtn = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary me-2', text: 'Mute off' + back });
+        const offBtn = el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', text: 'Unmute both' + back });
         offBtn.disabled = selfBusy || !saved;
         offBtn.addEventListener('click', () => void selfChange(name, 'mute', false, was));
         buttons.push(offBtn);
       }
       const say = selfSays.get(name + ':mute');
-      box.append(el('div', { class: 'mb-2' }, ...buttons,
-        el('span', { class: 'small bl-muted', text: (off && !saved ? 'Muted, but no earlier volumes are saved: set them by hand below. ' : '') + 'Mute on remembers the volumes; Mute off puts them back.' }),
-        say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null));
+      // One more row of the table (after the two volumes): the state of both volumes and the button for them.
+      muteRow = el('tr', {}, el('td', { text: 'Mute both volumes' }), el('td', { text: off ? 'muted' : 'on' }),
+        el('td', {}, el('div', { class: 'd-flex flex-wrap align-items-center gap-1' }, ...buttons),
+          off && !saved ? el('div', { class: 'small bl-muted', text: 'No earlier volumes are saved: set them by hand above.' }) : null,
+          say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null));
     }
     for (const r of shown) {
       const id = name + ':' + r.key;
@@ -1084,6 +1087,7 @@
           say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null,
           rowSay ? el('div', { class: 'small ' + (rowSay.ok ? 'bl-muted' : 'text-danger'), text: rowSay.text }) : null)));
     }
+    if (muteRow) body.append(muteRow);
     box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
       el('thead', {}, el('tr', {}, el('th', { text: 'Setting' }), el('th', { text: 'Now' }), el('th', { text: 'New value' }))), body)));
     return box;

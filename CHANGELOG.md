@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.81 - 2026-12-06
+
+- **The panel settings card is tighter.** The table no longer stretches across the card: setting, current value and the new value with its Apply and Mute sit close together. "(0 = mute)" is gone from the volume names (said once in the card's intro), and the two volumes' mute is one row of the table ("Mute both volumes" with a Mute both / Unmute both button) instead of a button above it.
+
 ## 0.2.0-beta.80 - 2026-12-06
 
 - **A panel's button says what it will do.** On the Setup tab the button follows the two ticks under Options: "Read switches and install agent" (or "...reinstall agent" for a panel already set up), "Read switches", "Install agent" / "Reinstall agent", or "Tick an option first" (disabled) when neither is ticked.

@@ -19,6 +19,11 @@
   .bl-card .table th { font-weight: 600; opacity: 0.85; }
   #bl-sensors .table, #bl-tuning .table, #bl-panelself .table { font-size: 0.8rem; --bs-table-border-color: rgba(128, 128, 128, 0.18); }
   #bl-sensors .table > :not(caption) > * > *, #bl-tuning .table > :not(caption) > * > *, #bl-panelself .table > :not(caption) > * > * { padding: 0.2rem 0.4rem; border-bottom-width: 1px; }
+  #bl-panelself .table { width: auto; }
+  #bl-panelself .table th:nth-child(2), #bl-panelself .table td:nth-child(2) { text-align: center; min-width: 3.5rem; }
+  #bl-panelself .table td:first-child { min-width: 9rem; }
+  #bl-panelself .table td:last-child { white-space: nowrap; }
+  #bl-panelself .form-control-sm { width: 5rem !important; }
   #bl-sensors .form-control-sm, #bl-tuning .form-control-sm, #bl-panelself .form-control-sm { font-size: 0.8rem; padding: 0.1rem 0.4rem; height: auto; }
   #bl-sensors .btn-sm, #bl-tuning .btn-sm, #bl-panelself .btn-sm { font-size: 0.78rem; padding: 0.15rem 0.5rem; }
   .bl-card .bl-code { font-family: var(--bs-font-monospace, monospace); font-size: 0.75rem; }
@@ -255,7 +260,7 @@
 <div class="card mb-3 d-none bl-card" id="bl-panelself">
   <div class="card-body">
     <h5 class="card-title mb-1">Panel settings</h5>
-    <p class="small bl-muted mb-2">Screen brightness and volumes of each panel. The agent writes the value, reads it back and puts the old one back if it didn't take.</p>
+    <p class="small bl-muted mb-2">Screen brightness and volumes of each panel. The agent writes the value, reads it back and puts the old one back if it didn't take. A volume of 0 is mute.</p>
     <div id="bl-panelself-box"></div>
   </div>
 </div>
