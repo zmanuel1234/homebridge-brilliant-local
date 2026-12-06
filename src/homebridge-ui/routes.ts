@@ -16,7 +16,7 @@ import { isPanelKey, panelValueProblem } from '../panelCopies.js';
 import { PANEL_SELF_FILE, PANEL_SELF_REQUEST_FILE, panelLoadProblem, panelSelfProblem, parseWas, type PanelSelfState } from '../panelSelf.js';
 import { RULES_FILE, type RulesState } from '../rules/state.js';
 import { TUNING_FILE, TUNING_REQUEST_FILE, tuningProblem, type TuningState } from '../tuning.js';
-import { LIMITS_FOLDER, REQUEST_FILE, REQUEST_MAX_AGE_MS, STATE_FILE, limitsProblem, writePrivate, type LimitsState } from '../limits.js';
+import { LIMITS_FOLDER, REQUEST_FILE, STATE_FILE, limitsProblem, postRequest, type LimitsState } from '../limits.js';
 import { PLATFORM_NAME } from '../settings.js';
 import { parseDevices, type DiscoveredSwitch } from '../mesh/devices.js';
 import { discoverPanels, type FoundPanel } from '../setup/discover.js';
@@ -482,13 +482,7 @@ export class SetupRoutes {
         request.high = body?.high;
       }
       const file = join(this.d.storagePath, LIMITS_FOLDER, REQUEST_FILE);
-      try {
-        // One at a time: an earlier request the plugin hasn't taken yet (a minute at most, then it's dropped).
-        if (Date.now() - statSync(file).mtimeMs < REQUEST_MAX_AGE_MS) throw new Error('Another request is still waiting for the plugin: try again in a moment.');
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-      }
-      writePrivate(file, JSON.stringify(request));
+      postRequest(file, JSON.stringify(request));
       return { ok: true, message: '', id: request.id };
     } catch (err) {
       return fail(err);
@@ -512,13 +506,8 @@ export class SetupRoutes {
     try {
       const file = join(this.d.storagePath, LIMITS_FOLDER, DETAILS_REQUEST_FILE);
       const action = body?.action === 'panels' ? 'panels' : 'read';
-      try {
-        if (Date.now() - statSync(file).mtimeMs < REQUEST_MAX_AGE_MS && !(action === 'read' && waitingIsPanelsOnly(file))) throw new Error('Another request is still waiting for the plugin: try again in a moment.');
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-      }
       const id = randomUUID();
-      writePrivate(file, JSON.stringify({ id, at: Date.now(), action }));
+      postRequest(file, JSON.stringify({ id, at: Date.now(), action }), action === 'read' ? () => waitingIsPanelsOnly(file) : undefined);
       return { ok: true, message: '', id };
     } catch (err) {
       return fail(err);
@@ -576,12 +565,7 @@ export class SetupRoutes {
         }
       }
       const file = join(this.d.storagePath, LIMITS_FOLDER, TUNING_REQUEST_FILE);
-      try {
-        if (Date.now() - statSync(file).mtimeMs < REQUEST_MAX_AGE_MS) throw new Error('Another request is still waiting for the plugin: try again in a moment.');
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-      }
-      writePrivate(file, JSON.stringify(request));
+      postRequest(file, JSON.stringify(request));
       return { ok: true, message: '', id: request.id };
     } catch (err) {
       return fail(err);
@@ -621,12 +605,7 @@ export class SetupRoutes {
         request = { id: randomUUID(), at: Date.now(), action: 'set', panel, key: body?.key, value: body?.value };
       }
       const file = join(this.d.storagePath, LIMITS_FOLDER, PANEL_SELF_REQUEST_FILE);
-      try {
-        if (Date.now() - statSync(file).mtimeMs < REQUEST_MAX_AGE_MS) throw new Error('Another request is still waiting for the plugin: try again in a moment.');
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-      }
-      writePrivate(file, JSON.stringify(request));
+      postRequest(file, JSON.stringify(request));
       return { ok: true, message: '', id: request.id as string };
     } catch (err) {
       return fail(err);

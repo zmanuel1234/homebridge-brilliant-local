@@ -7,7 +7,7 @@
 //   device-tuning.json    the plugin writes it
 //   tuning-request.json   the page writes it; the plugin takes and deletes it (dropped after a minute)
 import type { Logging } from 'homebridge';
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REQUEST_MAX_AGE_MS, takeRequestText, writePrivate, type LimitsSensor } from './limits.js';
@@ -202,11 +202,6 @@ export class DeviceTuning {
     const text = takeRequestText(this.requestFile);
     if (text === null) return;
     const req = parseTuningRequest(text, this.now());
-    try {
-      rmSync(this.requestFile, { force: true });
-    } catch {
-      return;
-    }
     if (!req) return;
     this.busy = true;
     void (async () => {

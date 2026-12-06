@@ -1031,6 +1031,10 @@ class Hardening(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(SystemExit):
             a.main(['--allow', 'not-an-address', '--token-file', '/nonexistent'])
 
+    def test_it_will_not_start_for_every_address_unless_told_to(self):
+        with self.assertRaises(SystemExit):
+            a.main(['--token-file', '/nonexistent'])
+
 
 class Token(unittest.TestCase):
     def test_token_file(self):

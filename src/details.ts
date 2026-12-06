@@ -9,7 +9,7 @@
 //   details-request.json   the page writes it ("read again"), the plugin takes it (and deletes
 //                          it); one older than a minute is dropped
 import type { Logging } from 'homebridge';
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REQUEST_MAX_AGE_MS, takeRequestText, writePrivate, type LimitsSensor } from './limits.js';
@@ -236,11 +236,6 @@ export class DeviceDetails {
     const text = takeRequestText(this.requestFile);
     if (text === null) return;
     const req = parseDetailsRequest(text, this.now());
-    try {
-      rmSync(this.requestFile, { force: true });
-    } catch {
-      return;
-    }
     if (!req) return;
     if (req.action === 'panels') {
       // The page's own refresh: the panels only (one quick read each), with no answer to wait for.

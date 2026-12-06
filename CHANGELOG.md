@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0-beta.87 - 2026-12-06
+
+- **A request from the settings page can no longer be lost or overwritten.** The plugin used to read the page's request file and then delete it, so a request written in between was thrown away unseen; and the "one at a time" check and the write were two steps, so two browser tabs could overwrite each other. The plugin now moves the file aside in one step before reading it, and the page leaves its request with an exclusive create (the second tab gets "Another request is still waiting"). Plugin only: nothing to do on the panels.
+- **The panel agent refuses to start without an allow-list.** Started with no `--allow`, it used to let any address connect (its traffic is signed but not encrypted). It now stops with a message unless `--allow ADDRESS` or an explicit `--allow-any` is given. The installer always sets `--allow`, so a panel installed from the Setup tab keeps working unchanged; the new check only takes effect when you **Reinstall agent** on a panel (optional).
+
 ## 0.2.0-beta.86 - 2026-12-06
 
 - **A dropped panel-settings request is now answered.** When the plugin threw away an old or invalid request for a panel's own settings (motion thresholds, screen brightness, volumes), the page waited 90 seconds and then said the plugin hadn't answered. It now says at once that the request was too old or not valid, as the switch thresholds already did.

@@ -15,7 +15,7 @@
 // 0–255 and the one for no motion below the one for motion; a change is read back from the switch, and put back if it didn't take.
 import type { Logging } from 'homebridge';
 import { randomBytes } from 'node:crypto';
-import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, linkSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { MeshClient } from './mesh/client.js';
@@ -26,40 +26,53 @@ export const STATE_FILE = 'sensor-limits.json';
 export const REQUEST_FILE = 'limits-request.json';
 export const MIN_LIMIT = 0;
 export const MAX_LIMIT = 255;
-/** How old a request may be when the plugin takes it. */
 /**
- * The text of a request file the page left, or null (none, or not a small plain file, in which
- * case it's removed). The file is opened without following a link and checked on the open handle,
- * so a swap between the check and the read can't redirect the read.
+ * Takes the request file the page left: moved aside first (one atomic step), then read and removed,
+ * so a request the page writes a moment later is a new file that is never lost. Returns its text, or
+ * null (none, or not a small plain file, in which case it is removed). The moved file is opened
+ * without following a link and checked on the open handle.
  */
 export function takeRequestText(file: string): string | null {
-  let fd: number;
+  const claimed = `${file}.taking`;
   try {
-    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+    renameSync(file, claimed);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    try {
-      rmSync(file, { force: true }); // a link or something else that can't be opened plainly
-    } catch {
-      // leave it
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      try {
+        rmSync(file, { force: true }); // something that can't be moved plainly
+      } catch {
+        // leave it
+      }
     }
     return null;
   }
   try {
-    const st = fstatSync(fd);
-    if (!st.isFile() || st.size > 4096) {
-      try {
-        rmSync(file, { force: true });
-      } catch {
-        // a folder or something else that can't be removed plainly: leave it
-      }
-      return null;
+    let fd: number;
+    try {
+      fd = openSync(claimed, constants.O_RDONLY | constants.O_NOFOLLOW);
+    } catch {
+      return null; // a link or something else that can't be opened plainly
     }
-    const buf = Buffer.alloc(st.size);
-    const n = readSync(fd, buf, 0, st.size, 0);
-    return buf.subarray(0, n).toString('utf8');
+    try {
+      const st = fstatSync(fd);
+      if (!st.isFile() || st.size > 4096) return null;
+      const buf = Buffer.alloc(st.size);
+      let n = 0;
+      while (n < st.size) {
+        const got = readSync(fd, buf, n, st.size - n, n);
+        if (got === 0) break;
+        n += got;
+      }
+      return buf.subarray(0, n).toString('utf8');
+    } finally {
+      closeSync(fd);
+    }
   } finally {
-    closeSync(fd);
+    try {
+      rmSync(claimed, { recursive: true, force: true });
+    } catch {
+      // leave it: the next request moves over it
+    }
   }
 }
 
@@ -136,6 +149,38 @@ export function parseRequest(text: string, now: number): LimitsRequest | null {
 }
 
 /** Writes a file privately and whole (a reader never sees half of it). */
+/**
+ * Leaves a request for the plugin, one at a time: it fails if an earlier request is still waiting
+ * (less than a minute old, or `replaceable()`); an older one is replaced. The file appears whole or
+ * not at all, and two pages can't both win.
+ */
+export function postRequest(file: string, text: string, replaceable?: () => boolean): void {
+  mkdirSync(join(file, '..'), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  try {
+    writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
+    try {
+      linkSync(tmp, file);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      let waiting = true;
+      try {
+        waiting = Date.now() - statSync(file).mtimeMs < REQUEST_MAX_AGE_MS && !replaceable?.();
+      } catch {
+        waiting = false; // gone since
+      }
+      if (waiting) throw new Error('Another request is still waiting for the plugin: try again in a moment.', { cause: err });
+      renameSync(tmp, file);
+    }
+  } finally {
+    try {
+      unlinkSync(tmp);
+    } catch {
+      // already moved
+    }
+  }
+}
+
 export function writePrivate(file: string, text: string): void {
   mkdirSync(join(file, '..'), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
@@ -307,11 +352,6 @@ export class SensorLimits {
     const text = takeRequestText(this.requestFile);
     if (text === null) return;
     const req = parseRequest(text, this.now());
-    try {
-      rmSync(this.requestFile, { force: true });
-    } catch {
-      return; // can't take it: leave it, and don't do it twice
-    }
     if (!req) {
       this.o.log.debug('Mesh: dropped an old or invalid request for the sensor thresholds.');
       // Said to the page when it can tell which request it was (it asked within the minute).
