@@ -44,7 +44,7 @@ export class MeshLink {
   private limits: SensorLimits | null = null;
   /** The switches that report motion (the Sensors and Details tabs list them). */
   /** Every switch in the keys file with its name in the Brilliant app (hidden and non-motion ones too). */
-  deviceNames: Array<{ address: number; brilliant: string | null }> = [];
+  deviceNames: Array<{ address: number; brilliant: string | null; companion: boolean }> = [];
   readonly sensors: { address: number; name: string; companion: boolean; brilliant: string | null }[];
   /** Each switch's name in the Brilliant app (from the keys file), for finding its copy on the panels. */
   readonly brilliantNames = new Map<number, string>();
@@ -107,7 +107,7 @@ export class MeshLink {
       .filter((d) => d.motion !== false && !s.hide.includes(d.address))
       .map((d) => ({ address: d.address, name: names.get(d.address) ?? `Switch ${d.address}`, companion: this.resolved.companions.includes(d.address) || d.role === 'companion', brilliant: d.name }));
     this.sensors = sensors;
-    this.deviceNames = devices.map((d) => ({ address: d.address, brilliant: d.name }));
+    this.deviceNames = devices.map((d) => ({ address: d.address, brilliant: d.name, companion: d.role === 'companion' }));
     if (s.logSensorLevels) {
       const file = join(o.storagePath, 'brilliant-local', 'sensor-levels.csv');
       this.sensorLog = new SensorLog({ file, sensors, plugin: s.address, client: this.client, isUp: () => this.radio.isUp, log: o.log });

@@ -176,3 +176,17 @@ test('the agent release in the details is kept only when it looks like a version
   assert.equal(parsePanelDetails({ ...base, agent: 'x; rm -rf /' })?.agent, null);
   assert.equal(parsePanelDetails({ ...base })?.agent, null);
 });
+
+test('brilliant motion: a companion named after its light does not make the light ambiguous', () => {
+  const hall = [rec('Hallway Ceiling Lights', 'Hallway Ceiling Lights', 'Hallway Ceiling Lights', true, 300)];
+  const withCompanion = [
+    { address: 50, brilliant: 'Hallway Ceiling Lights', companion: false },
+    { address: 52, brilliant: 'Hallway Ceiling Lights', companion: true }, // Brilliant names a companion after the light it forwards to
+  ];
+  const m = brilliantMotionFor([{ details: { lightMotion: hall } }], withCompanion);
+  assert.deepEqual(m.get(50), { active: true, on: true, off: true, seconds: 300, limited: false, windows: [] });
+  assert.equal(m.has(52), false, 'the companion hosts no light');
+  // Two lights (not companions) with one name are still unclear.
+  const twoLights = [{ address: 50, brilliant: 'Same', companion: false }, { address: 51, brilliant: 'Same', companion: false }];
+  assert.equal(brilliantMotionFor([{ details: { lightMotion: [rec('Same', 'Same', 'Same', true)] } }], twoLights).size, 0);
+});
