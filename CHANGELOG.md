@@ -2,7 +2,7 @@
 
 ## 0.2.0-beta.77 - 2026-12-06
 
-- **The Sensors & tuning tab is tidier.** Smaller text and thinner lines in its tables; the dim-levels card has a plain title and a short intro (no "Experimental" badge); the panel settings card is one compact table (brightness and volumes with their Apply and Mute on the same line) with the long explanations gone.
+- **The Sensors & tuning tab is tidier.** Smaller text and thinner lines in its tables; the dim-levels card has a plain title and a short intro (no "Experimental" badge); the panel settings card is one compact table (brightness and volumes with their Apply and Mute on the same line) with the long explanations gone. **A companion's row in the dim-levels table can be edited:** it writes the range of the light it shares (the companion has none of its own), and both rows show the same value.
 
 ## 0.2.0-beta.76 - 2026-12-06
 
