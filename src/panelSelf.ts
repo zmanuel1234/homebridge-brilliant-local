@@ -228,7 +228,20 @@ export class PanelSelf {
     } catch {
       return;
     }
-    if (!req) return;
+    if (!req) {
+      this.o.log.debug("Panel settings: dropped an old or invalid request from the settings page.");
+      // Said to the page when it can tell which request it was, so it doesn't wait for nothing.
+      try {
+        const id = (JSON.parse(text) as { id?: unknown }).id;
+        if (typeof id === 'string' && ID.test(id)) {
+          this.state.result = { id, ok: false, message: 'That request was too old or not valid, so it was dropped. Try again.', at: this.iso(), panel: '', key: '' };
+          this.save();
+        }
+      } catch {
+        // not even JSON
+      }
+      return;
+    }
     this.busy = true;
     void this.change(req).finally(() => {
       this.busy = false;

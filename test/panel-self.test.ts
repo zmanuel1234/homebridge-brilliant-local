@@ -5,10 +5,14 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Logging } from 'homebridge';
-import { LIMITS_FOLDER } from '../src/limits.js';
+import { LIMITS_FOLDER, MAX_LIMIT } from '../src/limits.js';
+import * as msg from '../src/mesh/messages.js';
+import { WRITABLE_RANGES } from '../src/mesh/messages.js';
+import { PANEL_RANGES, panelValueProblem } from '../src/panelCopies.js';
 import { PanelClient } from '../src/panels/client.js';
-import { PANEL_SELF_FILE, PANEL_SELF_KEYS, PANEL_SELF_REQUEST_FILE, PanelSelf, panelLoadProblem, panelSelfProblem, parsePanelSelfRequest, type PanelSelfState } from '../src/panelSelf.js';
+import { PANEL_SELF_FILE, PANEL_SELF_KEYS, PANEL_SELF_RANGES, PANEL_SELF_REQUEST_FILE, PanelSelf, panelLoadProblem, panelSelfProblem, parsePanelSelfRequest, type PanelSelfState } from '../src/panelSelf.js';
 import { SetupRoutes, type Deps } from '../src/homebridge-ui/routes.js';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -91,10 +95,11 @@ test('panel settings: a refused or failed change says why, is in the log, and ch
     const down = await t.send({ panel: 'Hall panel', key: 'brightness', value: 9 });
     assert.match(down.message, /not connected, so nothing was changed/);
     assert.equal(t.changed(), 0);
-    // An invalid request is dropped without an answer.
+    // An invalid request is answered as dropped, and nothing is written.
     writeFileSync(join(t.dir, PANEL_SELF_REQUEST_FILE), JSON.stringify({ id: 'zz', at: Date.now(), action: 'set', panel: 'Hall panel', key: 'reboot', value: 1 }));
     await wait(80);
-    assert.notEqual(t.state().result?.id, 'zz');
+    assert.equal(t.state().result?.id, 'zz');
+    assert.equal(t.state().result?.ok, false);
   } finally {
     t.self.stop();
   }
@@ -486,4 +491,47 @@ test('panel light dim range: the page asks for it with a light, a key and a valu
   assert.equal(r.panelSelfRequest({ panel: 'P', action: 'load', load: 'gangbox_peripheral_0', key: 'dimMax', value: 900 }).ok, true);
   const written = JSON.parse(readFileSync(join(dir, LIMITS_FOLDER, PANEL_SELF_REQUEST_FILE), 'utf8')) as Record<string, unknown>;
   assert.deepEqual([written.action, written.load, written.key, written.value], ['load', 'gangbox_peripheral_0', 'dimMax', 900]);
+});
+
+test('panel settings: an old or invalid request is answered as dropped, so the page does not wait for nothing', async () => {
+  const t = setup({ isUp: true, ownConfig: async (_k, v) => ({ before: 1, now: v }) });
+  t.self.start();
+  try {
+    for (const [id, body] of [['old-1', { at: Date.now() - 10 * 60_000, panel: 'Hall panel', key: 'brightness', value: 9 }], ['bad-1', { at: Date.now(), panel: 'Hall panel', key: 'reboot', value: 1 }]] as const) {
+      writeFileSync(join(t.dir, PANEL_SELF_REQUEST_FILE), JSON.stringify({ id, action: 'set', ...body }));
+      await until(() => t.state().result?.id === id);
+      const r = t.state().result!;
+      assert.equal(r.ok, false, id);
+      assert.match(r.message, /too old or not valid/, id);
+    }
+  } finally {
+    t.self.stop();
+  }
+});
+
+test('motion thresholds: 254 and 255 are accepted and sent whole, 256 is refused, in the plugin and the panel copy', () => {
+  assert.equal(msg.propertySet(0x05, 255).toString('hex'), 'c120081205' + 'ff00');
+  assert.equal(msg.propertySet(0x06, 254).toString('hex'), 'c120081206' + 'fe00');
+  assert.throws(() => msg.propertySet(0x06, 256), RangeError);
+  assert.equal(panelValueProblem('motionLow', 255), null);
+  assert.equal(panelValueProblem('motionHigh', 255), null);
+  assert.ok(panelValueProblem('motionHigh', 256));
+  assert.equal(panelSelfProblem('motionLow', 255), null);
+  assert.ok(panelSelfProblem('motionLow', 256));
+});
+
+test('motion thresholds: the plugin, the page and the panel agent all use the same 0 to 255 range', () => {
+  const agent = readFileSync(fileURLToPath(new URL('../agent/brilliant_local_agent.py', import.meta.url)), 'utf8');
+  const agentRanges = [...agent.matchAll(/'(motionLow|motionHigh)': \('[a-z_]+', '[a-z_]+', (\d+), (\d+)\)/g)].map((m) => `${m[1]}:${m[2]}-${m[3]}`).sort();
+  assert.deepEqual(agentRanges, ['motionHigh:0-255', 'motionHigh:0-255', 'motionLow:0-255', 'motionLow:0-255'], 'the agent writes both the mesh copy and its own sensor within 0 to 255');
+  assert.equal(PANEL_RANGES.motionLow.max, 255);
+  assert.equal(PANEL_RANGES.motionHigh.max, 255);
+  assert.equal(PANEL_SELF_RANGES.motionLow.max, 255);
+  assert.equal(PANEL_SELF_RANGES.motionHigh.max, 255);
+  assert.equal(WRITABLE_RANGES.get(msg.PROP_MOTION_LOW_THRESHOLD)?.max, 255);
+  assert.equal(WRITABLE_RANGES.get(msg.PROP_MOTION_HIGH_THRESHOLD)?.max, 255);
+  assert.equal(MAX_LIMIT, 255);
+  const page = readFileSync(fileURLToPath(new URL('../src/homebridge-ui/public/page.js', import.meta.url)), 'utf8');
+  assert.match(page, /const limitsOk = .*high <= 255/);
+  assert.doesNotMatch(page, /No motion below must be a whole number below Motion above \(0 to 100\)/);
 });
