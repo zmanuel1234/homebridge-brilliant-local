@@ -82,6 +82,32 @@ export const sensorBase = (d: DiscoveredSwitch): string | undefined => {
   return base === '' ? undefined : base;
 };
 
+/** A companion's motion sensor and the switch with the light it forwards to (the "source": its settings are the ones to copy). */
+export interface CompanionGroup {
+  source: MeshAddress;
+  followers: MeshAddress[];
+}
+
+const norm = (t: string): string => t.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * Which companions belong to which light's switch. Brilliant names a companion after the light it forwards to,
+ * with " - (Line)" added or without it, so a companion belongs to the one switch with a light of that name. A name
+ * shared by two lights, or a light nobody forwards to, makes no group. Only switches whose motion is set up count.
+ */
+export function companionGroups(found: DiscoveredSwitch[]): CompanionGroup[] {
+  const lights = found.filter((d) => d.role === 'light' && d.motion !== false && d.name);
+  const groups = new Map<number, number[]>();
+  for (const c of found) {
+    if (c.role !== 'companion' || c.motion === false || !c.name) continue;
+    const base = norm(c.name.replace(/\s*-\s*\(Line\)\s*$/i, ''));
+    const owners = lights.filter((l) => norm(l.name as string) === base);
+    if (owners.length !== 1) continue;
+    groups.set(owners[0].address, [...(groups.get(owners[0].address) ?? []), c.address]);
+  }
+  return [...groups].map(([source, followers]) => ({ source, followers: followers.sort((a, b) => a - b) })).sort((a, b) => a.source - b.source);
+}
+
 const byAddress = (a: NamedAddress, b: NamedAddress) => a.address - b.address;
 
 /**

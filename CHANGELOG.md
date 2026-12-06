@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.75 - 2026-12-06
+
+- **A companion's motion sensitivity follows its light's switch.** The two thresholds ("no motion below", "motion above") of a companion are matched to those of the switch that has the light it forwards to, which is the golden source. A companion belongs to the one switch with a light of the name Brilliant gave it (the light's name, with or without " - (Line)"); a name two lights share, or a light nobody forwards to, makes no pair. Changing the switch on the Sensors tab changes its companions too (they are read back like any change, and the panels' copy follows), and the first reading after a start and the hourly check put a companion right when it differs, for example after a change in the Brilliant app; the log says which. New setting "Keep a companion's motion sensitivity the same as its light's switch" (on by default; untick it to set each one alone). Changing a companion on its own still works, until the next check puts it back.
+
 ## 0.2.0-beta.74 - 2026-12-06
 
 - **A tickbox for the name word.** At the top of the settings, "Add the word below to the names" turns the word ("Test") on or off without deleting it; the word's field shows while it is ticked. A word already set stays on until you untick it.

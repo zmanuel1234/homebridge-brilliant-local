@@ -29,7 +29,7 @@ class Counter {
   }
 }
 
-function setup(opts: { companions?: number[]; copies?: SensorLimitsOptions['copies'] } = {}) {
+function setup(opts: { companions?: number[]; copies?: SensorLimitsOptions['copies']; mirror?: SensorLimitsOptions['mirror'] } = {}) {
   const mesh = new SimulatedMesh();
   const infos: string[] = [];
   const warns: string[] = [];
@@ -41,7 +41,7 @@ function setup(opts: { companions?: number[]; copies?: SensorLimitsOptions['copi
     { address: 52, name: 'Hallway Bedroom', companion: false },
     { address: 55, name: 'Remote', companion: true },
   ];
-  const limits = new SensorLimits({ dir, sensors, client, isUp: () => mesh.isUp, log, pollMs: 10, startDelayMs: 10, copies: opts.copies });
+  const limits = new SensorLimits({ dir, sensors, client, isUp: () => mesh.isUp, log, pollMs: 10, startDelayMs: 10, copies: opts.copies, mirror: opts.mirror });
   const state = (): LimitsState => JSON.parse(readFileSync(join(dir, STATE_FILE), 'utf8')) as LimitsState;
   const request = (r: Record<string, unknown>, at = Date.now()) => writeFileSync(join(dir, REQUEST_FILE), JSON.stringify({ id: `r${Math.random().toString(36).slice(2, 8)}`, at, ...r }));
   const answered = async (id: string) => {
@@ -382,4 +382,46 @@ test('client: a threshold write goes to one switch only', async () => {
   const mesh = new SimulatedMesh();
   const client = new MeshClient(mesh.creds, mesh, new Counter(), { address: PLUGIN, replyTimeoutMs: 40 });
   for (const target of [0, 0xc000, 0xffff, PLUGIN, 1.5, -1]) await assert.rejects(client.setProperty(target, 0x05, 30), /is not a switch address/, String(target));
+});
+
+test('limits: a companion follows its light switch: at start, and when the switch is changed here', async () => {
+  const { mesh, limits, state, dir, send, infos } = setup({ mirror: [{ source: 52, followers: [55] }] });
+  const light = mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76 } });
+  const companion = mesh.addSwitch(55, { properties: { 0x05: 25, 0x06: 63 } });
+  limits.start();
+  limits.onRadioUp();
+  await until(() => existsSync(join(dir, STATE_FILE)) && state().sensors.every((s) => s.low === 36 && s.high === 76));
+  assert.deepEqual([companion.properties![0x05], companion.properties![0x06]], [36, 76], 'matched after the first reading');
+  assert.equal(infos.filter((m) => /"Hallway Bedroom" has the motion thresholds 36\/76: Companions matched: Remote/.test(m)).length, 1);
+  const r = await send({ action: 'set', address: 52, low: 30, high: 70 });
+  limits.stop();
+  assert.equal(r.ok, true, r.message);
+  assert.match(r.message, /Companions matched: Remote/);
+  assert.deepEqual([light.properties![0x05], light.properties![0x06], companion.properties![0x05], companion.properties![0x06]], [30, 70, 30, 70]);
+  assert.deepEqual(state().sensors.map((e) => [e.low, e.high]), [[30, 70], [30, 70]]);
+});
+
+test('limits: a companion changed in the Brilliant app is put right by the hourly check; a companion on its own is left alone', async () => {
+  const { mesh, limits, state, dir, infos } = setup({ mirror: [{ source: 52, followers: [55] }] });
+  mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76 } });
+  const companion = mesh.addSwitch(55, { properties: { 0x05: 36, 0x06: 76 } });
+  limits.start();
+  limits.onRadioUp();
+  await until(() => existsSync(join(dir, STATE_FILE)) && state().sensors.every((s) => s.low !== null));
+  assert.deepEqual(infos.filter((m) => /Companions matched/.test(m)), [], 'already the same: nothing to say');
+  companion.properties![0x05] = 20;
+  await limits.refresh();
+  limits.stop();
+  assert.deepEqual([companion.properties![0x05], companion.properties![0x06]], [36, 76]);
+  assert.equal(infos.filter((m) => /Companions matched: Remote/.test(m)).length, 1);
+
+  const alone = setup();
+  alone.mesh.addSwitch(52, { properties: { 0x05: 36, 0x06: 76 } });
+  const other = alone.mesh.addSwitch(55, { properties: { 0x05: 25, 0x06: 63 } });
+  alone.limits.start();
+  alone.limits.onRadioUp();
+  await until(() => existsSync(join(alone.dir, STATE_FILE)) && alone.state().sensors.every((s) => s.low !== null));
+  await alone.limits.refresh();
+  alone.limits.stop();
+  assert.deepEqual([other.properties![0x05], other.properties![0x06]], [25, 63]);
 });

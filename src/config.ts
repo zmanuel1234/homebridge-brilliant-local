@@ -32,6 +32,8 @@ export interface MeshSettings {
   hide: MeshAddress[];
   /** A motion sensor for every switch in the keys file. */
   motionAll: boolean;
+  /** A companion's motion thresholds follow those of the switch with its light. */
+  mirrorCompanions: boolean;
   /** Added to the names that come from the keys file ("Test": "Hall Light Test", "Hall Light Motion Test"); empty: nothing added. */
   nameSuffix: string;
   /** The plugin's own address on the mesh: must not be used by any other node. */
@@ -242,6 +244,7 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
     discover: true,
     hide: [],
     motionAll: false,
+    mirrorCompanions: true,
     nameSuffix: '',
     address: DEFAULT_MESH_ADDRESS,
     radioSocket: DEFAULT_RADIO_SOCKET,
@@ -279,6 +282,7 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
       discover: m.discover !== false,
       hide: addresses(m.hide, 'mesh.hide', errors),
       motionAll: m.motionAll === true,
+      mirrorCompanions: m.mirrorCompanions !== false,
       nameSuffix,
       address,
       radioSocket: text(m.radioSocket) ?? DEFAULT_RADIO_SOCKET,
