@@ -452,7 +452,7 @@ as someone walks past). Turn the setting off when you're done.
 
 Switch a light on when a motion sensor sees someone, and off after a quiet time, all inside the
 plugin. In the settings, turn on **Motion rules (experimental)** and add a rule per light: its
-sensors, when (always, sunset to sunrise, or between two times), brightness, and the quiet time.
+sensors, when (always, sunset to sunrise, sunrise to sunset, or between two times), brightness, and the quiet time.
 Nothing happens until you do, and a light someone switched on by hand is left alone. Turn Brilliant's
 own motion lighting off for those lights first. Start with one light. Rules you save take effect
 within a few seconds, without restarting the plugin (other settings still need a restart). What the rules promise, how

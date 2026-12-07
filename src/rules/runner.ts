@@ -165,7 +165,7 @@ export class MotionRulesRunner {
     const zone = this.o.zone === undefined ? systemZone() : this.o.zone;
     const override = settings.latitude !== null && settings.longitude !== null ? { lat: settings.latitude, lon: settings.longitude } : null;
     this.place = placeFor(zone, this.o.readTab ?? readTabFile, override);
-    const usesSun = rules.some((r) => r.profiles.some((p) => p.when.kind === 'sun'));
+    const usesSun = rules.some((r) => r.profiles.some((p) => p.when.kind === 'sun' || p.when.kind === 'day'));
     if (usesSun) {
       if (this.place) {
         const { sunrise, sunset } = sunEvents(now(), this.place);
@@ -175,8 +175,8 @@ export class MotionRulesRunner {
             `next sunset ${sunset ? clock(sunset) : 'none'}, next sunrise ${sunrise ? clock(sunrise) : 'none'}.`,
         );
       } else {
-        this.sun = 'unknown: sunset to sunrise counts as always';
-        log.warn(`Motion rules: where this computer is isn't known (time zone ${zone ?? 'unknown'}), so "sunset to sunrise" counts as always. Set the latitude and longitude in the settings.`);
+        this.sun = 'unknown: sunset to sunrise and sunrise to sunset count as always';
+        log.warn(`Motion rules: where this computer is isn't known (time zone ${zone ?? 'unknown'}), so "sunset to sunrise" and "sunrise to sunset" count as always. Set the latitude and longitude in the settings.`);
       }
     }
 

@@ -1677,7 +1677,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     for (const n of extra) box.append(el('div', { class: 'small text-danger', text: String(n) + ' (not found among the plugin\'s sensors; it will be left out)' }));
     if (!sensors.length) box.append(el('div', { class: 'small bl-muted', text: 'No sensors known yet: use the Settings tab to type their names.' }));
     const when = el('select', { class: 'form-select form-select-sm', 'aria-label': 'When' });
-    for (const [v, t] of [['always', 'Always'], ['sun', 'From sunset to sunrise'], ['clock', 'Between two times']]) when.append(el('option', { value: v, text: t }));
+    for (const [v, t] of [['always', 'Always'], ['sun', 'From sunset to sunrise'], ['day', 'From sunrise to sunset'], ['clock', 'Between two times']]) when.append(el('option', { value: v, text: t }));
     when.value = p.when || 'always';
     when.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'when', when.value)));
     box.append(field('When', when));
