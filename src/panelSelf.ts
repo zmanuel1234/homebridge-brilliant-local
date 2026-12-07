@@ -239,9 +239,11 @@ export class PanelSelf {
       return;
     }
     this.busy = true;
-    void this.change(req).finally(() => {
-      this.busy = false;
-    });
+    void this.change(req)
+      .catch((err: unknown) => this.o.log.debug(`Panel settings: the change failed: ${(err as Error).message}`))
+      .finally(() => {
+        this.busy = false;
+      });
   }
 
   private async change(req: PanelSelfRequest): Promise<void> {

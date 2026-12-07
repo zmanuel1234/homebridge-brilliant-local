@@ -106,7 +106,7 @@ export class MotionRulesRunner {
   }
 
   start(): void {
-    this.publishTimer = setInterval(() => this.publish(), 5000);
+    this.publishTimer = setInterval(() => this.safely(() => this.publish()), 5000);
     this.publishTimer.unref?.();
     this.apply();
   }
@@ -235,7 +235,7 @@ export class MotionRulesRunner {
     this.timer = setInterval(() => this.safely(() => engine.tick()), this.o.tickMs ?? 1000);
     this.timer.unref?.();
 
-    this.publish();
+    this.safely(() => this.publish());
     log.info(
       `Motion rules: ${rules.length} light(s): ${this.describe(rules)}. ` +
         (rules.some((r) => r.preview !== true) ? "Brilliant's own motion lighting should be off for the lights that aren't preview only, or both will switch them." : 'Preview only: nothing is switched.'),
