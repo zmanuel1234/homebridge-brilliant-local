@@ -8,7 +8,7 @@ export const DEFAULT_HOLD_MINUTES = 5;
 export const MIN_HOLD_MINUTES = 0.5;
 export const MAX_HOLD_MINUTES = 720;
 
-export type WhenSetting = 'always' | 'sun' | 'clock';
+export type WhenSetting = 'always' | 'sun' | 'day' | 'clock';
 
 export interface ProfileSetting {
   name: string;
@@ -73,8 +73,8 @@ function profile(raw: unknown, at: string, index: number, errors: string[]): Pro
     return null;
   }
   const when = blank(raw.when) ? 'always' : raw.when;
-  if (when !== 'always' && when !== 'sun' && when !== 'clock') {
-    errors.push(`${at}.when must be always, sun or clock`);
+  if (when !== 'always' && when !== 'sun' && when !== 'day' && when !== 'clock') {
+    errors.push(`${at}.when must be always, sun, day or clock`);
     return null;
   }
   const from = text(raw.from) ?? '';

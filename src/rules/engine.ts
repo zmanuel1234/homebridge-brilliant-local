@@ -21,6 +21,8 @@ export type TimeWindow =
   | { kind: 'always' }
   /** From sunset to sunrise. */
   | { kind: 'sun' }
+  /** From sunrise to sunset (the daylight hours: the opposite of 'sun'). */
+  | { kind: 'day' }
   /** "HH:MM" to "HH:MM" on the clock; it may pass midnight (19:00 to 06:00). */
   | { kind: 'clock'; from: string; to: string };
 
@@ -335,16 +337,16 @@ export class MotionRules {
 
   private windowActive(window: TimeWindow, now: number): boolean {
     if (window.kind === 'always') return true;
-    if (window.kind === 'sun') {
+    if (window.kind === 'sun' || window.kind === 'day') {
       const dark = this.env.isDark(now);
       if (dark === null) {
         if (!this.warnedNoPlace) {
           this.warnedNoPlace = true;
-          this.env.log.warn("Motion rules: where the Pi is isn't known, so \"sunset to sunrise\" counts as always. Set the latitude and longitude in the settings.");
+          this.env.log.warn("Motion rules: where the Pi is isn't known, so \"sunset to sunrise\" and \"sunrise to sunset\" count as always. Set the latitude and longitude in the settings.");
         }
         return true;
       }
-      return dark;
+      return window.kind === 'sun' ? dark : !dark;
     }
     const from = parseClock(window.from);
     const to = parseClock(window.to);

@@ -169,6 +169,31 @@ test('rules: clock windows pass midnight; sunset to sunrise follows the sun; an 
   assert.equal(parseClock('nope'), null);
 });
 
+test('rules: sunrise to sunset is the daylight hours, the opposite of sunset to sunrise; an unknown place counts as always, with one warning', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ profiles: [{ ...always, when: { kind: 'day' } }] })]);
+  rules.onLightState(1, false);
+  f.commands.length = 0;
+  f.clock.dark = true;
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.length, 0, 'dark: nothing');
+  f.clock.dark = false;
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.length, 1, 'daylight: on');
+  f.clock.dark = null;
+  rules.onLightState(1, true);
+  rules.onLightState(1, false);
+  advance(f, 1000 * MIN);
+  rules.tick();
+  rules.onMotion(10);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.length, 2, 'place unknown: treated as always');
+  assert.equal(f.logs.warn.length, 1, 'one warning, however many times');
+});
+
 test('rules: a light turned on by hand is left alone, unless the rule says otherwise; found on at start counts as by hand', async () => {
   const f = fake();
   const rules = new MotionRules(f.env, [rule(), rule({ light: 2, offAfterManual: true, profiles: [{ ...always, sensors: [20] }] })]);

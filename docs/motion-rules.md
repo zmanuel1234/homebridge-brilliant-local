@@ -13,7 +13,7 @@ use these, so that two systems don't switch the same light.
 For each light:
 
 - **Profiles:** which sensors to listen to, **when** (all day, a clock window such as 19:00 to 06:00,
-  or sunset to sunrise) and at **what brightness**. The first profile that fits wins, so an evening
+  sunset to sunrise, or sunrise to sunset) and at **what brightness**. The first profile that fits wins, so an evening
   profile with 50 % can come before an all-day one with 100 %.
 - **Mode:** *auto* (switches on and off), *vacancy* (never switches on, switches off after the quiet
   time, also a light turned on by hand), or *only switch on, never off*.
@@ -82,7 +82,7 @@ Tick "Preview only" on a rule to see what it would do before it does it. It read
   from the last motion heard. So a light can go off a little early if messages were missed; the next
   motion switches it on again. A longer quiet time makes that rarer. The rules never rely on seeing a
   "motion ended" message.
-- **Measure daylight.** The switches have no light sensor; "sunset to sunrise" stands in.
+- **Measure daylight.** The switches have no light sensor; "sunset to sunrise" (or "sunrise to sunset" for the daylight hours) stands in.
 - **Keep a light on while someone sits still.** A motion sensor sees movement. Pick a longer quiet time
   for places where people sit.
 

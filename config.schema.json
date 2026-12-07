@@ -267,6 +267,7 @@
                         "oneOf": [
                           { "title": "Always", "enum": ["always"] },
                           { "title": "From sunset to sunrise", "enum": ["sun"] },
+                          { "title": "From sunrise to sunset", "enum": ["day"] },
                           { "title": "Between two times", "enum": ["clock"] }
                         ]
                       },
