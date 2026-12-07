@@ -48,9 +48,12 @@ def read_rows(path):
             # A file that was being written when the power went (or the card was full) can hold runs of NUL
             # bytes, which Python 3.9's csv module refuses: drop them, a damaged line is skipped below.
             for r in csv.DictReader(f.read().replace('\x00', '').splitlines()):
+                if r.get('switch') is None or r.get('event') is None:
+                    continue  # a line cut short after its time: not a whole row
                 try:
-                    r['_t'] = datetime.fromisoformat(r['time'])
-                except (KeyError, TypeError, ValueError):
+                    # Python 3.9's fromisoformat doesn't take a trailing Z
+                    r['_t'] = datetime.fromisoformat(r['time'][:-1] + '+00:00' if r['time'].endswith('Z') else r['time'])
+                except (KeyError, TypeError, ValueError, AttributeError):
                     continue
                 if r['_t'].tzinfo is None:
                     continue  # a line cut short (a date and no time zone): not a whole row
@@ -105,6 +108,8 @@ def report(path, last, switch, show):
     rows = read_rows(path)
     if not rows:
         sys.exit('No rows in %s (or its .1 copy). Is "Log the motion sensors\' levels" on in the plugin\'s settings, and has the child bridge restarted since?' % path)
+    if last <= 0:
+        sys.exit('--last must be more than 0 hours.')
     since = rows[-1]['_t'] - timedelta(hours=last)
     rows = [r for r in rows if r['_t'] >= since]
     names = sorted({r['switch'] for r in rows})
@@ -164,8 +169,9 @@ def report(path, last, switch, show):
             print('  read above the threshold for motion in %d, never in %d' % (above, len(quiet)))
         else:
             print('  no levels were read during these events (the radio was busy, or the switch did not answer)')
+        show = max(show, 0)
         print('  last %d event(s):' % min(show, len(events)))
-        for ev in events[-show:]:
+        for ev in (events[-show:] if show else []):
             length = (ev['end'] - ev['start']).total_seconds() if ev['end'] else None
             readings = ', '.join('%g' % v for _t, v, _l, _h in ev['levels'][:12])
             print('    %s  %s  peak %s  levels [%s]%s' % (

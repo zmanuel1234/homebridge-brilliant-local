@@ -114,7 +114,8 @@ EOF
 chmod 644 "$unit.new"
 mv "$unit.new" "$unit"
 systemctl daemon-reload
-systemctl enable brilliant-mesh-radio >/dev/null 2>&1
+systemctl enable brilliant-mesh-radio >/dev/null 2>&1 \
+  || echo "Could not switch the service on for boot (systemctl enable failed): it runs now, but won't after a restart." >&2
 systemctl restart brilliant-mesh-radio
 
 i=0
@@ -125,7 +126,13 @@ while [ $i -lt 10 ]; do
 done
 if [ -S /run/brilliant-mesh/radio.sock ]; then
   echo "The Bluetooth radio service is installed and running (adapter: $adapter)."
-  if [ "$adapter" = usb ] && ! ls -l /sys/class/bluetooth/ 2>/dev/null | grep -q /usb; then
+  usb_found=no
+  for hci in /sys/class/bluetooth/hci*; do
+    case "$(readlink -f "$hci" 2>/dev/null)" in
+      */usb[0-9]*/*) usb_found=yes ;;
+    esac
+  done
+  if [ "$adapter" = usb ] && [ "$usb_found" = no ]; then
     echo "No USB Bluetooth adapter is plugged in yet: it uses the built-in one until one is, then switches by itself."
   fi
 else
