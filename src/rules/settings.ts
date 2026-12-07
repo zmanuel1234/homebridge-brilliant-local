@@ -27,6 +27,9 @@ export interface ProfileSetting {
 export interface LightRuleSetting {
   /** The light by name or mesh address. */
   light: string | number;
+  /** Dim before off: the brightness (1 to 99) to go to when the quiet time is up, and for how many seconds (5 to 300). */
+  dimPercent?: number;
+  dimSeconds?: number;
   /** More lights that follow the same rule, each switched on and off by itself. */
   alsoLights?: Array<string | number>;
   mode: LightMode;
@@ -161,7 +164,23 @@ function rule(raw: unknown, at: string, errors: string[]): LightRuleSetting | nu
     if (ref !== undefined) alsoLights.push(ref);
     else if (l !== null && l !== '') errors.push(`${at}.alsoLights: ${JSON.stringify(l)} is not a light's name or address`);
   }
-  return { light, ...(alsoLights.length ? { alsoLights } : {}), mode, holdMinutes, offAfterManual: raw.offAfterManual === true, preview: raw.preview === true, profiles };
+  let dimPercent: number | undefined;
+  let dimSeconds: number | undefined;
+  if (!blank(raw.dimPercent)) {
+    const d = raw.dimPercent;
+    if (typeof d === 'number' && Number.isInteger(d) && d >= 1 && d <= 99) dimPercent = d;
+    else errors.push(`${at}.dimPercent must be a whole number from 1 to 99; dimming before off is left out`);
+  }
+  if (dimPercent !== undefined) {
+    const d = raw.dimSeconds;
+    if (blank(d)) dimSeconds = 30;
+    else if (typeof d === 'number' && Number.isFinite(d) && d >= 5 && d <= 300) dimSeconds = d;
+    else {
+      dimSeconds = 30;
+      errors.push(`${at}.dimSeconds must be from 5 to 300; using 30`);
+    }
+  }
+  return { light, ...(alsoLights.length ? { alsoLights } : {}), ...(dimPercent !== undefined ? { dimPercent, dimSeconds } : {}), mode, holdMinutes, offAfterManual: raw.offAfterManual === true, preview: raw.preview === true, profiles };
 }
 
 export function parseMotionRules(raw: unknown, errors: string[]): MotionRulesSettings {
@@ -283,7 +302,7 @@ export function resolveRules(settings: MotionRulesSettings, dir: Directory): Res
       }
       seen.add(light.address);
       const name = dir.lights.find((l) => l.address === light.address)?.name ?? String(ref);
-      rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, preview: r.preview, profiles: profiles.map((p) => ({ ...p, sensors: [...p.sensors] })) });
+      rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, preview: r.preview, ...(r.dimPercent !== undefined ? { dim: { percent: r.dimPercent, seconds: r.dimSeconds ?? 30 } } : {}), profiles: profiles.map((p) => ({ ...p, sensors: [...p.sensors] })) });
     }
   });
   return { rules, problems };

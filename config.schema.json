@@ -235,6 +235,19 @@
                     { "title": "Only switch on, never off", "enum": ["onOnly"] }
                   ]
                 },
+                "dimPercent": {
+                  "title": "Dim before off: dim to (%)",
+                  "description": "Empty: off. When the quiet time is up the light first dims to this brightness (1 to 99) for the seconds below, then goes off; motion brings it back. Only for a light the rules switched on.",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 99
+                },
+                "dimSeconds": {
+                  "title": "Dim before off: seconds dimmed (empty means 30)",
+                  "type": "number",
+                  "minimum": 5,
+                  "maximum": 300
+                },
                 "holdMinutes": {
                   "title": "Quiet time before it goes off (minutes)",
                   "description": "Counted from the last motion any of the light's sensors saw. 0.5 to 720; empty means 5.",
@@ -528,6 +541,8 @@
               "buttonText": "Add light",
               "items": [{ "key": "motionRules.rules[].alsoLights[]", "title": "Light" }]
             },
+            "motionRules.rules[].dimPercent",
+            "motionRules.rules[].dimSeconds",
             "motionRules.rules[].mode",
             "motionRules.rules[].holdMinutes",
             "motionRules.rules[].offAfterManual",

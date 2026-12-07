@@ -1689,7 +1689,9 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     if (r.mode === 'vacancy') return [whenWords(p, j === 0), (names.length ? ': motion from ' + joinOr(names) + ' keeps the light on.' : ': no sensor chosen yet (pick at least one).') + own];
     return [whenWords(p, j === 0), (names.length ? ': when ' + joinOr(names) + ' sees motion, turn on at ' : ': no sensor chosen yet (pick at least one); it would turn on at ') + (p.brightness === undefined ? 100 : p.brightness) + ' % brightness.' + own];
   }
-  const offWords = (r) => (r.mode === 'onOnly' ? 'This rule never turns the light off.' : 'Turn it off after ' + minutesText(ruleHold(r)) + ' with no motion.');
+  const offWords = (r) => (r.mode === 'onOnly'
+    ? 'This rule never turns the light off.'
+    : 'Turn it off after ' + minutesText(ruleHold(r)) + ' with no motion.' + (r.dimPercent !== undefined && r.dimPercent !== '' ? ' It dims to ' + r.dimPercent + ' % for ' + (r.dimSeconds === undefined || r.dimSeconds === '' ? 30 : r.dimSeconds) + ' seconds first.' : ''));
   const brilliantClash = (r) => r.preview !== true && brilliantLine(r)[1] === 'on';
   // A rule needs attention (so its card opens by itself) when it has no light yet, or is working while Brilliant's own motion lighting still switches its light.
   const needsAttention = (r) => !findLight(r.light === undefined ? '' : String(r.light)) || brilliantClash(r);
@@ -1798,6 +1800,19 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
       const hold = el('input', { class: 'form-control form-control-sm bl-narrow', type: 'number', min: '0.5', max: '720', step: '0.5', 'aria-label': 'Minutes without movement before it turns off' });
       hold.value = String(ruleHold(r));
       card.append(el('div', { class: 'd-flex flex-wrap align-items-start gap-2' }, el('span', { class: 'pt-1', text: 'Turn it off after' }), checkedField('', hold, 'holdMinutes', (v) => mutate((c) => edits.setRuleField(c, i, 'holdMinutes', v))), el('span', { class: 'pt-1', text: 'minutes with no motion.' })));
+    }
+    if (r.mode !== 'onOnly') {
+      const dimOn = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-rule-dim-' + i });
+      dimOn.checked = r.dimPercent !== undefined && r.dimPercent !== '';
+      dimOn.addEventListener('change', () => mutate((c) => { edits.setRuleField(c, i, 'dimPercent', dimOn.checked ? 20 : ''); if (!dimOn.checked) edits.setRuleField(c, i, 'dimSeconds', ''); }));
+      card.append(el('div', { class: 'form-check mt-2' }, dimOn, el('label', { class: 'form-check-label', for: 'bl-rule-dim-' + i, text: 'Dim the light first, as a warning, before it turns off' })));
+      if (dimOn.checked) {
+        const pct = el('input', { class: 'form-control form-control-sm bl-narrow', type: 'number', min: '1', max: '99', step: '1', 'aria-label': 'Dim to percent' });
+        pct.value = String(r.dimPercent);
+        const secs = el('input', { class: 'form-control form-control-sm bl-narrow', type: 'number', min: '5', max: '300', step: '5', 'aria-label': 'Seconds dimmed' });
+        secs.value = String(r.dimSeconds === undefined || r.dimSeconds === '' ? 30 : r.dimSeconds);
+        card.append(el('div', { class: 'd-flex flex-wrap align-items-start gap-2 mt-1 ms-4' }, el('span', { class: 'pt-1', text: 'Dim to' }), checkedField('', pct, 'dimPercent', (v) => mutate((c) => edits.setRuleField(c, i, 'dimPercent', v))), el('span', { class: 'pt-1', text: '% for' }), checkedField('', secs, 'dimSeconds', (v) => mutate((c) => edits.setRuleField(c, i, 'dimSeconds', v))), el('span', { class: 'pt-1', text: 'seconds. Motion during that time brings it back; if nobody moves, it turns off.' })));
+      }
     }
     const activity = el('div', { class: 'mt-2' });
     showActivity(activity, r);
