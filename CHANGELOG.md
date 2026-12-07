@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.97 - 2026-12-07
+
+- **Rules tab: reordering is easier to find.** A card with two or more lines now says "Checked top to bottom: the first line that matches wins", numbers its lines, and its button reads **Edit / reorder**. The buttons are **↑ Move up** and **↓ Move down**. "Add another case" is now **Add another line**. The days read "on weekdays" or "on weekends" when they are those. "Other lights that do the same" is now **Also apply these lines to** (shows the lights' names, and the closed card says "Also controls: ..."). No change to what the plugin does. Plugin files only.
+
 ## 0.2.0-beta.96 - 2026-12-06
 
 - Housekeeping: the plugin's own tests no longer contain device identifiers copied from a real panel (made-up ones instead). No change to what the plugin does.

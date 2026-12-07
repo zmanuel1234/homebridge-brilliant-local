@@ -1672,7 +1672,11 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
   }
   // "At night", "In daylight", "From 10 PM to 6 AM", "Any other time": how a line says when it applies.
   const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const daysText = (p) => (Array.isArray(p.days) && p.days.length && p.days.length < 7 ? ' on ' + p.days.map((d) => DAY_NAMES[d]).join(', ') : '');
+  const daysText = (p) => {
+    if (!Array.isArray(p.days) || !p.days.length || p.days.length >= 7) return '';
+    const key = p.days.join(',');
+    return key === '1,2,3,4,5' ? ' on weekdays' : key === '0,6' ? ' on weekends' : ' on ' + p.days.map((d) => DAY_NAMES[d]).join(', ');
+  };
   function whenWords(p, first) {
     const w = p.when || 'always';
     const days = daysText(p);
@@ -1708,7 +1712,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     const open = attention || (key !== '' && openLights.has(key));
     const card = el('section', { class: 'border rounded p-3 mb-3' + (attention ? ' border-warning' : '') });
     const title = found ? found.name : current ? current + ' (not found)' : 'New light';
-    const toggle = open && attention ? null : el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: open ? 'Close' : 'Edit', 'aria-expanded': open ? 'true' : 'false', onclick: () => { if (open) openLights.delete(key); else openLights.add(key); renderRules(); } });
+    const toggle = open && attention ? null : el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: open ? 'Close' : (Array.isArray(r.profiles) && r.profiles.length > 1 ? 'Edit / reorder' : 'Edit'), 'aria-expanded': open ? 'true' : 'false', onclick: () => { if (open) openLights.delete(key); else openLights.add(key); renderRules(); } });
     const seg = el('div', { class: 'btn-group', role: 'group', 'aria-label': 'Is ' + title + ' switched by this rule?' });
     for (const [label, isPreview] of [['Test mode', true], ['Live', false]]) {
       const on = (r.preview === true) === isPreview;
@@ -1723,7 +1727,10 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     if (open || !/^Not running/.test(status.textContent)) card.append(status);
     const profiles = Array.isArray(r.profiles) ? r.profiles : [];
     if (!open) {
-      for (let j = 0; j < profiles.length; j++) { const [a, b] = lineWords(r, profiles[j], j, sensors); card.append(el('div', { class: 'small mt-1' }, el('strong', { text: a }), b)); }
+      for (let j = 0; j < profiles.length; j++) { const [a, b] = lineWords(r, profiles[j], j, sensors); card.append(el('div', { class: 'small mt-1' }, profiles.length > 1 ? el('span', { class: 'bl-muted', text: (j + 1) + '. ' }) : null, el('strong', { text: a }), b)); }
+      if (profiles.length > 1) card.append(el('div', { class: 'small bl-muted mt-1', text: 'Checked top to bottom: the first line that matches wins. Press Edit / reorder to change the order.' }));
+      const alsoNames = (Array.isArray(r.alsoLights) ? r.alsoLights : []).map((n) => { const f = findLight(String(n)); return f ? f.name : String(n); });
+      if (alsoNames.length) card.append(el('div', { class: 'small mt-1', text: 'Also controls: ' + alsoNames.join(', ') + '.' }));
       card.append(el('div', { class: 'small mt-1', text: offWords(r) }));
       return card;
     }
@@ -1737,11 +1744,11 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     const also = Array.isArray(r.alsoLights) ? r.alsoLights : [];
     const alsoBox = el('div', { class: 'mt-2' });
     const chips = el('div', { class: 'd-flex flex-wrap gap-1 mb-1' });
-    for (const name of also) chips.append(el('span', { class: 'bl-chip' }, name, el('button', { type: 'button', class: 'bl-chip-x', 'aria-label': 'Remove ' + name, text: '×', onclick: () => mutate((c) => edits.removeAlsoLight(c, i, name)) })));
+    for (const name of also) chips.append(el('span', { class: 'bl-chip' }, (findLight(String(name)) || { name }).name, el('button', { type: 'button', class: 'bl-chip-x', 'aria-label': 'Remove ' + ((findLight(String(name)) || { name }).name), text: '×', onclick: () => mutate((c) => edits.removeAlsoLight(c, i, name)) })));
     const alsoSel = el('select', { class: 'form-select form-select-sm bl-auto', 'aria-label': 'Add another light to this rule' }, el('option', { value: '', text: 'Add another light…' }));
     for (const l of lights) if (l.name !== key && !also.some((n) => String(n).trim().toLowerCase() === l.name.toLowerCase()) && !(rulesCfgRules().some((x, k) => k !== i && String(x.light).toLowerCase() === l.name.toLowerCase()))) alsoSel.append(el('option', { value: l.name, text: l.name }));
     alsoSel.addEventListener('change', () => { if (alsoSel.value) mutate((c) => edits.addAlsoLight(c, i, alsoSel.value)); });
-    alsoBox.append(el('div', { class: 'small fw-semibold mb-1', text: 'Other lights that do the same' }), also.length ? chips : el('div', { class: 'small bl-muted mb-1', text: 'None. Each light listed here is switched on and off by itself, with the same cases and times.' }), alsoSel);
+    alsoBox.append(el('div', { class: 'small fw-semibold mb-1', text: 'Also apply these lines to' }), also.length ? chips : el('div', { class: 'small bl-muted mb-1', text: 'None. Lights added here get exactly the same lines, and each is switched on and off by itself.' }), alsoSel);
     card.append(alsoBox);
     // Turn on: one plain line per case.
     const vacancy = r.mode === 'vacancy';
@@ -1770,7 +1777,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     card.append(lightChips);
     card.append(el('div', { class: 'fw-semibold mt-2', text: vacancy ? 'Keep it on while motion is seen' : 'Turn on when motion is seen' }));
     profiles.forEach((p, j) => card.append(lineBox(r, p, i, j, key, sensors, profiles.length, union)));
-    card.append(el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0 mb-1', text: 'Add another case', onclick: () => mutate((c) => {
+    card.append(el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0 mb-1', text: 'Add another line', onclick: () => mutate((c) => {
       const before = edits.rulesCfg(c).rules[i].profiles;
       const lastIsCatchAll = before.length > 0 && (before[before.length - 1].when || 'always') === 'always';
       edits.addProfile(c, i, before.length ? before.length - 1 : undefined);
@@ -1825,7 +1832,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     const change = el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: editing ? 'Done' : 'Edit', 'aria-expanded': editing ? 'true' : 'false', onclick: () => { if (editing) editingLines.delete(id); else editingLines.add(id); renderRules(); } });
     const move = (by, label, text) => el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', 'aria-label': label + ': ' + a, text, onclick: () => mutate((c) => edits.moveProfile(c, i, j, by)) });
     box.append(el('div', {}, el('span', { class: 'badge bg-secondary me-1', text: j === 0 ? 'First' : 'Then' }), el('strong', { text: a }), b),
-      el('div', { class: 'd-flex flex-wrap gap-1 mt-2' }, change, j > 0 ? move(-1, 'Move this line up', 'Move up') : null, j < count - 1 ? move(1, 'Move this line down', 'Move down') : null));
+      el('div', { class: 'd-flex flex-wrap gap-1 mt-2' }, change, j > 0 ? move(-1, 'Move this line up', '↑ Move up') : null, j < count - 1 ? move(1, 'Move this line down', '↓ Move down') : null));
     const cover = edits.shadowedBy(config, i, j);
     if (cover >= 0) box.append(el('div', { class: 'small text-warning-emphasis mt-1', text: 'This line is never used: the line above it already covers these sensors at these times.' }));
     if (editing) box.append(lineForm(r, p, i, j, id, sensors, count, union));
