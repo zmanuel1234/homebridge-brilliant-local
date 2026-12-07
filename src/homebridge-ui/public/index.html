@@ -6,6 +6,15 @@
    * mode: inputs #242424, menus #333 with #eee text (as in the user's other plugins' pages).
    */
   .bl-card .bl-muted { opacity: 0.75; }
+  #bl-rules .btn, #bl-rules select, #bl-rules input:not([type=checkbox]) { min-height: 2.75rem; }
+  #bl-rules .bl-chip-x { min-height: 2rem; min-width: 2rem; }
+  #bl-rules .bl-field { min-width: 7rem; }
+  #bl-rules .bl-narrow { width: 5rem; }
+  #bl-rules .bl-auto { width: auto; max-width: 100%; }
+  #bl-rules .bl-badge { width: 1.75rem; height: 1.75rem; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; pointer-events: none; }
+  #bl-rules .bl-chip { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.125rem 0.25rem 0.125rem 0.75rem; border-radius: 999px; background: rgba(128, 128, 128, 0.2); font-size: 0.875rem; }
+  #bl-rules .bl-chip-x { background: none; border: 0; color: inherit; min-width: 1.75rem; min-height: 1.75rem; border-radius: 50%; cursor: pointer; }
+  #bl-rules .bl-chip-x:focus-visible, #bl-rules button:focus-visible { outline: 3px solid #1f6f5c; outline-offset: 2px; }
   #bl-setup .bl-step { padding-top: 0.75rem; margin-top: 0.75rem; border-top: 1px solid rgba(128, 128, 128, 0.25); }
   #bl-setup .bl-num {
     display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
@@ -223,8 +232,10 @@
       <label class="form-check-label" for="bl-rules-on">Turn the motion rules on</label>
     </div>
     <div id="bl-rules-note" class="small" style="display: none"></div>
+    <div id="bl-rules-clash" class="alert alert-warning small" role="alert" style="display: none"></div>
     <div id="bl-rules-list" class="mt-2"></div>
-    <button id="bl-rules-add" type="button" class="btn btn-primary btn-sm m-0 mt-2">Add a rule</button>
+    <button id="bl-rules-add" type="button" class="btn btn-primary btn-sm m-0 mt-2">Add a light</button>
+    <button id="bl-rules-undo" type="button" class="btn btn-secondary btn-sm m-0 mt-2" style="display: none">Undo the last change</button>
     <h6 class="mt-4">Brilliant's own motion lighting</h6>
     <p class="small bl-muted mb-1">What the panels say they have stored, to compare with the Brilliant app. Each switch is listed by its name in the app, with the lights its motion sensor controls in Brilliant. "Can't tell" is never "off".</p>
     <div id="bl-rules-brilliant" class="small"></div>

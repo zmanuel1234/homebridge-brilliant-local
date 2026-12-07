@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0-beta.95 - 2026-12-06
+
+- **Motion rules: days of the week, and several lights per rule.** A profile can be limited to some days (`days`, 0 Sunday to 6 Saturday; empty is every day). A window that passes midnight counts for the day it started, so "Saturday 10 PM to 6 AM" includes early Sunday. A rule can also list `alsoLights`: each of those lights follows the same profiles but is tracked, switched on and switched off by itself. A light still can have only one rule. On the Rules tab: **On which days?** in a line's Edit, and **Other lights that do the same** on the card. This release also carries the changes of beta.93 and beta.94 below. Plugin files only; nothing to do on the panels.
+
+## 0.2.0-beta.94 - 2026-12-06
+
+- **Rules tab: plain words.** One card per light. A card shows the light, a **Test mode | Live** switch (test mode says in words that nothing is switched), **Who turns the light on?** (motion, or you, with motion keeping it on: the old vacancy mode), the light's **motion sensors** once, and one plain line per case, for example "From 10 PM to 6 AM: when Living Switch, Bedroom Switch or Entrance Switch sees motion, turn on at 50 % brightness.", then "Turn it off after 10 minutes with no motion." **Edit** on a line opens which of the light's sensors it uses (all, or only some), time (all day, only at night, only in daylight, or set times, with a note that it can run past midnight) and brightness; **Move up** / **Move down** change which line is checked first (the first that matches is used). **Add another case** adds a line before an "any time" one. A line an earlier one always covers says it is never used, and a card with no light yet, or a live rule whose light Brilliant's own motion lighting still switches, opens by itself with an amber note at the top. Everything else is under **More options**: never turn off, turn off after a light was switched on by hand, a different turn-off time for one line, copy the rules to another light, delete. Values are checked before they are kept, and **Undo the last change** puts the previous rules back in the form (press Save as before). The page keeps nothing in the browser, so cards start collapsed after a reload. No change to what the plugin does or to the settings format. Plugin files only; nothing to do on the panels.
+
+## 0.2.0-beta.93 - 2026-12-06
+
+- **Motion rules: a quiet time per profile.** A profile can now have its own "Quiet time for this profile (minutes)" (0.5 to 720), used while the latest motion that fell in that profile counts down; empty keeps the rule's. So a night profile can hold a light on longer (or shorter) than the daytime one, while each light still has one decision point. Motion from a sensor that fits no profile at that moment only restarts the count, with the quiet time that was in force. Existing rules are unchanged. Plugin files only; nothing to do on the panels.
+
 ## 0.2.0-beta.92 - 2026-12-06
 
 - **Motion rules: a "From sunrise to sunset" window.** A profile's **When** has a new choice next to "From sunset to sunrise": the daylight hours, for a light that should only react by day (such as a stairway chandelier). It follows the same sunset and sunrise as before (the Pi's time zone, or the latitude and longitude in the settings); with no known place it counts as always, with one warning, as "sunset to sunrise" does. Plugin files only; nothing to do on the panels.

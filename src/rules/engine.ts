@@ -34,6 +34,10 @@ export interface Profile {
   when: TimeWindow;
   /** 1 to 100. */
   brightness: number;
+  /** Days it applies on (0 Sunday to 6 Saturday); none: every day. A window past midnight counts for the day it started. */
+  days?: number[];
+  /** The quiet time to use while this profile is the one motion matched, in seconds; the rule's when not set. */
+  holdSeconds?: number;
 }
 
 /**
@@ -60,6 +64,8 @@ export interface RulesEnv {
   now(): number;
   /** Minutes since midnight on the clock at the Pi. */
   localMinutes(ms: number): number;
+  /** Day of the week on the clock at the Pi, 0 Sunday to 6 Saturday (the clock's own when not given). */
+  localDay?(ms: number): number;
   /** True from sunset to sunrise; null when the place isn't known. */
   isDark(ms: number): boolean | null;
   turnOn(light: number, brightness: number): Promise<void>;
@@ -108,6 +114,8 @@ interface LightState {
   /** When the light was last seen to come on (or first seen on). */
   onSince: number;
   lastMotion: number;
+  /** The quiet time (ms) set by the profile the latest matching motion fell in; null: the rule's own. */
+  hold: number | null;
   blocked: boolean;
   busy: boolean;
   expected: { on: boolean; until: number } | null;
@@ -140,6 +148,13 @@ const DEFAULTS: Required<RulesOptions> = {
 
 export function holdMs(rule: LightRule): number {
   const seconds = Number.isFinite(rule.holdSeconds) ? rule.holdSeconds : 300;
+  return Math.min(MAX_HOLD_SECONDS, Math.max(MIN_HOLD_SECONDS, seconds)) * 1000;
+}
+
+/** A profile's own quiet time in ms, kept within the same limits as a rule's; null when the profile sets none. */
+function profileHoldMs(profile: Profile | undefined): number | null {
+  const seconds = profile?.holdSeconds;
+  if (seconds === undefined || !Number.isFinite(seconds)) return null;
   return Math.min(MAX_HOLD_SECONDS, Math.max(MIN_HOLD_SECONDS, seconds)) * 1000;
 }
 
@@ -192,6 +207,7 @@ export class MotionRules {
           origin: null,
           onSince: 0,
           lastMotion: 0,
+          hold: null,
           blocked: false,
           busy: false,
           expected: null,
@@ -228,13 +244,16 @@ export class MotionRules {
       if (!state) continue;
       state.lastMotion = now;
       state.lastSensor = sensor;
+      // The profile this motion falls in sets the quiet time; motion that fits no profile now only restarts the count.
+      const matched = rule.profiles.find((p) => p.sensors.includes(sensor) && this.profileActive(p, now));
+      if (matched) state.hold = profileHoldMs(matched);
       this.maybeSwitchOn(rule, state, sensor, now);
     }
   }
 
   private maybeSwitchOn(rule: LightRule, state: LightState, sensor: number, now: number): void {
     if (rule.mode === 'vacancy' || state.on !== false || state.blocked || state.busy || now < state.retryAt) return;
-    const profile = rule.profiles.find((p) => p.sensors.includes(sensor) && this.windowActive(p.when, now));
+    const profile = rule.profiles.find((p) => p.sensors.includes(sensor) && this.profileActive(p, now));
     if (!profile) return;
     this.fire(this.command(rule, state, true, profile.brightness, `motion at ${this.sensorLabel(sensor)}, profile "${profile.name}"`));
   }
@@ -279,7 +298,7 @@ export class MotionRules {
     for (const rule of this.rules.values()) {
       const state = this.states.get(rule.light);
       if (!state) continue;
-      const hold = holdMs(rule);
+      const hold = state.hold ?? holdMs(rule);
       if (state.blocked && now - Math.max(state.lastMotion, state.blockedAt) >= hold) state.blocked = false;
       if (state.on !== true || state.busy || now < state.retryAt || rule.mode === 'onOnly') continue;
       const mayTurnOff = state.origin === 'rule' || rule.mode === 'vacancy' || rule.offAfterManual;
@@ -301,7 +320,7 @@ export class MotionRules {
 
   private holdFor(light: number): number {
     const r = this.rules.get(light);
-    return r ? holdMs(r) : MIN_HOLD_SECONDS * 1000;
+    return r ? (this.states.get(light)?.hold ?? holdMs(r)) : MIN_HOLD_SECONDS * 1000;
   }
 
   private clock(ms: number): string {
@@ -333,6 +352,19 @@ export class MotionRules {
         warning: recent >= this.opts.failuresForWarning,
       };
     });
+  }
+
+  private profileActive(p: Profile, now: number): boolean {
+    if (!this.windowActive(p.when, now)) return false;
+    if (!p.days || p.days.length === 0 || p.days.length >= 7) return true;
+    let day = this.env.localDay ? this.env.localDay(now) : new Date(now).getDay();
+    if (p.when.kind === 'clock') {
+      const from = parseClock(p.when.from);
+      const to = parseClock(p.when.to);
+      // The small hours of a window that started the evening before belong to that evening's day.
+      if (from !== null && to !== null && from > to && this.env.localMinutes(now) < to) day = (day + 6) % 7;
+    }
+    return p.days.includes(day);
   }
 
   private windowActive(window: TimeWindow, now: number): boolean {

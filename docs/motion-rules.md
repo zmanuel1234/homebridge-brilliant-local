@@ -1,7 +1,7 @@
 # Motion rules: how they work, and what they promise
 
 **Status:** experimental. It is off until you turn on **Motion rules** in the plugin's settings and add
-a rule. For now rules are written in the settings form (it also has a Rules tab). This
+a rule. Rules are written on the plugin's **Rules** tab (one card per light, each profile read as a plain sentence); the Settings tab form has the same fields. This
 page is the design the code has to keep.
 
 Motion rules switch a light on when one of its sensors sees someone, and off again after a quiet
@@ -17,7 +17,10 @@ For each light:
   profile with 50 % can come before an all-day one with 100 %.
 - **Mode:** *auto* (switches on and off), *vacancy* (never switches on, switches off after the quiet
   time, also a light turned on by hand), or *only switch on, never off*.
-- **Quiet time:** how long without motion before the light goes off.
+- **Quiet time:** how long without motion before the light goes off. A profile can have its own
+  (empty means the rule's): it is used while the latest motion that fits a profile fell in it, so a night
+  profile can keep a stairway lit longer than the daytime one. Motion from a sensor that fits no profile
+  right now only restarts the count, with the quiet time that was in force.
 - **Also switch off a light turned on by hand:** off by default.
 
 **Changing rules while the plugin runs.** When the settings are saved, the plugin notices the change in
@@ -89,3 +92,9 @@ Tick "Preview only" on a rule to see what it would do before it does it. It read
 ## Brilliant's own motion lighting
 
 Each panel stores, per light, whether Brilliant's own motion lighting switches it on and/or off. The panel agent reads that (read-only) and the plugin matches it to your lights by the name of the switch that hosts each light. If it is on for a light that has a rule, the Rules tab shows it in red on that rule and the log warns once; turn it off in the Brilliant app, or both will switch the light. "Can't tell" means the panels didn't say (older panel agent, no panel connected, or the light's name isn't unique); it never means "off". The stored default (both flags false) counts as off.
+
+## Days of the week and several lights
+
+A profile can have `days`: a list of 0 (Sunday) to 6 (Saturday) it applies on; leave it out for every day. A clock window that passes midnight belongs to the day it started: a Saturday 22:00 to 06:00 profile is still in force early Sunday morning.
+
+A rule can list more lights in `alsoLights`. Each of them follows the same profiles, mode and quiet time, but is tracked, switched on and switched off by itself. A light can still be in only one rule.

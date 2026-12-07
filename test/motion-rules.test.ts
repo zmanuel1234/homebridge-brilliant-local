@@ -169,6 +169,47 @@ test('rules: clock windows pass midnight; sunset to sunrise follows the sun; an 
   assert.equal(parseClock('nope'), null);
 });
 
+test('rules: a profile can have its own quiet time; motion that fits no profile only restarts the count; the rule\'s applies otherwise', async () => {
+  const f = fake();
+  const night: Profile = { name: 'night', sensors: [10, 11], when: { kind: 'clock', from: '22:00', to: '06:00' }, brightness: 50, holdSeconds: 20 * 60 };
+  const day: Profile = { name: 'day', sensors: [10], when: { kind: 'always' }, brightness: 100 };
+  const rules = new MotionRules(f.env, [rule({ holdSeconds: 300, profiles: [night, day] })]);
+  const off = async (afterSeconds: number) => {
+    advance(f, afterSeconds * SEC);
+    rules.tick();
+    await flush();
+    return f.commands.at(-1) === 'off 1';
+  };
+  // At night the profile's 20 minutes apply, not the rule's 5.
+  f.clock.minutes = 23 * 60;
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 50');
+  rules.onLightState(1, true);
+  assert.equal(await off(10 * 60), false, 'night, 10 minutes: still on');
+  assert.equal(await off(10 * 60 + 5), true, 'night, 20 minutes: off');
+  rules.onLightState(1, false);
+  // By day the profile sets none, so the rule's 5 minutes apply.
+  f.clock.minutes = 12 * 60;
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 100');
+  rules.onLightState(1, true);
+  assert.equal(await off(4 * 60), false, 'day, 4 minutes: still on');
+  assert.equal(await off(2 * 60), true, 'day, 6 minutes: off');
+  rules.onLightState(1, false);
+  // Motion from a sensor that fits no profile now (11 is night-only) restarts the count but keeps the quiet time in force.
+  f.clock.minutes = 12 * 60;
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true);
+  advance(f, 200 * SEC);
+  rules.onMotion(11);
+  assert.equal(await off(200), false, '200 s after the last motion: on');
+  assert.equal(await off(101), true, '301 s after the last motion: off by the 5 minutes');
+});
+
 test('rules: sunrise to sunset is the daylight hours, the opposite of sunset to sunrise; an unknown place counts as always, with one warning', async () => {
   const f = fake();
   const rules = new MotionRules(f.env, [rule({ profiles: [{ ...always, when: { kind: 'day' } }] })]);
@@ -669,4 +710,34 @@ test('rules: a live rule can become a preview, and a preview vacancy rule decide
   assert.deepEqual(f.commands, []);
   assert.equal(rules.status()[0].activity.length, 1); // only the note about becoming a preview
   assert.equal(rules.status()[0].on, false);
+});
+
+test('rules: a profile can be limited to days of the week; a window past midnight counts for the day it started', async () => {
+  const f = fake();
+  let day = 6; // Saturday
+  f.env.localDay = () => day;
+  const weekend: Profile = { name: 'weekend', sensors: [10], when: { kind: 'clock', from: '22:00', to: '06:00' }, brightness: 20, days: [5, 6] };
+  const rules = new MotionRules(f.env, [rule({ profiles: [weekend, { ...always, brightness: 80 }] })]);
+  rules.onLightState(1, false);
+  f.clock.minutes = 23 * 60;
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 20', 'Saturday night');
+  rules.onLightState(1, true);
+  rules.onLightState(1, false);
+  advance(f, 301 * SEC);
+  day = 0; // Sunday, 01:00: the Saturday-night window is still running
+  f.clock.minutes = 60;
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 20', 'after midnight still counts for Saturday');
+  rules.onLightState(1, true);
+  rules.onLightState(1, false);
+  advance(f, 301 * SEC);
+  day = 0;
+  f.clock.minutes = 23 * 60; // Sunday night: not a listed day
+  rules.tick();
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 80', 'Sunday night falls to the next profile');
 });
