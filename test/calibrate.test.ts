@@ -66,3 +66,34 @@ test('calibrate: events, resting level, thresholds and the events never read abo
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /No rows/);
 });
+
+test('calibrate: a log with NUL bytes in it (a write cut short by a power loss) is still read, the damaged line skipped', { skip: have ? false : `${PYTHON} isn't available` }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'calibrate-nul-'));
+  const file = join(dir, 'sensor-levels.csv');
+  const good = [HEADER, `${T('10:00:00.000')},A,1,limits,,8,20,-80,start`, `${T('10:00:00.500')},A,1,motion,,8,20,-85,`, `${T('10:00:01.000')},A,1,level,30,8,20,-80,motion`, `${T('10:00:04.000')},A,1,cleared,,8,20,-85,`];
+  // A run of NULs on a line of its own, NULs inside a row, and a row cut short after them.
+  writeFileSync(file, Buffer.concat([Buffer.from(`${good.join('\n')}\n`), Buffer.alloc(64), Buffer.from('\n'), Buffer.from(`${T('10:05:0`), Buffer.alloc(8), Buffer.from(`0.000')},A,1,level,3,8,20,-80,rest\n${T('10:05:30.000')},A,1,level,4,8,20,-80,rest\n`)]));
+  const run = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--last', '48'], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /motion events: 1/);
+  assert.match(run.stdout, /peak 30/);
+});
+
+test('calibrate: rows cut short after their time, a trailing Z, --events 0 and a negative --last', { skip: have ? false : `${PYTHON} isn't available` }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'calibrate-cut-'));
+  const file = join(dir, 'sensor-levels.csv');
+  const rows = [HEADER, `${T('10:00:00.000')},A,1,limits,,8,20,-80,start`, `${T('10:00:00.500')},A,1,motion,,8,20,-85,`, `${T('10:00:01.000')},A,1,level,30,8,20,-80,motion`, `${T('10:00:04.000')},A,1,cleared,,8,20,-85,`,
+    '2026-11-30T15:00:00.000Z,A,1,level,3,8,20,-80,rest', // a UTC time written with Z (Python 3.9's fromisoformat refuses it)
+    `${T('20:00:00.000')}`]; // a write cut right after the time
+  writeFileSync(file, `${rows.join('\n')}\n`);
+  const run = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--last', '48'], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /motion events: 1/);
+  assert.match(run.stdout, /resting level \(1 readings\)/);
+  const none = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--last', '48', '--events', '0'], { encoding: 'utf8' });
+  assert.equal(none.status, 0, none.stderr);
+  assert.match(none.stdout, /last 0 event\(s\):\n$/);
+  const negative = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--last', '-1'], { encoding: 'utf8' });
+  assert.notEqual(negative.status, 0);
+  assert.match(negative.stderr, /--last must be more than 0/);
+});
