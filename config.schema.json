@@ -273,6 +273,7 @@
                       },
                       "from": { "title": "From (HH:MM)", "type": "string", "placeholder": "19:00" },
                       "to": { "title": "To (HH:MM)", "type": "string", "placeholder": "06:00" },
+                      "holdMinutes": { "title": "Quiet time for this profile (minutes)", "description": "Empty: the rule's quiet time. Used while motion falls in this profile; the light goes off when that long has passed since the last motion of any of its sensors. 0.5 to 720.", "type": "number", "minimum": 0.5, "maximum": 720 },
                       "brightness": {
                         "title": "Brightness (%, empty means 100)",
                         "type": "integer",
@@ -535,7 +536,8 @@
                   "key": "motionRules.rules[].profiles[].to",
                   "condition": { "functionBody": "return model.motionRules.rules[arrayIndices[0]].profiles[arrayIndices[1]].when === 'clock';" }
                 },
-                "motionRules.rules[].profiles[].brightness"
+                "motionRules.rules[].profiles[].brightness",
+                "motionRules.rules[].profiles[].holdMinutes"
               ]
             }
           ]

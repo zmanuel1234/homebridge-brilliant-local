@@ -1694,6 +1694,10 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     bright.value = p.brightness === undefined ? '' : String(p.brightness);
     bright.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'brightness', bright.value)));
     box.append(field('Brightness (%, 1 to 100; empty means 100)', bright));
+    const hold = el('input', { class: 'form-control form-control-sm', type: 'number', min: '0.5', max: '720', step: 'any', placeholder: 'the rule\'s', 'aria-label': 'Quiet time for this profile in minutes' });
+    hold.value = p.holdMinutes === undefined ? '' : String(p.holdMinutes);
+    hold.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'holdMinutes', hold.value)));
+    box.append(field('Quiet time for this profile (minutes; empty means the rule\'s)', hold));
     return box;
   }
   async function loadRules() {

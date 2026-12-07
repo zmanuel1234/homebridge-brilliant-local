@@ -34,6 +34,8 @@ export interface Profile {
   when: TimeWindow;
   /** 1 to 100. */
   brightness: number;
+  /** The quiet time to use while this profile is the one motion matched, in seconds; the rule's when not set. */
+  holdSeconds?: number;
 }
 
 /**
@@ -108,6 +110,8 @@ interface LightState {
   /** When the light was last seen to come on (or first seen on). */
   onSince: number;
   lastMotion: number;
+  /** The quiet time (ms) set by the profile the latest matching motion fell in; null: the rule's own. */
+  hold: number | null;
   blocked: boolean;
   busy: boolean;
   expected: { on: boolean; until: number } | null;
@@ -140,6 +144,13 @@ const DEFAULTS: Required<RulesOptions> = {
 
 export function holdMs(rule: LightRule): number {
   const seconds = Number.isFinite(rule.holdSeconds) ? rule.holdSeconds : 300;
+  return Math.min(MAX_HOLD_SECONDS, Math.max(MIN_HOLD_SECONDS, seconds)) * 1000;
+}
+
+/** A profile's own quiet time in ms, kept within the same limits as a rule's; null when the profile sets none. */
+function profileHoldMs(profile: Profile | undefined): number | null {
+  const seconds = profile?.holdSeconds;
+  if (seconds === undefined || !Number.isFinite(seconds)) return null;
   return Math.min(MAX_HOLD_SECONDS, Math.max(MIN_HOLD_SECONDS, seconds)) * 1000;
 }
 
@@ -192,6 +203,7 @@ export class MotionRules {
           origin: null,
           onSince: 0,
           lastMotion: 0,
+          hold: null,
           blocked: false,
           busy: false,
           expected: null,
@@ -228,6 +240,9 @@ export class MotionRules {
       if (!state) continue;
       state.lastMotion = now;
       state.lastSensor = sensor;
+      // The profile this motion falls in sets the quiet time; motion that fits no profile now only restarts the count.
+      const matched = rule.profiles.find((p) => p.sensors.includes(sensor) && this.windowActive(p.when, now));
+      if (matched) state.hold = profileHoldMs(matched);
       this.maybeSwitchOn(rule, state, sensor, now);
     }
   }
@@ -279,7 +294,7 @@ export class MotionRules {
     for (const rule of this.rules.values()) {
       const state = this.states.get(rule.light);
       if (!state) continue;
-      const hold = holdMs(rule);
+      const hold = state.hold ?? holdMs(rule);
       if (state.blocked && now - Math.max(state.lastMotion, state.blockedAt) >= hold) state.blocked = false;
       if (state.on !== true || state.busy || now < state.retryAt || rule.mode === 'onOnly') continue;
       const mayTurnOff = state.origin === 'rule' || rule.mode === 'vacancy' || rule.offAfterManual;
@@ -301,7 +316,7 @@ export class MotionRules {
 
   private holdFor(light: number): number {
     const r = this.rules.get(light);
-    return r ? holdMs(r) : MIN_HOLD_SECONDS * 1000;
+    return r ? (this.states.get(light)?.hold ?? holdMs(r)) : MIN_HOLD_SECONDS * 1000;
   }
 
   private clock(ms: number): string {

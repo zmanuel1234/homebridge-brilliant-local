@@ -768,6 +768,7 @@ test('rules tab: its edits give settings the plugin accepts, keep everything els
   edits.setRuleField(c, 0, 'holdMinutes', '2.5');
   edits.addProfile(c, 0);
   edits.setProfileSensor(c, 0, 1, 'Hall motion', true);
+  edits.setProfileField(c, 0, 0, 'holdMinutes', '20');
   const errors = clean(c).errors;
   assert.deepEqual(errors, []);
   const parsed = clean(c).settings.motionRules;
@@ -776,11 +777,15 @@ test('rules tab: its edits give settings the plugin accepts, keep everything els
   assert.equal(parsed.rules[0].profiles.length, 2);
   assert.deepEqual(parsed.rules[0].profiles[0].sensors, ['Entrance motion']);
   assert.equal(parsed.rules[0].profiles[0].brightness, 40);
+  assert.equal(parsed.rules[0].profiles[0].holdMinutes, 20);
+  assert.equal(parsed.rules[0].profiles[1].holdMinutes, undefined, 'a profile with none uses the rule\'s');
   assert.deepEqual(c.other, { keep: true });
   // Emptied boxes are taken out, so the defaults apply; a ticked sensor listed by address counts as ticked.
   edits.setRuleField(c, 0, 'holdMinutes', '');
   edits.setProfileField(c, 0, 0, 'brightness', '');
+  edits.setProfileField(c, 0, 0, 'holdMinutes', '');
   assert.equal('holdMinutes' in (c.motionRules as { rules: object[] }).rules[0], false);
+  assert.equal('holdMinutes' in (c.motionRules as { rules: Array<{ profiles: object[] }> }).rules[0].profiles[0], false);
   assert.deepEqual(clean(c).errors, []);
   assert.equal(edits.profileHasSensor({ sensors: [7] }, { name: 'Entrance motion', address: 7 }), true);
   assert.equal(edits.profileHasSensor({ sensors: ['Entrance motion'] }, { name: 'Entrance', address: 7, names: ['Entrance', 'Entrance motion'] } as never), true, 'any name the plugin accepts counts');

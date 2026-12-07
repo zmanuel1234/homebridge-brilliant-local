@@ -241,3 +241,11 @@ test('runner: a panel sensor keeps its place when the rules are changed while ru
   assert.ok(b.lines.some((l) => /no rule to run/.test(l)), b.lines.join(' / ')); // -1 was not taken for the panel's sensor
   runner.stop();
 });
+
+test('rules settings: a profile\'s quiet time is read in minutes, and a value outside the limits is reported and falls back to the rule\'s', () => {
+  const errors: string[] = [];
+  const parsed = parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', holdMinutes: 5, profiles: [{ sensors: [5], holdMinutes: 20 }, { sensors: [6], holdMinutes: 0.1 }, { sensors: [7], holdMinutes: '' }, { sensors: [8] }] }] }, errors);
+  assert.equal(errors.length, 1, errors.join(' | '));
+  assert.match(errors[0], /holdMinutes must be from 0\.5 to 720/);
+  assert.deepEqual(parsed.rules[0].profiles.map((p) => p.holdMinutes), [20, undefined, undefined, undefined]);
+});

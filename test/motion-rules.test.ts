@@ -169,6 +169,47 @@ test('rules: clock windows pass midnight; sunset to sunrise follows the sun; an 
   assert.equal(parseClock('nope'), null);
 });
 
+test('rules: a profile can have its own quiet time; motion that fits no profile only restarts the count; the rule\'s applies otherwise', async () => {
+  const f = fake();
+  const night: Profile = { name: 'night', sensors: [10, 11], when: { kind: 'clock', from: '22:00', to: '06:00' }, brightness: 50, holdSeconds: 20 * 60 };
+  const day: Profile = { name: 'day', sensors: [10], when: { kind: 'always' }, brightness: 100 };
+  const rules = new MotionRules(f.env, [rule({ holdSeconds: 300, profiles: [night, day] })]);
+  const off = async (afterSeconds: number) => {
+    advance(f, afterSeconds * SEC);
+    rules.tick();
+    await flush();
+    return f.commands.at(-1) === 'off 1';
+  };
+  // At night the profile's 20 minutes apply, not the rule's 5.
+  f.clock.minutes = 23 * 60;
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 50');
+  rules.onLightState(1, true);
+  assert.equal(await off(10 * 60), false, 'night, 10 minutes: still on');
+  assert.equal(await off(10 * 60 + 5), true, 'night, 20 minutes: off');
+  rules.onLightState(1, false);
+  // By day the profile sets none, so the rule's 5 minutes apply.
+  f.clock.minutes = 12 * 60;
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 100');
+  rules.onLightState(1, true);
+  assert.equal(await off(4 * 60), false, 'day, 4 minutes: still on');
+  assert.equal(await off(2 * 60), true, 'day, 6 minutes: off');
+  rules.onLightState(1, false);
+  // Motion from a sensor that fits no profile now (11 is night-only) restarts the count but keeps the quiet time in force.
+  f.clock.minutes = 12 * 60;
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true);
+  advance(f, 200 * SEC);
+  rules.onMotion(11);
+  assert.equal(await off(200), false, '200 s after the last motion: on');
+  assert.equal(await off(101), true, '301 s after the last motion: off by the 5 minutes');
+});
+
 test('rules: sunrise to sunset is the daylight hours, the opposite of sunset to sunrise; an unknown place counts as always, with one warning', async () => {
   const f = fake();
   const rules = new MotionRules(f.env, [rule({ profiles: [{ ...always, when: { kind: 'day' } }] })]);

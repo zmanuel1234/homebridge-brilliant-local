@@ -18,6 +18,8 @@ export interface ProfileSetting {
   from: string;
   to: string;
   brightness: number;
+  /** Quiet time for motion that falls in this profile, in minutes; undefined: the rule's. */
+  holdMinutes?: number;
 }
 
 export interface LightRuleSetting {
@@ -92,7 +94,13 @@ function profile(raw: unknown, at: string, index: number, errors: string[]): Pro
     if (Number.isInteger(raw.brightness) && (raw.brightness as number) >= 1 && (raw.brightness as number) <= 100) brightness = raw.brightness as number;
     else errors.push(`${at}.brightness must be a whole number from 1 to 100; using 100`);
   }
-  return { name: text(raw.name) ?? `Profile ${index + 1}`, sensors, when, from, to, brightness };
+  let holdMinutes: number | undefined;
+  if (!blank(raw.holdMinutes)) {
+    const h = raw.holdMinutes;
+    if (typeof h === 'number' && Number.isFinite(h) && h >= MIN_HOLD_MINUTES && h <= MAX_HOLD_MINUTES) holdMinutes = h;
+    else errors.push(`${at}.holdMinutes must be from ${MIN_HOLD_MINUTES} to ${MAX_HOLD_MINUTES}; using the rule's quiet time`);
+  }
+  return { name: text(raw.name) ?? `Profile ${index + 1}`, sensors, when, from, to, brightness, ...(holdMinutes !== undefined ? { holdMinutes } : {}) };
 }
 
 function rule(raw: unknown, at: string, errors: string[]): LightRuleSetting | null {
@@ -244,7 +252,7 @@ export function resolveRules(settings: MotionRulesSettings, dir: Directory): Res
         return;
       }
       const when: TimeWindow = p.when === 'clock' ? { kind: 'clock', from: p.from, to: p.to } : { kind: p.when };
-      profiles.push({ name: p.name, sensors: addresses, when, brightness: p.brightness });
+      profiles.push({ name: p.name, sensors: addresses, when, brightness: p.brightness, ...(p.holdMinutes !== undefined ? { holdSeconds: Math.round(p.holdMinutes * 60) } : {}) });
     });
     if (!profiles.length) {
       problems.push(`${at}: no profile is left, so the rule for ${JSON.stringify(r.light)} is left out`);

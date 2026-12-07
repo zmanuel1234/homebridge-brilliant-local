@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.93 - 2026-12-06
+
+- **Motion rules: a quiet time per profile.** A profile can now have its own "Quiet time for this profile (minutes)" (0.5 to 720), used while the latest motion that fell in that profile counts down; empty keeps the rule's. So a night profile can hold a light on longer (or shorter) than the daytime one, while each light still has one decision point. Motion from a sensor that fits no profile at that moment only restarts the count, with the quiet time that was in force. Existing rules are unchanged. Plugin files only; nothing to do on the panels.
+
 ## 0.2.0-beta.92 - 2026-12-06
 
 - **Motion rules: a "From sunrise to sunset" window.** A profile's **When** has a new choice next to "From sunset to sunrise": the daylight hours, for a light that should only react by day (such as a stairway chandelier). It follows the same sunset and sunrise as before (the Pi's time zone, or the latitude and longitude in the settings); with no known place it counts as always, with one warning, as "sunset to sunrise" does. Plugin files only; nothing to do on the panels.

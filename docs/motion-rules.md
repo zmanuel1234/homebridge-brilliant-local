@@ -17,7 +17,10 @@ For each light:
   profile with 50 % can come before an all-day one with 100 %.
 - **Mode:** *auto* (switches on and off), *vacancy* (never switches on, switches off after the quiet
   time, also a light turned on by hand), or *only switch on, never off*.
-- **Quiet time:** how long without motion before the light goes off.
+- **Quiet time:** how long without motion before the light goes off. A profile can have its own
+  (empty means the rule's): it is used while the latest motion that fits a profile fell in it, so a night
+  profile can keep a stairway lit longer than the daytime one. Motion from a sensor that fits no profile
+  right now only restarts the count, with the quiet time that was in force.
 - **Also switch off a light turned on by hand:** off by default.
 
 **Changing rules while the plugin runs.** When the settings are saved, the plugin notices the change in

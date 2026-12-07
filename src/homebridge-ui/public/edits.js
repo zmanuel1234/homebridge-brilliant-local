@@ -310,10 +310,10 @@
     ruleAt(config, i).profiles.splice(j, 1);
   }
   function setProfileField(config, i, j, key, value) {
-    if (['name', 'when', 'from', 'to', 'brightness'].indexOf(key) < 0) throw new Error('not a profile setting');
+    if (['name', 'when', 'from', 'to', 'brightness', 'holdMinutes'].indexOf(key) < 0) throw new Error('not a profile setting');
     var p = profileAt(config, i, j);
     if (value === '' || value === null || value === undefined) delete p[key];
-    else p[key] = key === 'brightness' ? Math.round(Number(value)) : value;
+    else p[key] = key === 'brightness' ? Math.round(Number(value)) : key === 'holdMinutes' ? Number(value) : value;
   }
   /** Ticks or unticks a sensor (by the name the plugin gives it) in a profile. */
   function setProfileSensor(config, i, j, name, on) {
