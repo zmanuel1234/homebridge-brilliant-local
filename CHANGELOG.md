@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.91 - 2026-12-06
+
+- **The calibration report reads a level log that has NUL bytes in it.** After a power cut or a full card, `sensor-levels.csv` can end up with a run of NUL bytes, and on Python 3.9 (the Pi's) `brilliant-calibrate.py report` stopped with "line contains NUL". It now drops them and skips the damaged line. Plugin files only; nothing to do on the panels.
+
 ## 0.2.0-beta.90 - 2026-12-06
 
 No behaviour change: the allowed range of every setting is now in one place.

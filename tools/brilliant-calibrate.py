@@ -45,7 +45,9 @@ def read_rows(path):
         except OSError as e:
             sys.exit('Cannot read %s (%s): run it as the user Homebridge runs as, or with sudo.' % (p, e.strerror))
         with f:
-            for r in csv.DictReader(f):
+            # A file that was being written when the power went (or the card was full) can hold runs of NUL
+            # bytes, which Python 3.9's csv module refuses: drop them, a damaged line is skipped below.
+            for r in csv.DictReader(f.read().replace('\x00', '').splitlines()):
                 try:
                     r['_t'] = datetime.fromisoformat(r['time'])
                 except (KeyError, TypeError, ValueError):
