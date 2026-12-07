@@ -1331,7 +1331,15 @@
   // The panels' own units (0-1000), not the app's 0-100 used for the thresholds and the status light.
 const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.max], ['dimMax', 'Highest level', RANGES.dimMax.min, RANGES.dimMax.max]];
 
-  const renderDimLevels = () => keepFocus($('bl-panelcopy-box'), drawDimLevels);
+  const renderDimLevels = () => {
+    keepFocus($('bl-panelcopy-box'), drawDimLevels);
+    // The lights' names come from the rules' list of lights: asked for once if the Rules tab hasn't been opened yet.
+    if (!rulesState && !askedLights) {
+      askedLights = true;
+      ask('/rules').then((answer) => { if (answer.ok) { rulesState = answer.state; keepFocus($('bl-panelcopy-box'), drawDimLevels); } }).catch(() => {});
+    }
+  };
+  let askedLights = false;
   function drawDimLevels() {
     const box = $('bl-panelcopy-box');
     box.textContent = '';
@@ -1346,11 +1354,18 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     const tbody = el('tbody');
     // Every switch is listed, so the list can be checked against the Brilliant app; one that can't dim says why.
     const note = (s, why) => tbody.append(el('tr', {}, el('td', { class: 'bl-muted' }, el('div', { text: s.name }), el('div', { class: 'small', text: why })), el('td', { colspan: '3', class: 'small bl-muted', text: '' })));
+    // The settings are the light's, not a switch's: one row per light, named as the plugin names the light, with the switches that control it underneath.
+    const switchLabel = (x) => x.brilliant || x.name;
+    const lightLabel = (x) => { const l = rulesState ? rulesState.lights.find((y) => y.address === x.address) : null; return l ? l.name : switchLabel(x); };
+    const controlling = new Map(); // a light's switch address -> the companions that forward to it
+    for (const sw of switches) if (sw.companion && sw.lightSwitch !== null && sw.lightSwitch !== undefined && switches.some((x) => x.address === sw.lightSwitch && !x.companion)) controlling.set(sw.lightSwitch, [...(controlling.get(sw.lightSwitch) || []), sw]);
     for (const sw of switches) {
-      // A companion has no light of its own: it dims the light of another switch, so its row edits that light's range.
+      // A companion has no light of its own: its light is the one of the switch it forwards to, which has the row.
       let s = sw;
-      let rowName = sw.name;
+      let rowName = lightLabel(sw);
       let shares = '';
+      if (!sw.companion) shares = 'Switches: ' + [sw, ...(controlling.get(sw.address) || [])].map(switchLabel).join(', ');
+      if (sw.companion && controlling.has(sw.lightSwitch) && controlling.get(sw.lightSwitch).includes(sw)) continue;
       if (sw.companion) {
         const src = sw.lightSwitch !== null && sw.lightSwitch !== undefined ? switches.find((x) => x.address === sw.lightSwitch && !x.companion) : null;
         // The name word ("Test") goes on as it does on the plugin's own names, unless it is switched off.
@@ -1358,7 +1373,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
         rowName = (sw.brilliant || sw.name) + (word ? ' ' + word : '');
         if (!src) { note({ name: rowName }, 'Companion: it dims the light of another switch, which is not known here.'); continue; }
         s = src;
-        shares = 'Companion: shares the range of ' + src.name;
+        shares = 'Companion of ' + lightLabel(src);
       }
       const known = panels.map((p) => ({ name: p.name, copy: panelCopyOf(p, s.brilliant) })).filter((c) => c.copy);
       if (!known.length) { if (!sw.companion) unmatched++; note({ name: rowName }, "No panel holds a copy under this switch's name (renamed in the Brilliant app? read the panels again on the Setup tab)."); continue; } // no panel holds a copy under this name

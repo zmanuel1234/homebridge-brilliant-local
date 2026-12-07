@@ -552,7 +552,7 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.match(page, /const rowSays = new Map\(\)/, 'the answer to a change stays next to the switch it was for');
   assert.match(page, /rowSays\.get\(s\.address\)/, 'and is drawn with that switch\'s row');
   assert.doesNotMatch(page, /Sensors &amp; tuning <span class="badge/, 'switch sensors are no longer marked experimental');
-  assert.match(script, /Companion: shares the range of /, 'dim levels: a companion is listed under its switch name with its light\'s range');
+  assert.match(script, /'Switches: ' \+/, 'dim levels: one row per light, with the switches that control it underneath');
   assert.match(script, /config\.nameSuffixOn === false/, 'dim levels: a companion row carries the name word too');
   assert.match(script, /bl-word-on/, 'setup table: the name word has its tickbox and field above the switches');
   assert.match(script, /Read switches and reinstall agent[\s\S]*Tick an option first/, 'setup: the panel button says what it will do with the two ticks');

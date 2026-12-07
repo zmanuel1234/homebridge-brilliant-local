@@ -361,8 +361,10 @@ A panel entry looks like this:
 ### Dim levels (experimental)
 
 The **Sensors & tuning** tab also lists each light's **Lowest level** (0 to 500) and **Highest level** (500 to 1000)
-in the panels' own units (1000 = 100 %). A companion switch shares the range of its light: change it on that
-light's row. Nothing here has been tried on real lights yet, so change one light at a time. The plugin checks
+in the panels' own units (1000 = 100 %). There is one row per light, named as the plugin names it (the name in
+Home), with the switches that control it listed underneath ("Switches: ..."). The range belongs to the light, so
+a companion switch has no row of its own: its light's row changes it. A switch whose light the panels don't hold
+under its name gets a row that says so. Nothing here has been tried on real lights yet, so change one light at a time. The plugin checks
 the numbers, reads them back and puts the old ones back if they didn't take; a value outside the range is
 refused without writing anything.
 
