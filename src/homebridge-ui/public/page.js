@@ -1633,42 +1633,48 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     });
     return el('div', { class: 'bl-field' }, el('label', { class: 'form-label small mb-1', text: label }), input, help ? el('div', { class: 'form-text', text: help }) : null, err);
   }
-  // Which lights' cards are open, by the light's name (places in the list shift). Kept only while this page is open: the page stores nothing in the browser.
+  // Which lights' cards are open, and which of their lines are being changed, by the light's name (places in the list shift).
+  // Kept only while this page is open: the page stores nothing in the browser.
   const openLights = new Set();
+  const editingLines = new Set(); // 'light name#line number'
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
   const minutesText = (m) => plural(m, 'minute', 'minutes');
   const ruleHold = (r) => (r.holdMinutes === undefined ? 5 : Number(r.holdMinutes));
+  // '22:00' -> '10 PM', '06:30' -> '6:30 AM'
+  const clock12 = (hhmm) => {
+    const m = /^(\d\d):(\d\d)$/.exec(String(hhmm || ''));
+    if (!m) return '?';
+    const h = Number(m[1]);
+    return (h % 12 === 0 ? 12 : h % 12) + (m[2] === '00' ? '' : ':' + m[2]) + (h < 12 ? ' AM' : ' PM');
+  };
   const sensorNames = (p, sensors) => {
     const known = sensors.filter((s) => edits.profileHasSensor(p, s)).map((s) => s.name);
     const extra = (Array.isArray(p.sensors) ? p.sensors : []).filter((n) => !sensors.some((s) => edits.profileHasSensor({ sensors: [n] }, s))).map(String);
     return [...known, ...extra];
   };
   const joinOr = (names) => (names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1]);
-  function whenText(p) {
+  // "At night", "In daylight", "From 10 PM to 6 AM", "Any other time": how a line says when it applies.
+  function whenWords(p, first) {
     const w = p.when || 'always';
-    return w === 'sun' ? 'only at night (sunset to sunrise)' : w === 'day' ? 'only in daylight (sunrise to sunset)' : w === 'clock' ? 'between ' + (p.from || '?') + ' and ' + (p.to || '?') : 'all day';
+    return w === 'sun' ? 'At night (sunset to sunrise)' : w === 'day' ? 'In daylight (sunrise to sunset)' : w === 'clock' ? 'From ' + clock12(p.from) + ' to ' + clock12(p.to) : first ? 'At any time' : 'Any other time';
   }
-  // One profile in a plain sentence, so the whole rule can be read without opening anything.
-  function profileSentence(r, p, sensors) {
+  // One line in plain words: [when, the rest] so the first part can be shown in bold.
+  function lineWords(r, p, j, sensors) {
     const names = sensorNames(p, sensors);
-    const hold = p.holdMinutes === undefined ? ruleHold(r) : Number(p.holdMinutes);
-    const off = r.mode === 'onOnly' ? 'and the rule never switches it off' : 'and it goes off after ' + minutesText(hold) + ' without motion';
-    return (p.name ? p.name + ': ' : '') + (names.length ? 'when ' + joinOr(names) + ' sees motion, ' : 'no sensor chosen yet; ') + whenText(p) + ', it turns on at ' + (p.brightness === undefined ? 100 : p.brightness) + ' % ' + off + '.';
+    const own = p.holdMinutes !== undefined && r.mode !== 'onOnly' ? ' It turns off after ' + minutesText(Number(p.holdMinutes)) + '.' : '';
+    return [whenWords(p, j === 0), (names.length ? ': when ' + joinOr(names) + ' sees motion, turn on at ' : ': no sensor chosen yet (pick at least one); it would turn on at ') + (p.brightness === undefined ? 100 : p.brightness) + ' % brightness.' + own];
   }
-  function ruleSummary(r) {
-    const n = (Array.isArray(r.profiles) ? r.profiles : []).length;
-    return [plural(n, 'profile', 'profiles'), r.mode === 'onOnly' ? 'never switched off by the rule' : r.mode === 'vacancy' ? 'vacancy, off after ' + minutesText(ruleHold(r)) : 'off after ' + minutesText(ruleHold(r))].join(' · ');
-  }
+  const offWords = (r) => (r.mode === 'onOnly' ? 'This rule never turns the light off.' : 'Turn it off after ' + minutesText(ruleHold(r)) + ' with no motion.');
   const brilliantClash = (r) => r.preview !== true && brilliantLine(r)[1] === 'on';
-  // A rule needs attention (so its card opens by itself) when it has no light yet, or is live while Brilliant's own motion lighting still switches its light.
+  // A rule needs attention (so its card opens by itself) when it has no light yet, or is working while Brilliant's own motion lighting still switches its light.
   const needsAttention = (r) => !findLight(r.light === undefined ? '' : String(r.light)) || brilliantClash(r);
-  // The amber banner at the top: live rules whose light Brilliant's own motion lighting still switches.
+  // The amber note at the top: working rules whose light Brilliant's own motion lighting still switches.
   function showClashes() {
     const box = $('bl-rules-clash');
     const names = ((config.motionRules && config.motionRules.rules) || []).filter(brilliantClash).map((r) => { const l = findLight(r.light); return l ? l.name : String(r.light); });
     box.replaceChildren();
     box.style.display = names.length ? '' : 'none';
-    if (names.length) box.append(el('strong', { text: names.join(', ') + ': ' }), "Brilliant's own motion lighting is still on for " + (names.length === 1 ? 'this light' : 'these lights') + '. Turn it off in the Brilliant app, or it and these rules will both switch ' + (names.length === 1 ? 'it' : 'them') + '.');
+    if (names.length) box.append(el('strong', { text: names.join(', ') + ': ' }), "Brilliant's own motion lighting is still on for " + (names.length === 1 ? 'this light' : 'these lights') + '. Turn it off in the Brilliant app, or Brilliant and this page will both switch ' + (names.length === 1 ? 'it' : 'them') + '.');
   }
   function ruleCard(r, i) {
     const lights = rulesState ? rulesState.lights : [];
@@ -1676,24 +1682,27 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     const current = r.light === undefined ? '' : String(r.light);
     const found = findLight(current);
     const key = found ? found.name : '';
-    const open = needsAttention(r) || (key !== '' && openLights.has(key));
-    const card = el('section', { class: 'border rounded p-3 mb-3' + (needsAttention(r) ? ' border-warning' : '') });
-    const title = found ? found.name : current ? current + ' (not found)' : 'New rule';
-    const toggle = open && needsAttention(r) ? null : el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: open ? 'Close' : 'Edit', 'aria-expanded': open ? 'true' : 'false', onclick: () => { if (open) openLights.delete(key); else openLights.add(key); renderRules(); } });
-    const seg = el('div', { class: 'btn-group', role: 'group', 'aria-label': 'Mode for ' + title });
-    for (const [label, isPreview] of [['Preview only', true], ['Live', false]]) {
+    const attention = needsAttention(r);
+    const open = attention || (key !== '' && openLights.has(key));
+    const card = el('section', { class: 'border rounded p-3 mb-3' + (attention ? ' border-warning' : '') });
+    const title = found ? found.name : current ? current + ' (not found)' : 'New light';
+    const toggle = open && attention ? null : el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: open ? 'Close' : 'Edit', 'aria-expanded': open ? 'true' : 'false', onclick: () => { if (open) openLights.delete(key); else openLights.add(key); renderRules(); } });
+    const seg = el('div', { class: 'btn-group', role: 'group', 'aria-label': 'Is ' + title + ' switched by this rule?' });
+    for (const [label, isPreview] of [['Test mode', true], ['Live', false]]) {
       const on = (r.preview === true) === isPreview;
-      seg.append(el('button', { type: 'button', class: 'btn btn-sm m-0 ' + (on ? 'btn-primary' : 'btn-secondary'), 'aria-pressed': on ? 'true' : 'false', text: label, onclick: () => { if (!on) mutate((c) => edits.setRuleField(c, i, 'preview', isPreview ? true : '')); } }));
+      seg.append(el('button', { type: 'button', class: 'btn btn-sm m-0 ' + (on ? 'btn-primary' : 'btn-secondary'), 'aria-pressed': on ? 'true' : 'false', text: (on ? '✓ ' : '') + label, onclick: () => { if (!on) mutate((c) => edits.setRuleField(c, i, 'preview', isPreview ? true : '')); } }));
     }
     card.append(el('div', { class: 'd-flex flex-wrap align-items-center justify-content-between gap-2' },
       el('h6', { class: 'mb-0', text: title }),
-      el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, brilliantClash(r) ? el('span', { class: 'badge bg-warning text-dark', text: "Brilliant's motion is still on" }) : null, seg, toggle)));
-    card.append(el('div', { class: 'small bl-muted mt-1', text: ruleSummary(r) }));
+      el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, brilliantClash(r) ? el('span', { class: 'badge bg-warning text-dark', text: "Brilliant's own motion lighting is still on" }) : null, seg, toggle)));
+    card.append(el('div', { class: 'small mt-1 ' + (r.preview === true ? '' : 'bl-muted'), text: r.preview === true ? (open ? 'Test mode: the light will NOT be switched. What it would do is only written to the Homebridge log and shown here, so you can check it first.' : 'Test mode: nothing is switched.') : 'Live: motion now switches this light.' }));
     const status = el('div', { class: 'small bl-muted mt-1', text: ruleStatusText(r) });
     ruleStatusEls.set(i, status);
-    card.append(status);
+    if (open || !/^Not running/.test(status.textContent)) card.append(status);
+    const profiles = Array.isArray(r.profiles) ? r.profiles : [];
     if (!open) {
-      for (const p of Array.isArray(r.profiles) ? r.profiles : []) card.append(el('div', { class: 'small mt-1', text: profileSentence(r, p, sensors) }));
+      for (let j = 0; j < profiles.length; j++) { const [a, b] = lineWords(r, profiles[j], j, sensors); card.append(el('div', { class: 'small mt-1' }, el('strong', { text: a }), b)); }
+      card.append(el('div', { class: 'small mt-1', text: offWords(r) }));
       return card;
     }
     const lightSel = el('select', { class: 'form-select form-select-sm bl-auto', 'aria-label': 'Light' });
@@ -1701,58 +1710,75 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     for (const l of lights) lightSel.append(el('option', { value: l.name, text: l.name }));
     lightSel.value = found ? found.name : current;
     lightSel.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'light', lightSel.value)));
-    const brilliant = el('div');
-    showBrilliant(brilliant, r);
-    ruleBrilliantEls.set(i, brilliant);
-    const activity = el('div', { class: 'mb-2' });
+    card.append(el('div', { class: 'mt-2' }, field('Which light?', lightSel)));
+    // Turn on: one plain line per case.
+    card.append(el('div', { class: 'fw-semibold mt-2', text: 'Turn on when motion is seen' }));
+    profiles.forEach((p, j) => card.append(lineBox(r, p, i, j, key, sensors, profiles.length)));
+    card.append(el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0 mb-1', text: 'Add another case', onclick: () => mutate((c) => {
+      const before = edits.rulesCfg(c).rules[i].profiles;
+      const lastIsCatchAll = before.length > 0 && (before[before.length - 1].when || 'always') === 'always';
+      edits.addProfile(c, i, before.length ? before.length - 1 : undefined);
+      let at = edits.rulesCfg(c).rules[i].profiles.length - 1;
+      edits.setProfileField(c, i, at, 'name', 'Another time');
+      // A copy of an "any time" line would be covered by it: start the new line as an evening and night one to change.
+      if (lastIsCatchAll) { edits.setProfileField(c, i, at, 'when', 'clock'); edits.setProfileField(c, i, at, 'from', '18:00'); edits.setProfileField(c, i, at, 'to', '06:00'); }
+      // A line for "any time" has to stay last: it would otherwise catch everything before the new one is looked at.
+      if (lastIsCatchAll && at > 0) { edits.moveProfile(c, i, at, -1); at -= 1; }
+      editingLines.add(key + '#' + at);
+    }) }));
+    card.append(el('div', { class: 'small bl-muted mb-2', text: 'Checked in this order, top to bottom. The first line that matches is the one used; the lines below it are ignored for that motion. Put the most specific one first.' }));
+    // Turn off.
+    card.append(el('div', { class: 'fw-semibold mt-3', text: 'Turn off again' }));
+    if (r.mode === 'onOnly') card.append(el('div', { class: 'small', text: offWords(r) }));
+    else {
+      const hold = el('input', { class: 'form-control form-control-sm bl-narrow', type: 'number', min: '0.5', max: '720', step: '0.5', 'aria-label': 'Minutes without movement before it turns off' });
+      hold.value = String(ruleHold(r));
+      card.append(el('div', { class: 'd-flex flex-wrap align-items-start gap-2' }, el('span', { class: 'pt-1', text: 'Turn it off after' }), checkedField('', hold, 'holdMinutes', (v) => mutate((c) => edits.setRuleField(c, i, 'holdMinutes', v))), el('span', { class: 'pt-1', text: 'minutes with no motion.' })));
+    }
+    const activity = el('div', { class: 'mt-2' });
     showActivity(activity, r);
     ruleActivityEls.set(i, activity);
-    card.append(
-      el('div', { class: 'mt-2' }, field('Light', lightSel)),
-      brilliant,
-      el('div', { class: 'fw-semibold mt-2', text: 'Turn on' }),
-      el('p', { class: 'small bl-muted mb-2', text: 'The first profile that fits (the sensor that saw motion, and the time of day) is used, so put the most specific one first.' }),
-    );
-    const profiles = Array.isArray(r.profiles) ? r.profiles : [];
-    profiles.forEach((p, j) => card.append(profileCard(r, p, i, j, sensors, profiles.length)));
-    const addSel = el('select', { class: 'form-select form-select-sm bl-auto mb-3', 'aria-label': 'Add a profile' },
-      el('option', { value: '', text: 'Add a profile…' }), el('option', { value: 'blank', text: 'Blank' }),
-      ...profiles.map((p, j) => el('option', { value: String(j), text: 'Copy of ' + (p.name || 'profile ' + (j + 1)) })));
-    addSel.addEventListener('change', () => { if (addSel.value) mutate((c) => edits.addProfile(c, i, addSel.value === 'blank' ? undefined : Number(addSel.value))); });
-    card.append(addSel);
-    // Turn off.
-    const mode = el('select', { class: 'form-select form-select-sm bl-auto', 'aria-label': 'What it does' });
-    for (const [v, t] of [['auto', 'Switch on with motion, off after the quiet time'], ['vacancy', 'Vacancy: I switch it on, it goes off after the quiet time'], ['onOnly', 'Only switch on, never off']]) mode.append(el('option', { value: v, text: t }));
+    card.append(activity);
+    // More options, closed by default.
+    const mode = el('select', { class: 'form-select form-select-sm bl-auto', 'aria-label': 'How it works' });
+    for (const [v, t] of [['auto', 'Turn on when someone moves, turn off after a while'], ['onOnly', 'Never turn this light off automatically'], ['vacancy', 'I turn it on myself; it turns off after a while']]) mode.append(el('option', { value: v, text: t }));
     mode.value = r.mode || 'auto';
     mode.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'mode', mode.value)));
-    const hold = el('input', { class: 'form-control form-control-sm bl-narrow', type: 'number', min: '0.5', max: '720', step: '0.5', 'aria-label': 'Quiet time in minutes' });
-    hold.value = String(ruleHold(r));
     const manual = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-rule-manual-' + i });
     manual.checked = r.offAfterManual === true;
     manual.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'offAfterManual', manual.checked)));
-    card.append(el('div', { class: 'border-top pt-2' },
-      el('div', { class: 'fw-semibold', text: 'Turn off' }),
-      el('div', { class: 'd-flex flex-wrap gap-3 mt-2' },
-        field('What it does', mode),
-        r.mode === 'onOnly' ? null : checkedField('Quiet time (minutes)', hold, 'holdMinutes', (v) => mutate((c) => edits.setRuleField(c, i, 'holdMinutes', v)), 'No motion on any of this light\'s sensors for this long. Every new motion starts the time again.')),
-      el('div', { class: 'form-check mb-2' }, manual, el('label', { class: 'form-check-label small', for: 'bl-rule-manual-' + i, text: 'Also switch it off when it was switched on by hand (wall switch, Home, the Brilliant app). Otherwise a light you switched on yourself stays on.' }))));
-    card.append(activity, el('div', { class: 'd-flex flex-wrap justify-content-end gap-2' },
-      el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'Duplicate rule', onclick: () => mutate((c) => edits.duplicateRule(c, i)) }),
-      el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Remove this light\'s rule', onclick: () => mutate((c) => edits.removeRule(c, i)) })));
+    const brilliant = el('div');
+    showBrilliant(brilliant, r);
+    ruleBrilliantEls.set(i, brilliant);
+    card.append(el('details', { class: 'mt-3 border-top pt-2' },
+      el('summary', { class: 'small', text: 'More options' }),
+      el('div', { class: 'mt-2' }, field('How it works', mode)),
+      el('div', { class: 'form-check mb-2' }, manual, el('label', { class: 'form-check-label small', for: 'bl-rule-manual-' + i, text: 'Also turn it off after I switched it on myself (wall switch, Home app or Brilliant app). Otherwise a light you switched on yourself stays on.' })),
+      brilliant,
+      el('div', { class: 'd-flex flex-wrap gap-2 mt-2' },
+        el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'Copy this light\'s rules to another light', onclick: () => mutate((c) => edits.duplicateRule(c, i)) }),
+        el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Delete this rule', onclick: () => mutate((c) => edits.removeRule(c, i)) }))));
     return card;
   }
-  function profileCard(r, p, i, j, sensors, count) {
-    const box = el('div', { class: 'border rounded p-2 mb-2 bl-profile' });
-    const name = el('input', { class: 'form-control form-control-sm', type: 'text', 'aria-label': 'Profile name', placeholder: 'Profile name' });
-    name.value = p.name || '';
-    name.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'name', name.value.trim())));
-    const tools = el('span', { class: 'd-flex flex-shrink-0 gap-1' },
-      j > 0 ? el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'Move up', onclick: () => mutate((c) => edits.moveProfile(c, i, j, -1)) }) : null,
-      j < count - 1 ? el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'Move down', onclick: () => mutate((c) => edits.moveProfile(c, i, j, 1)) }) : null,
-      count > 1 ? el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Remove', onclick: () => mutate((c) => edits.removeProfile(c, i, j)) }) : null);
-    box.append(el('div', { class: 'd-flex align-items-center gap-2 mb-2' }, el('span', { class: 'btn btn-primary btn-sm m-0 bl-badge', text: String(j + 1) }), el('div', { class: 'flex-grow-1' }, name), tools));
+  // One line of a rule: the sentence with Change, up and down; Change opens the small form for that line.
+  function lineBox(r, p, i, j, key, sensors, count) {
+    const id = key + '#' + j;
+    const editing = editingLines.has(id);
+    const box = el('div', { class: 'border rounded p-2 mb-2' });
+    const [a, b] = lineWords(r, p, j, sensors);
+    const change = el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: editing ? 'Done' : 'Edit', 'aria-expanded': editing ? 'true' : 'false', onclick: () => { if (editing) editingLines.delete(id); else editingLines.add(id); renderRules(); } });
+    const move = (by, label, text) => el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', 'aria-label': label + ': ' + a, text, onclick: () => mutate((c) => edits.moveProfile(c, i, j, by)) });
+    box.append(el('div', {}, el('span', { class: 'badge bg-secondary me-1', text: j === 0 ? 'First' : 'Then' }), el('strong', { text: a }), b),
+      el('div', { class: 'd-flex flex-wrap gap-1 mt-2' }, change, j > 0 ? move(-1, 'Move this line up', 'Move up') : null, j < count - 1 ? move(1, 'Move this line down', 'Move down') : null));
+    const cover = edits.shadowedBy(config, i, j);
+    if (cover >= 0) box.append(el('div', { class: 'small text-warning-emphasis mt-1', text: 'This line is never used: the line above it already covers these sensors at these times.' }));
+    if (editing) box.append(lineForm(r, p, i, j, id, sensors, count));
+    return box;
+  }
+  function lineForm(r, p, i, j, id, sensors, count) {
+    const form = el('div', { class: 'border-top mt-2 pt-2' });
     // Sensors as chips.
-    const chips = el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-2' }, el('span', { class: 'small fw-semibold', text: 'Sensors (any of them)' }));
+    const chips = el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-2' }, el('span', { class: 'small fw-semibold', text: 'Which sensors? (any one is enough)' }));
     for (const s of sensors.filter((x) => edits.profileHasSensor(p, x))) {
       chips.append(el('span', { class: 'bl-chip' }, s.name, el('button', { type: 'button', class: 'bl-chip-x', 'aria-label': 'Remove ' + s.name, text: '×', onclick: () => mutate((c) => {
         // Every entry that means this sensor goes (it may be listed by address or in other capitals).
@@ -1760,7 +1786,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
       }) })));
     }
     for (const n of (Array.isArray(p.sensors) ? p.sensors : []).filter((n) => !sensors.some((s) => edits.profileHasSensor({ sensors: [n] }, s)))) {
-      chips.append(el('span', { class: 'bl-chip text-danger', title: 'Not found among the plugin\'s sensors; it will be left out' }, String(n) + ' (not found)', el('button', { type: 'button', class: 'bl-chip-x', 'aria-label': 'Remove ' + n, text: '×', onclick: () => mutate((c) => edits.setProfileSensor(c, i, j, n, false)) })));
+      chips.append(el('span', { class: 'bl-chip text-danger', title: 'Not found among the sensors the plugin knows; it will be left out' }, String(n) + ' (not found)', el('button', { type: 'button', class: 'bl-chip-x', 'aria-label': 'Remove ' + n, text: '×', onclick: () => mutate((c) => edits.setProfileSensor(c, i, j, n, false)) })));
     }
     const free = sensors.filter((s) => !edits.profileHasSensor(p, s));
     if (free.length) {
@@ -1769,46 +1795,38 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
       chips.append(add);
     }
     if (!sensors.length) chips.append(el('span', { class: 'small bl-muted', text: 'No sensors known yet: use the Settings tab to type their names.' }));
-    box.append(chips);
-    // When, brightness and quiet time as labelled fields that wrap as units.
+    form.append(chips);
     const when = el('select', { class: 'form-select form-select-sm bl-auto', 'aria-label': 'When' });
-    for (const [v, t] of [['always', 'All day'], ['sun', 'Only at night (sunset to sunrise)'], ['day', 'Only in daylight (sunrise to sunset)'], ['clock', 'Custom times']]) when.append(el('option', { value: v, text: t }));
+    for (const [v, t] of [['always', 'At any time'], ['sun', 'At night (sunset to sunrise)'], ['day', 'In daylight (sunrise to sunset)'], ['clock', 'Between set times']]) when.append(el('option', { value: v, text: t }));
     when.value = p.when || 'always';
     when.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'when', when.value)));
-    const fields = el('div', { class: 'd-flex flex-wrap align-items-start gap-3 mb-2' }, field('When', when));
+    const fields = el('div', { class: 'd-flex flex-wrap align-items-start gap-3 mb-2' }, field('When?', when));
     if ((p.when || 'always') === 'clock') {
       const from = el('input', { class: 'form-control form-control-sm bl-auto', type: 'time', 'aria-label': 'From' });
       from.value = p.from || '';
-      const to = el('input', { class: 'form-control form-control-sm bl-auto', type: 'time', 'aria-label': 'To' });
+      const to = el('input', { class: 'form-control form-control-sm bl-auto', type: 'time', 'aria-label': 'Until' });
       to.value = p.to || '';
       fields.append(checkedField('From', from, 'from', (v) => mutate((c) => edits.setProfileField(c, i, j, 'from', v))), checkedField('Until', to, 'to', (v) => mutate((c) => edits.setProfileField(c, i, j, 'to', v))));
+      fields.append(el('div', { class: 'form-text w-100', text: 'If the end is earlier than the start, it carries over midnight: 10 PM to 6 AM means from 10 PM tonight until 6 AM tomorrow.' }));
     }
-    const bright = el('input', { class: 'form-control form-control-sm bl-narrow', type: 'number', min: '1', max: '100', step: '1', 'aria-label': 'Brightness in percent' });
+    const bright = el('input', { class: 'form-control form-control-sm bl-narrow', type: 'number', min: '1', max: '100', step: '1', 'aria-label': 'How bright, in percent' });
     bright.value = String(p.brightness === undefined ? 100 : p.brightness);
-    fields.append(checkedField('Brightness (%)', bright, 'brightness', (v) => mutate((c) => edits.setProfileField(c, i, j, 'brightness', v))));
+    fields.append(checkedField('How bright? (1 to 100 %)', bright, 'brightness', (v) => mutate((c) => edits.setProfileField(c, i, j, 'brightness', v))));
+    form.append(fields);
     if (r.mode !== 'onOnly') {
-      const same = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-ph-same-' + i + '-' + j });
-      same.checked = p.holdMinutes === undefined;
-      same.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'holdMinutes', same.checked ? '' : String(ruleHold(r)))));
-      const holdBox = el('div', { class: 'bl-field' }, el('div', { class: 'small mb-1', text: 'Quiet time' }), el('div', { class: 'form-check' }, same, el('label', { class: 'form-check-label small', for: 'bl-ph-same-' + i + '-' + j, text: 'Same as the rule (' + minutesText(ruleHold(r)) + ')' })));
+      const own = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-ph-own-' + id });
+      own.checked = p.holdMinutes !== undefined;
+      own.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'holdMinutes', own.checked ? String(ruleHold(r)) : '')));
+      const row = el('div', { class: 'd-flex flex-wrap align-items-start gap-2 mb-2' }, el('div', { class: 'form-check' }, own, el('label', { class: 'form-check-label small', for: 'bl-ph-own-' + id, text: 'Use a different turn-off time for this line only' })));
       if (p.holdMinutes !== undefined) {
-        const hold = el('input', { class: 'form-control form-control-sm bl-narrow mt-1', type: 'number', min: '0.5', max: '720', step: 'any', 'aria-label': 'Quiet time for this profile in minutes' });
+        const hold = el('input', { class: 'form-control form-control-sm bl-narrow', type: 'number', min: '0.5', max: '720', step: 'any', 'aria-label': 'Minutes without movement for this line' });
         hold.value = String(p.holdMinutes);
-        const err = el('div', { class: 'small text-danger', role: 'alert' });
-        hold.addEventListener('change', () => {
-          const bad = edits.checkField('holdMinutes', hold.value);
-          err.textContent = bad;
-          if (!bad) mutate((c) => edits.setProfileField(c, i, j, 'holdMinutes', hold.value.trim()));
-        });
-        holdBox.append(hold, err);
+        row.append(checkedField('', hold, 'holdMinutes', (v) => mutate((c) => edits.setProfileField(c, i, j, 'holdMinutes', v))), el('span', { class: 'small pt-1', text: 'minutes' }));
       }
-      fields.append(holdBox);
+      form.append(row);
     }
-    box.append(fields, el('div', { class: 'small bl-muted', text: profileSentence(r, p, sensors) }));
-    // The first profile that fits wins, so one that an earlier profile always covers never applies.
-    const cover = edits.shadowedBy(config, i, j);
-    if (cover >= 0) box.append(el('div', { class: 'small text-warning-emphasis mt-1', text: 'Never used: profile ' + (cover + 1) + ' already covers these sensors at these times. Move this one above it, or narrow profile ' + (cover + 1) + '.' }));
-    return box;
+    if (count > 1) form.append(el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Remove this line', onclick: () => { editingLines.delete(id); mutate((c) => edits.removeProfile(c, i, j)); } }));
+    return form;
   }
   async function loadRules() {
     const answer = await ask('/rules');
