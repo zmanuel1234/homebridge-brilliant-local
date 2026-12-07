@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.96 - 2026-12-06
+
+- Housekeeping: the plugin's own tests no longer contain device identifiers copied from a real panel (made-up ones instead). No change to what the plugin does.
+
 ## 0.2.0-beta.95 - 2026-12-06
 
 - **Motion rules: days of the week, and several lights per rule.** A profile can be limited to some days (`days`, 0 Sunday to 6 Saturday; empty is every day). A window that passes midnight counts for the day it started, so "Saturday 10 PM to 6 AM" includes early Sunday. A rule can also list `alsoLights`: each of those lights follows the same profiles but is tracked, switched on and switched off by itself. A light still can have only one rule. On the Rules tab: **On which days?** in a line's Edit, and **Other lights that do the same** on the card. This release also carries the changes of beta.93 and beta.94 below. Plugin files only; nothing to do on the panels.
