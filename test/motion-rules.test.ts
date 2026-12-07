@@ -741,3 +741,44 @@ test('rules: a profile can be limited to days of the week; a window past midnigh
   await flush();
   assert.equal(f.commands.at(-1), 'on 1 80', 'Sunday night falls to the next profile');
 });
+
+test('rules: dim before off dims first, motion brings the light back, otherwise it goes off after the dim time', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ dim: { percent: 20, seconds: 30 }, profiles: [{ ...always, brightness: 80 }] })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 80');
+  rules.onLightState(1, true);
+  advance(f, 301 * SEC);
+  rules.tick();
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 20', 'dimmed first, not off');
+  advance(f, 10 * SEC);
+  rules.onMotion(10);
+  rules.tick();
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 80', 'motion while dimmed: back to the brightness it had');
+  advance(f, 301 * SEC);
+  rules.tick();
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 20');
+  advance(f, 20 * SEC);
+  rules.tick();
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 20', 'not off yet');
+  advance(f, 11 * SEC);
+  rules.tick();
+  await flush();
+  assert.equal(f.commands.at(-1), 'off 1', 'off after the dim time');
+});
+
+test('rules: a light that was on already, or is switched off by hand while dimmed, is not dimmed or restored', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ offAfterManual: true, dim: { percent: 20, seconds: 30 } })]);
+  rules.onLightState(1, true); // found on: not switched on by the rules
+  advance(f, 301 * SEC);
+  rules.tick();
+  await flush();
+  assert.equal(f.commands.at(-1), 'off 1', 'no known brightness to come back to: straight off');
+});

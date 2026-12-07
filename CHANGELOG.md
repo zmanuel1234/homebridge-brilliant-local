@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.99 - 2026-12-07
+
+- **Motion rules: dim before off (off by default).** When a light's quiet time is up, it can first dim to a set brightness (`dimPercent`, 1 to 99) for a set time (`dimSeconds`, 5 to 300, default 30) before it goes off. Motion during that time brings it back to the brightness the rules gave it; if nobody moves, it turns off. It only applies to a light the rules switched on (a light you switched on yourself has no known brightness to come back to, so it goes straight off), and a light switched off by hand while dimmed is left alone. Only brightness commands are sent; the panels' own fade settings are never touched. On the Rules tab: **Dim the light first, as a warning, before it turns off** under "Turn off again". Plugin files only; nothing to do on the panels.
+
 ## 0.2.0-beta.98 - 2026-12-07
 
 - **Hardening: no error can escape a timer.** Found by an audit of every timer, callback and background task: the panel-settings change task, the motion rules' status writer and the two reconnect timers could, in rare cases, throw or reject with nothing to catch it. Each now catches the error (the reconnect timers try again later). No change to what the plugin does in normal use.

@@ -98,3 +98,7 @@ Each panel stores, per light, whether Brilliant's own motion lighting switches i
 A profile can have `days`: a list of 0 (Sunday) to 6 (Saturday) it applies on; leave it out for every day. A clock window that passes midnight belongs to the day it started: a Saturday 22:00 to 06:00 profile is still in force early Sunday morning.
 
 A rule can list more lights in `alsoLights`. Each of them follows the same profiles, mode and quiet time, but is tracked, switched on and switched off by itself. A light can still be in only one rule.
+
+## Dim before off
+
+A rule can set `dimPercent` (1 to 99; leave it out for no dimming) and `dimSeconds` (5 to 300, default 30). When the quiet time is up, a light the rules switched on first dims to `dimPercent` for `dimSeconds`. Motion in that time restores the brightness the rules gave it and starts the quiet time again; otherwise the light goes off. A light the rules did not switch on goes straight off, and one switched off by hand while dimmed is left alone. Use it only for lights that can dim.

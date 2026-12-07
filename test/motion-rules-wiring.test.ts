@@ -267,3 +267,12 @@ test('settings: one rule can cover several lights, and a profile can name days o
   const all = parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', profiles: [{ sensors: [7], days: [0, 1, 2, 3, 4, 5, 6] }] }] }, []);
   assert.equal(all.rules[0].profiles[0].days, undefined, 'all seven days is every day');
 });
+
+test('settings: dim before off is read, checked and carried into the rule', () => {
+  const errors: string[] = [];
+  const s = parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', dimPercent: 20, profiles: [{ sensors: [7] }] }, { light: 'Stairs', dimPercent: 150, dimSeconds: 1, profiles: [{ sensors: [7] }] }] }, errors);
+  assert.equal(errors.length, 1, 'a dim level over 99 is reported and dimming is left out');
+  const r = resolveRules(s, dir);
+  assert.deepEqual(r.rules[0].dim, { percent: 20, seconds: 30 });
+  assert.equal(r.rules[1]?.dim, undefined);
+});

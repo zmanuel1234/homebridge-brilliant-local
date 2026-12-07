@@ -57,6 +57,8 @@ export interface LightRule {
   offAfterManual: boolean;
   /** Preview only: decides and says what it would do, but switches nothing. */
   preview?: boolean;
+  /** Dim before off: when the quiet time is up, go to `percent` for `seconds` first (motion then brings the light back). Only for a light the rules switched on. */
+  dim?: { percent: number; seconds: number };
   profiles: Profile[];
 }
 
@@ -133,6 +135,10 @@ interface LightState {
   gen: number;
   /** The sensor behind the last motion. */
   lastSensor: number | null;
+  /** The brightness the rules last switched the light on at (null: not switched on by them). */
+  level: number | null;
+  /** Set while the light is dimmed before going off: when that began. */
+  dimmedAt: number | null;
 }
 
 /** How many decisions a light remembers for the page. */
@@ -220,6 +226,8 @@ export class MotionRules {
           blockedAt: 0,
           gen: 0,
           lastSensor: null,
+          level: null,
+          dimmedAt: null,
         };
         this.states.set(rule.light, state);
         if (old && wasPreview !== isPreview) this.note(state, `${this.clock(this.env.now())} ${isPreview ? 'now a preview: nothing is switched' : 'now live: it switches the light'}`);
@@ -276,6 +284,8 @@ export class MotionRules {
     if (on && before !== true) {
       // Turned on by something else, or found on: by hand, so the rules leave it alone.
       state.origin = 'manual';
+      state.level = null;
+      state.dimmedAt = null;
       state.onSince = now;
       state.blocked = false;
       const r = this.rules.get(light);
@@ -285,6 +295,8 @@ export class MotionRules {
       if (before === true) {
         state.blocked = true; // switched off by hand: wait for the area to be quiet
         state.blockedAt = now;
+        state.dimmedAt = null;
+        state.level = null;
         this.note(state, `${this.clock(now)} switched off, not by the rules: waiting for ${Math.round(this.holdFor(light) / 6000) / 10} quiet minutes before motion switches it on again`);
       }
       state.origin = null;
@@ -303,8 +315,21 @@ export class MotionRules {
       if (state.on !== true || state.busy || now < state.retryAt || rule.mode === 'onOnly') continue;
       const mayTurnOff = state.origin === 'rule' || rule.mode === 'vacancy' || rule.offAfterManual;
       if (!mayTurnOff) continue;
-      if (now - Math.max(state.lastMotion, state.onSince) >= hold) {
-        this.fire(this.command(rule, state, false, 100, `no motion for ${Math.round((hold / 60000) * 10) / 10} min`));
+      const quiet = now - Math.max(state.lastMotion, state.onSince);
+      if (state.dimmedAt !== null) {
+        if (quiet < hold) {
+          // Someone moved while it was dimmed: back to the brightness it had.
+          this.fire(this.command(rule, state, true, state.level ?? 100, 'motion while dimmed, back to full brightness'));
+        } else if (now - state.dimmedAt >= (rule.dim?.seconds ?? 30) * 1000) {
+          this.fire(this.command(rule, state, false, 100, `no motion for ${Math.round((hold / 60000) * 10) / 10} min, after dimming`));
+        }
+        continue;
+      }
+      if (quiet >= hold) {
+        const dim = rule.dim;
+        if (dim && state.level !== null && dim.percent < state.level) {
+          this.fire(this.command(rule, state, true, dim.percent, `no motion for ${Math.round((hold / 60000) * 10) / 10} min, dimming before it goes off`, true));
+        } else this.fire(this.command(rule, state, false, 100, `no motion for ${Math.round((hold / 60000) * 10) / 10} min`));
       }
     }
   }
@@ -394,15 +419,28 @@ export class MotionRules {
     return from < to ? minutes >= from && minutes < to : minutes >= from || minutes < to;
   }
 
-  private async command(rule: LightRule, state: LightState, on: boolean, brightness: number, why: string): Promise<void> {
+  /** What a command that worked means for the light: the brightness the rules gave it, and whether it is dimmed. */
+  private track(state: LightState, on: boolean, brightness: number, dimming: boolean, at: number): void {
+    if (!on) {
+      state.level = null;
+      state.dimmedAt = null;
+    } else if (dimming) state.dimmedAt = at;
+    else {
+      state.level = brightness;
+      state.dimmedAt = null;
+    }
+  }
+
+  private async command(rule: LightRule, state: LightState, on: boolean, brightness: number, why: string, dimming = false): Promise<void> {
     brightness = Number.isFinite(brightness) ? Math.min(100, Math.max(1, Math.round(brightness))) : 100;
     if (rule.preview === true) {
       // Decided as for a live rule, but nothing is sent: the light keeps its own state, and the rule keeps its own pretend one.
       const at = this.env.now();
       state.on = on;
       state.origin = on ? 'rule' : null;
-      if (on) state.onSince = at;
-      this.note(state, `${this.clock(at)} would have switched ${on ? `on at ${brightness} %` : 'off'}: ${why}`);
+      if (on && !dimming) state.onSince = at;
+      this.track(state, on, brightness, dimming, at);
+      this.note(state, `${this.clock(at)} would have ${dimming ? 'dimmed to' : 'switched ' + (on ? 'on at' : 'off')}${on ? ` ${brightness} %` : ''}: ${why}`);
       this.env.log.info(`Motion rules (preview): "${rule.name}" would switch ${on ? `on at ${brightness} %` : 'off'} (${why}); nothing was switched.`);
       return;
     }
@@ -452,8 +490,9 @@ export class MotionRules {
       }
       state.on = on;
       state.origin = on ? 'rule' : null;
-      if (on) state.onSince = now;
-      this.note(state, `${this.clock(now)} switched ${on ? `on at ${brightness} %` : 'off'}: ${why}`);
+      if (on && !dimming) state.onSince = now;
+      this.track(state, on, brightness, dimming, now);
+      this.note(state, `${this.clock(now)} ${dimming ? `dimmed to ${brightness} %` : `switched ${on ? `on at ${brightness} %` : 'off'}`}: ${why}`);
       this.env.log.debug(`Motion rules: "${rule.name}" ${on ? `on at ${brightness} %` : 'off'} (${why}).`);
       // Someone walked in while it was being switched off: switch it back on, don't leave them in the dark.
       if (!on && state.lastSensor !== null && state.lastMotion >= startedAt && this.states.get(rule.light) === state) this.maybeSwitchOn(rule, state, state.lastSensor, now);
