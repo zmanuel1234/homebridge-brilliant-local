@@ -414,7 +414,12 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
     if (this.closed || this.retryTimer) return;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      this.connect();
+      try {
+        this.connect();
+      } catch {
+        // A connection that can't even be started (a bad port, say) is tried again later, never thrown from a timer.
+        this.scheduleRetry();
+      }
     }, this.retryMs);
     this.retryMs = Math.min(this.retryMs * 2, 60_000);
   }

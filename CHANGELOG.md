@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.98 - 2026-12-07
+
+- **Hardening: no error can escape a timer.** Found by an audit of every timer, callback and background task: the panel-settings change task, the motion rules' status writer and the two reconnect timers could, in rare cases, throw or reject with nothing to catch it. Each now catches the error (the reconnect timers try again later). No change to what the plugin does in normal use.
+
 ## 0.2.0-beta.97 - 2026-12-07
 
 - **Rules tab: reordering is easier to find.** A card with two or more lines now says "Checked top to bottom: the first line that matches wins", numbers its lines, and its button reads **Edit / reorder**. The buttons are **↑ Move up** and **↓ Move down**. "Add another case" is now **Add another line**. The days read "on weekdays" or "on weekends" when they are those. "Other lights that do the same" is now **Also apply these lines to** (shows the lights' names, and the closed card says "Also controls: ..."). No change to what the plugin does. Plugin files only.
