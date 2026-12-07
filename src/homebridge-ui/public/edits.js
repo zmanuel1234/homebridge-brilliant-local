@@ -339,10 +339,41 @@
     for (var k = 0; k < j; k++) {
       var q = ps[k];
       var theirs = list(q.sensors).map(function (n) { return String(n).trim().toLowerCase(); });
+      var qd = list(q.days);
+      var pd = list(p.days);
+      if (qd.length > 0 && (pd.length === 0 || !pd.every(function (d) { return qd.indexOf(d) >= 0; }))) continue;
       var covers = (q.when || 'always') === 'always' || ((q.when || 'always') === (p.when || 'always') && ((q.when || 'always') !== 'clock' || (q.from === p.from && q.to === p.to)));
       if (covers && mine.length > 0 && mine.every(function (n) { return theirs.indexOf(n) >= 0; })) return k;
     }
     return -1;
+  }
+  /** Ticks or unticks a day (0 Sunday to 6 Saturday) in a profile; all seven or none is the same as every day, so the setting is taken out. */
+  function setProfileDay(config, i, j, day, on) {
+    var p = profileAt(config, i, j);
+    var days = list(p.days).filter(function (d) { return d !== day; });
+    if (on) days.push(day);
+    days.sort(function (a, b) { return a - b; });
+    if (days.length === 0 || days.length >= 7) delete p.days;
+    else p.days = days;
+  }
+  /** "Only some days" with nothing picked yet is kept as a day so the choice shows: the profile starts as weekdays. */
+  function setProfileDays(config, i, j, days) {
+    var p = profileAt(config, i, j);
+    if (!days || days.length === 0 || days.length >= 7) delete p.days;
+    else p.days = days.slice().sort(function (a, b) { return a - b; });
+  }
+  /** More lights that follow the same rule (one rule per light, so none may repeat the rule's own light). */
+  function addAlsoLight(config, i, light) {
+    var r = ruleAt(config, i);
+    var have = list(r.alsoLights);
+    if (light && !sameName(r.light, light) && !have.some(function (l) { return sameName(l, light); })) have.push(light);
+    r.alsoLights = have;
+  }
+  function removeAlsoLight(config, i, light) {
+    var r = ruleAt(config, i);
+    var left = list(r.alsoLights).filter(function (l) { return !sameName(l, light); });
+    if (left.length) r.alsoLights = left;
+    else delete r.alsoLights;
   }
   function removeProfile(config, i, j) {
     profileAt(config, i, j);
@@ -388,6 +419,10 @@
     checkField: checkField,
     shadowedBy: shadowedBy,
     removeProfile: removeProfile,
+    setProfileDay: setProfileDay,
+    setProfileDays: setProfileDays,
+    addAlsoLight: addAlsoLight,
+    removeAlsoLight: removeAlsoLight,
     moveProfile: moveProfile,
     setProfileField: setProfileField,
     setProfileSensor: setProfileSensor,

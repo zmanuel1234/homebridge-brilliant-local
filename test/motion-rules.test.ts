@@ -711,3 +711,33 @@ test('rules: a live rule can become a preview, and a preview vacancy rule decide
   assert.equal(rules.status()[0].activity.length, 1); // only the note about becoming a preview
   assert.equal(rules.status()[0].on, false);
 });
+
+test('rules: a profile can be limited to days of the week; a window past midnight counts for the day it started', async () => {
+  const f = fake();
+  let day = 6; // Saturday
+  f.env.localDay = () => day;
+  const weekend: Profile = { name: 'weekend', sensors: [10], when: { kind: 'clock', from: '22:00', to: '06:00' }, brightness: 20, days: [5, 6] };
+  const rules = new MotionRules(f.env, [rule({ profiles: [weekend, { ...always, brightness: 80 }] })]);
+  rules.onLightState(1, false);
+  f.clock.minutes = 23 * 60;
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 20', 'Saturday night');
+  rules.onLightState(1, true);
+  rules.onLightState(1, false);
+  advance(f, 301 * SEC);
+  day = 0; // Sunday, 01:00: the Saturday-night window is still running
+  f.clock.minutes = 60;
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 20', 'after midnight still counts for Saturday');
+  rules.onLightState(1, true);
+  rules.onLightState(1, false);
+  advance(f, 301 * SEC);
+  day = 0;
+  f.clock.minutes = 23 * 60; // Sunday night: not a listed day
+  rules.tick();
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 80', 'Sunday night falls to the next profile');
+});

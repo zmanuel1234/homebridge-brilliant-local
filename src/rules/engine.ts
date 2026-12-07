@@ -34,6 +34,8 @@ export interface Profile {
   when: TimeWindow;
   /** 1 to 100. */
   brightness: number;
+  /** Days it applies on (0 Sunday to 6 Saturday); none: every day. A window past midnight counts for the day it started. */
+  days?: number[];
   /** The quiet time to use while this profile is the one motion matched, in seconds; the rule's when not set. */
   holdSeconds?: number;
 }
@@ -62,6 +64,8 @@ export interface RulesEnv {
   now(): number;
   /** Minutes since midnight on the clock at the Pi. */
   localMinutes(ms: number): number;
+  /** Day of the week on the clock at the Pi, 0 Sunday to 6 Saturday (the clock's own when not given). */
+  localDay?(ms: number): number;
   /** True from sunset to sunrise; null when the place isn't known. */
   isDark(ms: number): boolean | null;
   turnOn(light: number, brightness: number): Promise<void>;
@@ -241,7 +245,7 @@ export class MotionRules {
       state.lastMotion = now;
       state.lastSensor = sensor;
       // The profile this motion falls in sets the quiet time; motion that fits no profile now only restarts the count.
-      const matched = rule.profiles.find((p) => p.sensors.includes(sensor) && this.windowActive(p.when, now));
+      const matched = rule.profiles.find((p) => p.sensors.includes(sensor) && this.profileActive(p, now));
       if (matched) state.hold = profileHoldMs(matched);
       this.maybeSwitchOn(rule, state, sensor, now);
     }
@@ -249,7 +253,7 @@ export class MotionRules {
 
   private maybeSwitchOn(rule: LightRule, state: LightState, sensor: number, now: number): void {
     if (rule.mode === 'vacancy' || state.on !== false || state.blocked || state.busy || now < state.retryAt) return;
-    const profile = rule.profiles.find((p) => p.sensors.includes(sensor) && this.windowActive(p.when, now));
+    const profile = rule.profiles.find((p) => p.sensors.includes(sensor) && this.profileActive(p, now));
     if (!profile) return;
     this.fire(this.command(rule, state, true, profile.brightness, `motion at ${this.sensorLabel(sensor)}, profile "${profile.name}"`));
   }
@@ -348,6 +352,19 @@ export class MotionRules {
         warning: recent >= this.opts.failuresForWarning,
       };
     });
+  }
+
+  private profileActive(p: Profile, now: number): boolean {
+    if (!this.windowActive(p.when, now)) return false;
+    if (!p.days || p.days.length === 0 || p.days.length >= 7) return true;
+    let day = this.env.localDay ? this.env.localDay(now) : new Date(now).getDay();
+    if (p.when.kind === 'clock') {
+      const from = parseClock(p.when.from);
+      const to = parseClock(p.when.to);
+      // The small hours of a window that started the evening before belong to that evening's day.
+      if (from !== null && to !== null && from > to && this.env.localMinutes(now) < to) day = (day + 6) % 7;
+    }
+    return p.days.includes(day);
   }
 
   private windowActive(window: TimeWindow, now: number): boolean {

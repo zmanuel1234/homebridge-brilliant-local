@@ -18,6 +18,8 @@ export interface ProfileSetting {
   from: string;
   to: string;
   brightness: number;
+  /** Days of the week it applies on, 0 Sunday to 6 Saturday; undefined: every day. */
+  days?: number[];
   /** Quiet time for motion that falls in this profile, in minutes; undefined: the rule's. */
   holdMinutes?: number;
 }
@@ -25,6 +27,8 @@ export interface ProfileSetting {
 export interface LightRuleSetting {
   /** The light by name or mesh address. */
   light: string | number;
+  /** More lights that follow the same rule, each switched on and off by itself. */
+  alsoLights?: Array<string | number>;
   mode: LightMode;
   holdMinutes: number;
   offAfterManual: boolean;
@@ -100,7 +104,18 @@ function profile(raw: unknown, at: string, index: number, errors: string[]): Pro
     if (typeof h === 'number' && Number.isFinite(h) && h >= MIN_HOLD_MINUTES && h <= MAX_HOLD_MINUTES) holdMinutes = h;
     else errors.push(`${at}.holdMinutes must be from ${MIN_HOLD_MINUTES} to ${MAX_HOLD_MINUTES}; using the rule's quiet time`);
   }
-  return { name: text(raw.name) ?? `Profile ${index + 1}`, sensors, when, from, to, brightness, ...(holdMinutes !== undefined ? { holdMinutes } : {}) };
+  let days: number[] | undefined;
+  if (!blank(raw.days)) {
+    if (!Array.isArray(raw.days)) errors.push(`${at}.days must be a list of 0 (Sunday) to 6 (Saturday); using every day`);
+    else {
+      const ok = raw.days.filter((d: unknown): d is number => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6);
+      if (ok.length !== raw.days.length) errors.push(`${at}.days: only whole numbers 0 (Sunday) to 6 (Saturday) count`);
+      const unique = [...new Set(ok)].sort((a, b) => a - b);
+      if (unique.length > 0 && unique.length < 7) days = unique;
+      else if (unique.length === 0 && raw.days.length > 0) errors.push(`${at}.days has no valid day; using every day`);
+    }
+  }
+  return { name: text(raw.name) ?? `Profile ${index + 1}`, sensors, when, from, to, brightness, ...(days ? { days } : {}), ...(holdMinutes !== undefined ? { holdMinutes } : {}) };
 }
 
 function rule(raw: unknown, at: string, errors: string[]): LightRuleSetting | null {
@@ -139,7 +154,14 @@ function rule(raw: unknown, at: string, errors: string[]): LightRuleSetting | nu
     errors.push(`${at}: a rule needs at least one profile (the sensors that switch the light on, and when)`);
     return null;
   }
-  return { light, mode, holdMinutes, offAfterManual: raw.offAfterManual === true, preview: raw.preview === true, profiles };
+  const alsoLights: Array<string | number> = [];
+  if (raw.alsoLights !== undefined && !Array.isArray(raw.alsoLights)) errors.push(`${at}.alsoLights must be a list`);
+  for (const l of Array.isArray(raw.alsoLights) ? raw.alsoLights : []) {
+    const ref = reference(l);
+    if (ref !== undefined) alsoLights.push(ref);
+    else if (l !== null && l !== '') errors.push(`${at}.alsoLights: ${JSON.stringify(l)} is not a light's name or address`);
+  }
+  return { light, ...(alsoLights.length ? { alsoLights } : {}), mode, holdMinutes, offAfterManual: raw.offAfterManual === true, preview: raw.preview === true, profiles };
 }
 
 export function parseMotionRules(raw: unknown, errors: string[]): MotionRulesSettings {
@@ -230,15 +252,6 @@ export function resolveRules(settings: MotionRulesSettings, dir: Directory): Res
   const seen = new Set<number>();
   settings.rules.forEach((r, i) => {
     const at = `motionRules.rules[${i}]`;
-    const light = lightIds(r.light);
-    if ('problem' in light) {
-      problems.push(`${at}: ${light.problem}; rule left out`);
-      return;
-    }
-    if (seen.has(light.address)) {
-      problems.push(`${at}: the light ${JSON.stringify(r.light)} already has a rule; this one is left out (put all its profiles in the first)`);
-      return;
-    }
     const profiles: Profile[] = [];
     r.profiles.forEach((p, j) => {
       const addresses: number[] = [];
@@ -252,15 +265,26 @@ export function resolveRules(settings: MotionRulesSettings, dir: Directory): Res
         return;
       }
       const when: TimeWindow = p.when === 'clock' ? { kind: 'clock', from: p.from, to: p.to } : { kind: p.when };
-      profiles.push({ name: p.name, sensors: addresses, when, brightness: p.brightness, ...(p.holdMinutes !== undefined ? { holdSeconds: Math.round(p.holdMinutes * 60) } : {}) });
+      profiles.push({ name: p.name, sensors: addresses, when, brightness: p.brightness, ...(p.days ? { days: [...p.days] } : {}), ...(p.holdMinutes !== undefined ? { holdSeconds: Math.round(p.holdMinutes * 60) } : {}) });
     });
-    if (!profiles.length) {
-      problems.push(`${at}: no profile is left, so the rule for ${JSON.stringify(r.light)} is left out`);
-      return;
+    for (const ref of [r.light, ...(r.alsoLights ?? [])]) {
+      const light = lightIds(ref);
+      if ('problem' in light) {
+        problems.push(`${at}: ${light.problem}; this light is left out`);
+        continue;
+      }
+      if (seen.has(light.address)) {
+        problems.push(`${at}: the light ${JSON.stringify(ref)} already has a rule; this one is left out (put all its profiles in the first)`);
+        continue;
+      }
+      if (!profiles.length) {
+        problems.push(`${at}: no profile is left, so the rule for ${JSON.stringify(ref)} is left out`);
+        continue;
+      }
+      seen.add(light.address);
+      const name = dir.lights.find((l) => l.address === light.address)?.name ?? String(ref);
+      rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, preview: r.preview, profiles: profiles.map((p) => ({ ...p, sensors: [...p.sensors] })) });
     }
-    seen.add(light.address);
-    const name = dir.lights.find((l) => l.address === light.address)?.name ?? String(r.light);
-    rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, preview: r.preview, profiles });
   });
   return { rules, problems };
 }

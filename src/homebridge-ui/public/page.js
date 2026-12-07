@@ -1671,9 +1671,12 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     for (const n of [...(edits.rulesCfg(c).rules[i].profiles[j].sensors || [])]) if (keyOf(n, rulesState ? rulesState.sensors : []) === u.key) edits.setProfileSensor(c, i, j, n, false);
   }
   // "At night", "In daylight", "From 10 PM to 6 AM", "Any other time": how a line says when it applies.
+  const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const daysText = (p) => (Array.isArray(p.days) && p.days.length && p.days.length < 7 ? ' on ' + p.days.map((d) => DAY_NAMES[d]).join(', ') : '');
   function whenWords(p, first) {
     const w = p.when || 'always';
-    return w === 'sun' ? 'At night (sunset to sunrise)' : w === 'day' ? 'In daylight (sunrise to sunset)' : w === 'clock' ? 'From ' + clock12(p.from) + ' to ' + clock12(p.to) : first ? 'At any time' : 'Any other time';
+    const days = daysText(p);
+    return (w === 'sun' ? 'At night (sunset to sunrise)' : w === 'day' ? 'In daylight (sunrise to sunset)' : w === 'clock' ? 'From ' + clock12(p.from) + ' to ' + clock12(p.to) : first && !days ? 'At any time' : days ? 'At any time' : 'Any other time') + days;
   }
   // One line in plain words: [when, the rest] so the first part can be shown in bold.
   function lineWords(r, p, j, sensors) {
@@ -1694,6 +1697,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     box.style.display = names.length ? '' : 'none';
     if (names.length) box.append(el('strong', { text: names.join(', ') + ': ' }), "Brilliant's own motion lighting is still on for " + (names.length === 1 ? 'this light' : 'these lights') + '. Turn it off in the Brilliant app, or Brilliant and this page will both switch ' + (names.length === 1 ? 'it' : 'them') + '.');
   }
+  const rulesCfgRules = () => (config.motionRules && Array.isArray(config.motionRules.rules) ? config.motionRules.rules : []);
   function ruleCard(r, i) {
     const lights = rulesState ? rulesState.lights : [];
     const sensors = rulesState ? rulesState.sensors : [];
@@ -1729,6 +1733,16 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     lightSel.value = found ? found.name : current;
     lightSel.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'light', lightSel.value)));
     card.append(el('div', { class: 'mt-2' }, field('Which light?', lightSel)));
+    // More lights that follow the same rule.
+    const also = Array.isArray(r.alsoLights) ? r.alsoLights : [];
+    const alsoBox = el('div', { class: 'mt-2' });
+    const chips = el('div', { class: 'd-flex flex-wrap gap-1 mb-1' });
+    for (const name of also) chips.append(el('span', { class: 'bl-chip' }, name, el('button', { type: 'button', class: 'bl-chip-x', 'aria-label': 'Remove ' + name, text: '×', onclick: () => mutate((c) => edits.removeAlsoLight(c, i, name)) })));
+    const alsoSel = el('select', { class: 'form-select form-select-sm bl-auto', 'aria-label': 'Add another light to this rule' }, el('option', { value: '', text: 'Add another light…' }));
+    for (const l of lights) if (l.name !== key && !also.some((n) => String(n).trim().toLowerCase() === l.name.toLowerCase()) && !(rulesCfgRules().some((x, k) => k !== i && String(x.light).toLowerCase() === l.name.toLowerCase()))) alsoSel.append(el('option', { value: l.name, text: l.name }));
+    alsoSel.addEventListener('change', () => { if (alsoSel.value) mutate((c) => edits.addAlsoLight(c, i, alsoSel.value)); });
+    alsoBox.append(el('div', { class: 'small fw-semibold mb-1', text: 'Other lights that do the same' }), also.length ? chips : el('div', { class: 'small bl-muted mb-1', text: 'None. Each light listed here is switched on and off by itself, with the same cases and times.' }), alsoSel);
+    card.append(alsoBox);
     // Turn on: one plain line per case.
     const vacancy = r.mode === 'vacancy';
     const who = el('select', { class: 'form-select form-select-sm bl-auto', 'aria-label': 'Who turns the light on?' }, el('option', { value: 'motion', text: 'Motion turns it on' }), el('option', { value: 'me', text: 'I turn it on myself; motion keeps it on' }));
@@ -1847,6 +1861,22 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     when.value = p.when || 'always';
     when.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'when', when.value)));
     const fields = el('div', { class: 'd-flex flex-wrap align-items-start gap-3 mb-2' }, field('When?', when));
+    const someDays = Array.isArray(p.days) && p.days.length > 0;
+    const dayMode = el('select', { class: 'form-select form-select-sm bl-auto', 'aria-label': 'On which days?' }, el('option', { value: 'all', text: 'Every day' }), el('option', { value: 'some', text: 'Only some days' }));
+    dayMode.value = someDays ? 'some' : 'all';
+    dayMode.addEventListener('change', () => mutate((c) => edits.setProfileDays(c, i, j, dayMode.value === 'some' ? [1, 2, 3, 4, 5] : [])));
+    fields.append(field('On which days?', dayMode));
+    if (someDays) {
+      const row = el('div', { class: 'd-flex flex-wrap gap-2 w-100', role: 'group', 'aria-label': 'Days' });
+      DAY_NAMES.forEach((name, d) => {
+        const cb = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-day-' + id + '-' + d });
+        cb.checked = p.days.includes(d);
+        cb.addEventListener('change', () => mutate((c) => edits.setProfileDay(c, i, j, d, cb.checked)));
+        row.append(el('div', { class: 'form-check m-0 me-2' }, cb, el('label', { class: 'form-check-label small', for: 'bl-day-' + id + '-' + d, text: name })));
+      });
+      fields.append(row);
+      fields.append(el('div', { class: 'form-text w-100', text: 'A time that carries over midnight counts for the day it started: Saturday 10 PM to 6 AM includes early Sunday morning.' }));
+    }
     if ((p.when || 'always') === 'clock') {
       const from = el('input', { class: 'form-control form-control-sm bl-auto', type: 'time', 'aria-label': 'From' });
       from.value = p.from || '';

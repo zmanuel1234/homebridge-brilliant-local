@@ -276,6 +276,10 @@ interface Edits {
   shadowedBy(c: Config, i: number, j: number): number;
   setRuleField(c: Config, i: number, key: string, value: unknown): void;
   addProfile(c: Config, i: number, from?: number): void;
+  setProfileDay(c: Config, i: number, j: number, day: number, on: boolean): void;
+  setProfileDays(c: Config, i: number, j: number, days: number[]): void;
+  addAlsoLight(c: Config, i: number, light: string): void;
+  removeAlsoLight(c: Config, i: number, light: string): void;
   removeProfile(c: Config, i: number, j: number): void;
   setProfileField(c: Config, i: number, j: number, key: string, value: unknown): void;
   setProfileSensor(c: Config, i: number, j: number, name: string, on: boolean): void;
@@ -893,4 +897,24 @@ test('rules tab: a new profile can start as a copy, a rule can be duplicated, fi
   assert.equal(edits.shadowedBy(d, 0, 1), 0, 'the same window');
   edits.setProfileSensor(d, 0, 1, 'Other', true);
   assert.equal(edits.shadowedBy(d, 0, 1), -1, 'a sensor the earlier one lacks');
+});
+
+test('days of the week and more lights are edited in plain steps', () => {
+  type Rules = { motionRules: { rules: Array<{ light: string; profiles: Array<{ sensors?: string[]; when?: string; days?: number[] }>; alsoLights?: string[] }> } };
+  const c = { motionRules: { rules: [{ light: 'Hall', profiles: [{ sensors: ['A'], when: 'always' }, { sensors: ['A'], when: 'always', days: [6] }] }] } } as Rules;
+  const get = () => c.motionRules.rules[0];
+  edits.setProfileDays(c as unknown as Config, 0, 0, [1, 2, 3, 4, 5]);
+  edits.setProfileDay(c as unknown as Config, 0, 0, 0, true);
+  assert.equal(JSON.stringify(get().profiles[0].days), '[0,1,2,3,4,5]');
+  edits.setProfileDay(c as unknown as Config, 0, 0, 6, true);
+  assert.equal(get().profiles[0].days, undefined, 'all seven days is every day');
+  assert.equal(edits.shadowedBy(c as unknown as Config, 0, 1), 0, 'the first profile covers every day');
+  edits.setProfileDays(c as unknown as Config, 0, 0, [1]);
+  assert.equal(edits.shadowedBy(c as unknown as Config, 0, 1), -1, 'a Monday-only line does not cover Saturday');
+  edits.addAlsoLight(c as unknown as Config, 0, 'Stairs');
+  edits.addAlsoLight(c as unknown as Config, 0, 'stairs');
+  edits.addAlsoLight(c as unknown as Config, 0, 'Hall');
+  assert.equal(JSON.stringify(get().alsoLights), '["Stairs"]');
+  edits.removeAlsoLight(c as unknown as Config, 0, 'Stairs');
+  assert.equal(get().alsoLights, undefined);
 });

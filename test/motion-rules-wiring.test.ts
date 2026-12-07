@@ -249,3 +249,21 @@ test('rules settings: a profile\'s quiet time is read in minutes, and a value ou
   assert.match(errors[0], /holdMinutes must be from 0\.5 to 720/);
   assert.deepEqual(parsed.rules[0].profiles.map((p) => p.holdMinutes), [20, undefined, undefined, undefined]);
 });
+
+test('settings: one rule can cover several lights, and a profile can name days of the week', () => {
+  const errors: string[] = [];
+  const s = parseMotionRules(
+    { enabled: true, rules: [{ light: 'Hallway', alsoLights: ['Stairs', 'Nowhere'], profiles: [{ sensors: ['Entrance motion'], days: [6, 0, 6, 9] }] }] },
+    errors,
+  );
+  assert.equal(errors.length, 1, 'day 9 is reported');
+  assert.deepEqual(s.rules[0].profiles[0].days, [0, 6]);
+  const r = resolveRules(s, dir);
+  assert.deepEqual(r.rules.map((x) => x.light), [5, 6]);
+  assert.deepEqual(r.rules[1].profiles[0].days, [0, 6]);
+  assert.equal(r.problems.length, 1, '"Nowhere" is left out, the rest stays');
+  r.rules[0].profiles[0].sensors.push(99);
+  assert.deepEqual(r.rules[1].profiles[0].sensors, [7], 'each light has its own copy');
+  const all = parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', profiles: [{ sensors: [7], days: [0, 1, 2, 3, 4, 5, 6] }] }] }, []);
+  assert.equal(all.rules[0].profiles[0].days, undefined, 'all seven days is every day');
+});

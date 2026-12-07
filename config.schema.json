@@ -220,6 +220,12 @@
                   "description": "The light's name as the plugin lists it in the log (capitals don't matter), or its mesh address.",
                   "type": "string"
                 },
+                "alsoLights": {
+                  "title": "Also these lights",
+                  "description": "More lights that follow this same rule. Each is switched on and off by itself.",
+                  "type": "array",
+                  "items": { "type": "string" }
+                },
                 "mode": {
                   "title": "What it does (empty: switch on with motion, off after the quiet time)",
                   "type": "string",
@@ -270,6 +276,12 @@
                           { "title": "From sunrise to sunset", "enum": ["day"] },
                           { "title": "Between two times", "enum": ["clock"] }
                         ]
+                      },
+                      "days": {
+                        "title": "Days (empty: every day)",
+                        "description": "0 is Sunday, 1 Monday ... 6 Saturday. A window past midnight counts for the day it started.",
+                        "type": "array",
+                        "items": { "type": "integer", "minimum": 0, "maximum": 6 }
                       },
                       "from": { "title": "From (HH:MM)", "type": "string", "placeholder": "19:00" },
                       "to": { "title": "To (HH:MM)", "type": "string", "placeholder": "06:00" },
@@ -509,6 +521,13 @@
           "condition": { "functionBody": "return !!(model.motionRules && model.motionRules.enabled);" },
           "items": [
             "motionRules.rules[].light",
+            {
+              "key": "motionRules.rules[].alsoLights",
+              "type": "array",
+              "listItems": 0,
+              "buttonText": "Add light",
+              "items": [{ "key": "motionRules.rules[].alsoLights[]", "title": "Light" }]
+            },
             "motionRules.rules[].mode",
             "motionRules.rules[].holdMinutes",
             "motionRules.rules[].offAfterManual",
@@ -535,6 +554,13 @@
                 {
                   "key": "motionRules.rules[].profiles[].to",
                   "condition": { "functionBody": "return model.motionRules.rules[arrayIndices[0]].profiles[arrayIndices[1]].when === 'clock';" }
+                },
+                {
+                  "key": "motionRules.rules[].profiles[].days",
+                  "type": "array",
+                  "listItems": 0,
+                  "buttonText": "Add day",
+                  "items": [{ "key": "motionRules.rules[].profiles[].days[]", "title": "Day (0 Sunday to 6 Saturday)" }]
                 },
                 "motionRules.rules[].profiles[].brightness",
                 "motionRules.rules[].profiles[].holdMinutes"

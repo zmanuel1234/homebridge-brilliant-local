@@ -92,3 +92,9 @@ Tick "Preview only" on a rule to see what it would do before it does it. It read
 ## Brilliant's own motion lighting
 
 Each panel stores, per light, whether Brilliant's own motion lighting switches it on and/or off. The panel agent reads that (read-only) and the plugin matches it to your lights by the name of the switch that hosts each light. If it is on for a light that has a rule, the Rules tab shows it in red on that rule and the log warns once; turn it off in the Brilliant app, or both will switch the light. "Can't tell" means the panels didn't say (older panel agent, no panel connected, or the light's name isn't unique); it never means "off". The stored default (both flags false) counts as off.
+
+## Days of the week and several lights
+
+A profile can have `days`: a list of 0 (Sunday) to 6 (Saturday) it applies on; leave it out for every day. A clock window that passes midnight belongs to the day it started: a Saturday 22:00 to 06:00 profile is still in force early Sunday morning.
+
+A rule can list more lights in `alsoLights`. Each of them follows the same profiles, mode and quiet time, but is tracked, switched on and switched off by itself. A light can still be in only one rule.
