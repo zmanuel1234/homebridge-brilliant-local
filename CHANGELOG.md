@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.100 - 2026-12-07
+
+- **Sensors & tuning: the dim levels are listed by light.** The dim range belongs to the light, not to a switch, so there is now one row per light, named as the plugin names the light (for example "Hallway Ceiling Lights"), with the switches that control it ("Switches: ...") underneath, instead of a row for each switch and companion under mixed names. A companion switch whose main switch isn't known still gets its own explanatory row. Settings page only; nothing changes in how the plugin works.
+
 ## 0.2.0-beta.99 - 2026-12-07
 
 - **Motion rules: dim before off (off by default).** When a light's quiet time is up, it can first dim to a set brightness (`dimPercent`, 1 to 99) for a set time (`dimSeconds`, 5 to 300, default 30) before it goes off. Motion during that time brings it back to the brightness the rules gave it; if nobody moves, it turns off. It only applies to a light the rules switched on (a light you switched on yourself has no known brightness to come back to, so it goes straight off), and a light switched off by hand while dimmed is left alone. Only brightness commands are sent; the panels' own fade settings are never touched. On the Rules tab: **Dim the light first, as a warning, before it turns off** under "Turn off again". Plugin files only; nothing to do on the panels.
