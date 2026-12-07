@@ -301,13 +301,62 @@
     if (value === '' || value === null || value === undefined) delete r[key];
     else r[key] = key === 'holdMinutes' ? Number(value) : value;
   }
-  function addProfile(config, i) {
+  /** A new profile: blank, or (from = the place of an existing profile) a copy of that one. */
+  function addProfile(config, i, from) {
     var r = ruleAt(config, i);
+    var src = typeof from === 'number' ? r.profiles[from] : undefined;
+    if (src && typeof src === 'object') {
+      var copy = JSON.parse(JSON.stringify(src));
+      copy.name = (src.name ? src.name : 'Profile') + ' (copy)';
+      r.profiles.push(copy);
+      return;
+    }
     r.profiles.push({ name: 'Profile ' + (r.profiles.length + 1), sensors: [], when: 'always', brightness: 100 });
+  }
+  /** A copy of a rule for another light: no light yet (one rule per light) and a preview, so nothing is switched until it is checked. */
+  function duplicateRule(config, i) {
+    var r = ruleAt(config, i);
+    var copy = JSON.parse(JSON.stringify(r));
+    copy.light = '';
+    copy.preview = true;
+    rulesCfg(config).rules.push(copy);
+  }
+  var CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+  /** What is wrong with a value for a rule or profile field ('' when it is fine), worded for the box it came from. Empty is allowed only where "the default" applies. */
+  function checkField(key, value) {
+    var v = value === null || value === undefined ? '' : String(value).trim();
+    if (key === 'brightness') return /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 100 ? '' : 'Brightness is a whole number from 1 to 100.';
+    if (key === 'holdMinutes') return v !== '' && isFinite(Number(v)) && Number(v) >= 0.5 && Number(v) <= 720 ? '' : 'Quiet time is from 0.5 to 720 minutes.';
+    if (key === 'from' || key === 'to') return CLOCK.test(v) ? '' : 'Pick a time.';
+    return '';
+  }
+  /** Whether an earlier profile always wins over profile j (same or more sensors, a window that covers it), so j can never apply: the place of that profile, or -1. */
+  function shadowedBy(config, i, j) {
+    var ps = ruleAt(config, i).profiles;
+    var p = ps[j];
+    if (!p) return -1;
+    var mine = list(p.sensors).map(function (n) { return String(n).trim().toLowerCase(); });
+    for (var k = 0; k < j; k++) {
+      var q = ps[k];
+      var theirs = list(q.sensors).map(function (n) { return String(n).trim().toLowerCase(); });
+      var covers = (q.when || 'always') === 'always' || ((q.when || 'always') === (p.when || 'always') && ((q.when || 'always') !== 'clock' || (q.from === p.from && q.to === p.to)));
+      if (covers && mine.length > 0 && mine.every(function (n) { return theirs.indexOf(n) >= 0; })) return k;
+    }
+    return -1;
   }
   function removeProfile(config, i, j) {
     profileAt(config, i, j);
     ruleAt(config, i).profiles.splice(j, 1);
+  }
+  /** Moves a profile up (-1) or down (1): the first profile that fits wins, so the order matters. */
+  function moveProfile(config, i, j, by) {
+    profileAt(config, i, j);
+    var ps = ruleAt(config, i).profiles;
+    var k = j + (by < 0 ? -1 : 1);
+    if (k < 0 || k >= ps.length) return;
+    var t = ps[j];
+    ps[j] = ps[k];
+    ps[k] = t;
   }
   function setProfileField(config, i, j, key, value) {
     if (['name', 'when', 'from', 'to', 'brightness', 'holdMinutes'].indexOf(key) < 0) throw new Error('not a profile setting');
@@ -335,7 +384,11 @@
     removeRule: removeRule,
     setRuleField: setRuleField,
     addProfile: addProfile,
+    duplicateRule: duplicateRule,
+    checkField: checkField,
+    shadowedBy: shadowedBy,
     removeProfile: removeProfile,
+    moveProfile: moveProfile,
     setProfileField: setProfileField,
     setProfileSensor: setProfileSensor,
     profileHasSensor: profileHasSensor,

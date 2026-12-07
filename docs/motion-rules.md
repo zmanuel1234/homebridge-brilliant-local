@@ -1,7 +1,7 @@
 # Motion rules: how they work, and what they promise
 
 **Status:** experimental. It is off until you turn on **Motion rules** in the plugin's settings and add
-a rule. For now rules are written in the settings form (it also has a Rules tab). This
+a rule. Rules are written on the plugin's **Rules** tab (one card per light, each profile read as a plain sentence); the Settings tab form has the same fields. This
 page is the design the code has to keep.
 
 Motion rules switch a light on when one of its sensors sees someone, and off again after a quiet
