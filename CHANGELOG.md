@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.101 - 2026-12-07
+
+- **Sensors & tuning: a panel light you hid is not in the dim levels list.** A light hidden in the settings (so it isn't in Home) no longer appears among the panel's own lights there. Settings page only.
+
 ## 0.2.0-beta.100 - 2026-12-07
 
 - **Sensors & tuning: the dim levels are listed by light.** The dim range belongs to the light, not to a switch, so there is now one row per light, named as the plugin names the light (for example "Hallway Ceiling Lights"), with the switches that control it ("Switches: ...") underneath, instead of a row for each switch and companion under mixed names. A companion switch whose main switch isn't known still gets its own explanatory row. Settings page only; nothing changes in how the plugin works.
