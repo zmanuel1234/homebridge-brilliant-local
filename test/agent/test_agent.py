@@ -183,7 +183,7 @@ class MeshAll(unittest.TestCase):
 def panel_with_switches():
     """Shaped like the owner's panel: each switch has a switch_config entry and a light entry whose id starts the same."""
     def sw(name, ident, led='500'):
-        return NS(peripheral_type=0, status=1, variables={'display_name': var(name, True), 'status_light_max_brightness': var(led, True), 'mac_address': var('7c:10:15:04:92:cf')})
+        return NS(peripheral_type=0, status=1, variables={'display_name': var(name, True), 'status_light_max_brightness': var(led, True), 'mac_address': var('aa:bb:cc:dd:ee:01')})
 
     def light(name, dimmable=False, **extra):
         v = {'display_name': var(name, True), 'motion_low_threshold': var('20', True), 'motion_high_threshold': var('70', True)}
@@ -192,8 +192,8 @@ def panel_with_switches():
         v.update({k: var(x, True) for k, x in extra.items()})
         return NS(peripheral_type=27, status=1, variables=v)
 
-    base_a = '0186c48e60dc000773968e95acda4ef9'
-    base_b = '017d97754e5100078fef2da8fbd7e4a4'
+    base_a = '00000000000000000000000001000001'
+    base_b = '00000000000000000000000002000000'
     return NS(id='ble_mesh', peripherals={
         base_a: light('Stairway Light', True),
         base_b: light('Hallway Light'),
@@ -205,19 +205,19 @@ def panel_with_switches():
 class MeshEntries(unittest.TestCase):
     def test_finds_the_light_by_the_start_of_the_id(self):
         sid, lid, why = a.find_switch_entries(panel_with_switches(), 'Stairs Light Downstairs')
-        self.assertEqual((sid, lid, why), ('switch_config:0186c48e60dc000773968e95ac', '0186c48e60dc000773968e95acda4ef9', None))
+        self.assertEqual((sid, lid, why), ('switch_config:00000000000000000000000001', '00000000000000000000000001000001', None))
 
     def test_unknown_or_ambiguous_switch_lists_names_only(self):
         sid, lid, why = a.find_switch_entries(panel_with_switches(), 'Nope')
         self.assertIsNone(sid)
         self.assertIn('Hallway Bedroom', why)
         dev = panel_with_switches()
-        dev.peripherals['switch_config:0186c48e60dc000773968e95acx'] = NS(variables={'display_name': var('Hallway Bedroom')})
+        dev.peripherals['switch_config:00000000000000000000000001x'] = NS(variables={'display_name': var('Hallway Bedroom')})
         self.assertIn('several', a.find_switch_entries(dev, 'Hallway Bedroom')[2])
 
     def test_no_light_or_too_short_an_id_is_refused(self):
         dev = panel_with_switches()
-        del dev.peripherals['0186c48e60dc000773968e95acda4ef9']
+        del dev.peripherals['00000000000000000000000001000001']
         sid, lid, why = a.find_switch_entries(dev, 'Stairs Light Downstairs')
         self.assertEqual((sid is not None, lid, why), (True, None, None))  # only the switch's own settings reachable then
         dev.peripherals['switch_config:abc'] = NS(variables={'display_name': var('Tiny')})
@@ -225,9 +225,9 @@ class MeshEntries(unittest.TestCase):
 
     def test_a_similar_id_that_is_not_a_light_is_not_taken_for_one(self):
         dev = panel_with_switches()
-        dev.peripherals['0186c48e60dc000773968e95acFFFFFF'] = NS(variables={'display_name': var('Other')})
-        self.assertEqual(a.find_switch_entries(dev, 'Stairs Light Downstairs')[1], '0186c48e60dc000773968e95acda4ef9')
-        dev.peripherals['0186c48e60dc000773968e95acFFFFFF'] = NS(variables={'motion_low_threshold': var('1', True)})
+        dev.peripherals['00000000000000000000000001FFFFFF'] = NS(variables={'display_name': var('Other')})
+        self.assertEqual(a.find_switch_entries(dev, 'Stairs Light Downstairs')[1], '00000000000000000000000001000001')
+        dev.peripherals['00000000000000000000000001FFFFFF'] = NS(variables={'motion_low_threshold': var('1', True)})
         self.assertIn('2 light entries', a.find_switch_entries(dev, 'Stairs Light Downstairs')[2])
 
     def test_only_listed_settings_and_ranges(self):
@@ -464,7 +464,7 @@ class MeshConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls['reads'], 3, 'read again when the remembered light is old')
 
     async def test_led_works_for_a_switch_without_a_light_entry_but_thresholds_do_not(self):
-        del self.dev.peripherals['0186c48e60dc000773968e95acda4ef9']
+        del self.dev.peripherals['00000000000000000000000001000001']
         r = await self.bus.mesh_config('Stairs Light Downstairs', 'led', 400)
         self.assertEqual(r['now'], 400)
         with self.assertRaises(RuntimeError):
@@ -476,18 +476,18 @@ class MeshConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
         r = await self.bus.mesh_config('Stairs Light Downstairs', 'led', 200)
         self.assertEqual(r, {'before': 500, 'now': 200})
         self.assertEqual([(w[0], w[1]) for w in bus_stub.STATE.writes],
-                         [('0186c48e60dc000773968e95acda4ef9', {'motion_low_threshold': '25'}), ('switch_config:0186c48e60dc000773968e95ac', {'status_light_max_brightness': '200'})])
+                         [('00000000000000000000000001000001', {'motion_low_threshold': '25'}), ('switch_config:00000000000000000000000001', {'status_light_max_brightness': '200'})])
 
     async def test_dim_range_keeps_min_below_max_and_only_on_dimmable_lights(self):
         await self.bus.mesh_config('Stairs Light Downstairs', 'dimMin', 300)
-        self.dev.peripherals['0186c48e60dc000773968e95acda4ef9'].variables['maximum_dim_level'] = var('400', True)
+        self.dev.peripherals['00000000000000000000000001000001'].variables['maximum_dim_level'] = var('400', True)
         with self.assertRaisesRegex(RuntimeError, 'minimum must stay below'):
             await self.bus.mesh_config('Stairs Light Downstairs', 'dimMin', 450)
         with self.assertRaisesRegex(RuntimeError, 'not a dimmable'):
             await self.bus.mesh_config('Hallway Bedroom', 'dimMin', 100)
 
     async def test_refused_when_the_panel_does_not_allow_it_or_keeps_the_old_value(self):
-        self.dev.peripherals['0186c48e60dc000773968e95acda4ef9'].variables['motion_high_threshold'] = var('70', False)
+        self.dev.peripherals['00000000000000000000000001000001'].variables['motion_high_threshold'] = var('70', False)
         before = len(bus_stub.STATE.writes)
         with self.assertRaisesRegex(RuntimeError, 'does not let'):
             await self.bus.mesh_config('Stairs Light Downstairs', 'motionHigh', 60)
@@ -501,7 +501,7 @@ class MeshConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
 
     async def test_dimming_by_switch_name_finds_the_light_by_id(self):
         await self.bus.mesh_set('Anything', {'on': '1', 'intensity': '300'}, 'Stairs Light Downstairs')
-        self.assertEqual(bus_stub.STATE.writes[-1][:2], ('0186c48e60dc000773968e95acda4ef9', {'on': '1', 'intensity': '300'}))
+        self.assertEqual(bus_stub.STATE.writes[-1][:2], ('00000000000000000000000001000001', {'on': '1', 'intensity': '300'}))
         with self.assertRaisesRegex(RuntimeError, 'no switch called'):
             await self.bus.mesh_set('Anything', {'on': '1'}, 'Nope')
         with self.assertRaisesRegex(RuntimeError, 'no settable on and intensity'):
