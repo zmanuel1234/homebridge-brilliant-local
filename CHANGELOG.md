@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.106 - 2026-12-07
+
+- **Settings page: no gap after a short number box.** "Turn it off after [ ] minutes with no motion" left a wide gap between the box and the word "minutes", because every field kept a minimum width wider than the box. Short number boxes now take only their own width.
+
 ## 0.2.0-beta.105 - 2026-12-07
 
 - **Settings page: no gap above a field without a label.** "Turn it off after [ ] minutes with no motion" showed the box lower than the words around it, because an empty label above it still took a line. Fields without a label no longer get one.
