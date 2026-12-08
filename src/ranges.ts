@@ -16,9 +16,9 @@ export const RANGES = {
   statusLight: { min: 0, max: 1000, label: 'status light brightness' },
   /** The status light on the app's own scale, as the settings page shows it. */
   statusLightApp: { min: 0, max: 100, label: 'status light brightness' },
-  /** A light's lowest and highest dim level, in the panels' own units. */
-  dimMin: { min: 0, max: 500, label: 'lowest dim level' },
-  dimMax: { min: 500, max: 1000, label: 'highest dim level' },
+  /** A light's lowest and highest dim level, in the panels' own units (1000 = 100 %). Each may be anywhere on the scale; the lowest must stay below the highest, which the panel agent checks. */
+  dimMin: { min: 0, max: 1000, label: 'lowest dim level' },
+  dimMax: { min: 0, max: 1000, label: 'highest dim level' },
   /** A panel's screen brightness. */
   screenBrightness: { min: 1, max: 15, label: 'screen brightness' },
   /** A panel's media and alert volume. */

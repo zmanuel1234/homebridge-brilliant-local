@@ -189,7 +189,7 @@ test('routes: the panels\' copy requests go through the route, checked with thei
   const r = new SetupRoutes({ storagePath, versions: () => ({ plugin: '9.9.9', ui: '5.0.0' }) } as unknown as Deps);
   const dir = join(storagePath, LIMITS_FOLDER);
   mkdirSync(dir, { recursive: true });
-  for (const body of [{ action: 'panel-set', address: 52, key: 'reboot', value: 1 }, { action: 'panel-set', address: 52, key: 'dimMin', value: 900 }, { action: 'panel-set', address: 52, key: 'dimMin' }, { action: 'panel-set', address: 0, key: 'led', value: 5 }, { action: 'panel-undo', address: 52, key: 'motionFilter' }, { action: 'panel-undo', address: 52 }]) {
+  for (const body of [{ action: 'panel-set', address: 52, key: 'reboot', value: 1 }, { action: 'panel-set', address: 52, key: 'dimMin', value: 1001 }, { action: 'panel-set', address: 52, key: 'dimMin' }, { action: 'panel-set', address: 0, key: 'led', value: 5 }, { action: 'panel-undo', address: 52, key: 'motionFilter' }, { action: 'panel-undo', address: 52 }]) {
     assert.equal(r.tuningRequest(body as never).ok, false, JSON.stringify(body));
   }
   assert.equal(existsSync(join(dir, TUNING_REQUEST_FILE)), false);

@@ -360,7 +360,7 @@ A panel entry looks like this:
 
 ### Dim levels (experimental)
 
-The **Sensors & tuning** tab also lists each light's **Lowest level** (0 to 500) and **Highest level** (500 to 1000)
+The **Sensors & tuning** tab also lists each light's **Lowest level** and **Highest level** (each 0 to 1000; the lowest must stay below the highest)
 in the panels' own units (1000 = 100 %). There is one row per light, named as the plugin names it (the name in
 Home), with the switches that control it listed underneath ("Switches: ..."). The range belongs to the light, so
 a companion switch has no row of its own: its light's row changes it. A switch whose light the panels don't hold
