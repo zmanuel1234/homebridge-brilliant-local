@@ -276,3 +276,32 @@ test('settings: dim before off is read, checked and carried into the rule', () =
   assert.deepEqual(r.rules[0].dim, { percent: 20, seconds: 30 });
   assert.equal(r.rules[1]?.dim, undefined);
 });
+
+test('wiring: the "Test this rule" request is read only when it is fresh, plain and names whole addresses', async () => {
+  const { parseRulesTestRequest } = await import('../src/rules/state.js');
+  const now = Date.now();
+  const ok = JSON.stringify({ id: 'a-1', at: now, lights: [3, 3, 7] });
+  assert.deepEqual(parseRulesTestRequest(ok, now), { id: 'a-1', lights: [3, 7] });
+  assert.equal(parseRulesTestRequest('nope', now), null);
+  assert.equal(parseRulesTestRequest(JSON.stringify({ id: 'a-1', at: now - 120_000, lights: [3] }), now), null, 'too old');
+  assert.equal(parseRulesTestRequest(JSON.stringify({ id: 'a b', at: now, lights: [3] }), now), null, 'bad id');
+  assert.equal(parseRulesTestRequest(JSON.stringify({ id: 'a-1', at: now, lights: [] }), now), null);
+  assert.equal(parseRulesTestRequest(JSON.stringify({ id: 'a-1', at: now, lights: ['3'] }), now), null);
+  assert.equal(parseRulesTestRequest(JSON.stringify({ id: 'a-1', at: now, lights: [1.5] }), now), null);
+});
+
+test('runner: a "Test this rule" request file switches the named light on at once, and is taken only once', async () => {
+  const { writeFileSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'hb-rules-'));
+  const link = fakeLink();
+  const b = logger();
+  const settings = parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', profiles: [{ sensors: [5], when: 'always', brightness: 50 }] }] }, []);
+  const runner = new MotionRulesRunner({ link, settings, log: b.log, stateDir: dir, tickMs: 5 });
+  runner.start();
+  link.client.emit('onoff', 5, false);
+  writeFileSync(join(dir, 'rules-test-request.json'), JSON.stringify({ id: 'x-1', at: Date.now(), lights: [5] }));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(link.client.calls.filter((c) => c.startsWith('level 5')).length, 1, b.lines.join(' / '));
+  assert.ok(b.lines.some((l) => /Test this rule/.test(l)));
+  runner.stop();
+});

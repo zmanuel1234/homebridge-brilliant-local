@@ -20,6 +20,7 @@ class SettingsServer extends HomebridgePluginUiServer {
     this.onRequest('/details', () => routes.details());
     this.onRequest('/details-request', (body: Record<string, unknown> | undefined) => routes.detailsRequest(body));
     this.onRequest('/rules', () => routes.rules());
+    this.onRequest('/rules-test', (body: Record<string, unknown> | undefined) => routes.rulesTest(body));
     this.onRequest('/tuning', () => routes.tuning());
     this.onRequest('/tuning-request', (body: Record<string, unknown> | undefined) => routes.tuningRequest(body));
     this.onRequest('/panel-self', () => routes.panelSelf());

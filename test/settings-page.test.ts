@@ -919,3 +919,9 @@ test('days of the week and more lights are edited in plain steps', () => {
   edits.removeAlsoLight(c as unknown as Config, 0, 'Stairs');
   assert.equal(get().alsoLights, undefined);
 });
+
+test('rules page: a "Test this rule" button asks the plugin to switch the rule\'s lights', () => {
+  const page = readFileSync(new URL('../src/homebridge-ui/public/page.js', import.meta.url), 'utf8');
+  assert.match(page, /'Test this rule'/);
+  assert.match(page, /ask\('\/rules-test'/);
+});

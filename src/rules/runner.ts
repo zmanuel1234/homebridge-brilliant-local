@@ -13,8 +13,8 @@ import { MotionRules, type LightStatus, type RulesEnv } from './engine.js';
 import { resolveRules, type MotionRulesSettings } from './settings.js';
 import type { BrilliantMotion } from './brilliant.js';
 import type { LightMotionEntry } from '../panels/client.js';
-import { RULES_FILE, type RulesState } from './state.js';
-import { writePrivate } from '../limits.js';
+import { RULES_FILE, RULES_TEST_FILE, parseRulesTestRequest, type RulesState } from './state.js';
+import { takeRequestText, writePrivate } from '../limits.js';
 import { isDark, placeFor, sunEvents, systemZone, type Place } from './sun.js';
 
 /** What the runner needs from the mesh link (a fake one does for the tests). */
@@ -232,7 +232,7 @@ export class MotionRulesRunner {
       () => link.client.off('motion', onMotion),
       () => link.client.off('onoff', onOnOff),
     );
-    this.timer = setInterval(() => this.safely(() => engine.tick()), this.o.tickMs ?? 1000);
+    this.timer = setInterval(() => this.safely(() => { engine.tick(); this.takeTest(engine); }), this.o.tickMs ?? 1000);
     this.timer.unref?.();
 
     this.safely(() => this.publish());
@@ -333,6 +333,21 @@ export class MotionRulesRunner {
 
   status(): LightStatus[] {
     return this.engine?.status() ?? [];
+  }
+
+  /** The page's "Test this rule" button: switch each named light as if motion was seen. */
+  private takeTest(engine: MotionRules): void {
+    const dir = this.o.stateDir;
+    if (!dir || this.stopped) return;
+    const text = takeRequestText(join(dir, RULES_TEST_FILE));
+    if (text === null) return;
+    const req = parseRulesTestRequest(text, (this.o.now ?? Date.now)());
+    if (!req) return;
+    for (const light of req.lights) {
+      const name = this.ruleLights.get(light) ?? String(light);
+      this.o.log.info(`Motion rules: "Test this rule" pressed for "${name}": ${engine.test(light)}.`);
+    }
+    this.safely(() => this.publish());
   }
 
   stop(): void {
