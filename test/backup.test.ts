@@ -209,10 +209,10 @@ test('describe says what is inside without any secret', () => {
 
 // ------------------------------------------------------------------ the command-line tool
 
-test('the tool backs up, checks and restores, taking the passphrase from the environment', () => {
+test('the tool backs up, checks and restores, taking the passphrase from piped input', () => {
   const from = storage();
   const out = join(mkdtempSync(join(tmpdir(), 'bl-out-')), 'b.blb');
-  const run = (...args: string[]) => spawnSync('node', ['--import', 'tsx', 'src/backupCli.ts', ...args], { env: { ...process.env, BRILLIANT_BACKUP_PASSPHRASE: PASS }, encoding: 'utf8', cwd: join(import.meta.dirname, '..') });
+  const run = (...args: string[]) => spawnSync('node', ['--import', 'tsx', 'src/backupCli.ts', ...args], { input: `${PASS}\n${PASS}\n`, encoding: 'utf8', cwd: join(import.meta.dirname, '..') });
   const made = run('backup', out, '--storage', from);
   assert.equal(made.status, 0, made.stderr);
   assert.match(made.stdout, /Saved/);
@@ -225,7 +225,7 @@ test('the tool backs up, checks and restores, taking the passphrase from the env
   const to = mkdtempSync(join(tmpdir(), 'bl-to-'));
   assert.equal(run('restore', out, '--storage', to).status, 0);
   assert.ok(existsSync(join(to, 'brilliant-local', 'mesh.json')));
-  const bad = spawnSync('node', ['--import', 'tsx', 'src/backupCli.ts', 'check', out], { env: { ...process.env, BRILLIANT_BACKUP_PASSPHRASE: 'not the passphrase' }, encoding: 'utf8', cwd: join(import.meta.dirname, '..') });
+  const bad = spawnSync('node', ['--import', 'tsx', 'src/backupCli.ts', 'check', out], { input: 'not the passphrase\n', encoding: 'utf8', cwd: join(import.meta.dirname, '..') });
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /passphrase is wrong/);
 });
@@ -257,8 +257,7 @@ test('the page route returns a file that opens with the passphrase, and refuses 
 test('the tool reads the passphrase twice from piped input, and stops with an error on an empty input or a mismatch', () => {
   const dir = storage();
   const out = join(mkdtempSync(join(tmpdir(), 'bl-pipe-')), 'p.blb');
-  const env = { ...process.env, BRILLIANT_BACKUP_PASSPHRASE: '' };
-  const run = (input: string, ...args: string[]) => spawnSync('node', ['--import', 'tsx', 'src/backupCli.ts', ...args], { env, input, encoding: 'utf8', cwd: join(import.meta.dirname, '..') });
+  const run = (input: string, ...args: string[]) => spawnSync('node', ['--import', 'tsx', 'src/backupCli.ts', ...args], { input, encoding: 'utf8', cwd: join(import.meta.dirname, '..') });
   const good = run(`${PASS}\n${PASS}\n`, 'backup', out, '--storage', dir);
   assert.equal(good.status, 0, good.stderr);
   assert.ok(existsSync(out));

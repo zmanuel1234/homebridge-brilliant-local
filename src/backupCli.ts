@@ -3,7 +3,8 @@
 //   node dist/backupCli.js backup <file> [--storage DIR]
 //   node dist/backupCli.js check <file>
 //   node dist/backupCli.js restore <file> [--storage DIR] [--settings]
-// The passphrase is asked for (hidden), or read from BRILLIANT_BACKUP_PASSPHRASE; never from an argument.
+// The passphrase is asked for (hidden on a terminal) or read from piped input; never from an argument
+// or an environment variable.
 import { chmodSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
@@ -67,8 +68,6 @@ class Prompt {
 }
 
 async function passphrase(confirm: boolean): Promise<string> {
-  const env = process.env.BRILLIANT_BACKUP_PASSPHRASE;
-  if (env) return env;
   const prompt = new Prompt();
   try {
     const first = await prompt.ask('Passphrase: ');
