@@ -1,5 +1,5 @@
 # The panel agent for homebridge-brilliant-local, as a systemd service on a Brilliant panel.
-# Installed by scripts/install-panel-agent.sh; its files live under /var (kept across panel
+# Installed by tools/install-panel-agent.sh; its files live under /var (kept across panel
 # updates), this unit in /etc/systemd/system (a panel update may remove it: then run the install
 # script again). Resource caps keep a bug from slowing the panel's own screen; the sandboxing keeps
 # the network-facing agent from changing anything on the panel but its own load variables (which

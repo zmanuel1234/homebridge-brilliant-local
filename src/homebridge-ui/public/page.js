@@ -43,7 +43,14 @@
   };
   async function ask(path, body) {
     try {
-      return await homebridge.request(path, body || {});
+      // A request that never comes back would freeze its button for good: give up after a minute.
+      let timer;
+      const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer after 60 seconds')), 60000); });
+      try {
+        return await Promise.race([homebridge.request(path, body || {}), late]);
+      } finally {
+        clearTimeout(timer);
+      }
     } catch (e) {
       return { ok: false, message: 'The settings server didn\'t answer: ' + (e && e.message ? e.message : e) };
     }
@@ -96,7 +103,12 @@
   }
   async function save(change) {
     change(config);
-    await homebridge.updatePluginConfig([config]);
+    try {
+      await homebridge.updatePluginConfig([config]);
+    } catch (e) {
+      message($('bl-problem'), false, 'Homebridge did not accept this change: ' + (e && e.message ? e.message : e) + '. Reload the page and try again.');
+      return;
+    }
     // Homebridge keeps these in the form until its Save button is pressed (it has no "unsaved" marker of its own).
     $('bl-unsaved').style.display = 'block';
     renderPanels();

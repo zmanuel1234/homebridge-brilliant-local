@@ -56,7 +56,7 @@ test('settings: a full mesh section is read as given, with defaults for the rest
     discover: true,
     hide: [],
     motionAll: false,
-    mirrorCompanions: true,
+    mirrorCompanions: false,
     nameSuffix: '',
     address: DEFAULT_MESH_ADDRESS,
     radioSocket: DEFAULT_RADIO_SOCKET,

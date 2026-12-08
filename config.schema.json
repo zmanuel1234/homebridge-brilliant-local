@@ -58,9 +58,9 @@
           },
           "mirrorCompanions": {
             "title": "Keep a companion's motion sensitivity the same as its light's switch",
-            "description": "A companion switch's two motion thresholds (no motion below, motion above) follow those of the switch that has the light it forwards to. Changed from the Sensors & tuning tab, they are applied to the companions too, and an hourly check puts a companion right if it differs (for example after a change in the Brilliant app). Untick to set each one alone.",
+            "description": "A companion switch's two motion thresholds (no motion below, motion above) follow those of the switch that has the light it forwards to. Changed from the Sensors & tuning tab, they are applied to the companions too, and an hourly check puts a companion right if it differs (for example after a change in the Brilliant app). Off by default: untick means each companion is set alone; tick it to have the plugin write the companions on its own, without you pressing Apply.",
             "type": "boolean",
-            "default": true
+            "default": false
           },
           "motionAll": {
             "title": "A motion sensor for every switch",

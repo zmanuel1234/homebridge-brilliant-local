@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0-beta.110 - 2026-12-08
+
+- **Message counter.** If the counter file could not be saved, the plugin could carry on sending numbers a restart would reuse, and the switches would then ignore it. It now counts a block as used only after it is safely on disk, and says so when saving fails.
+- **Companion mirroring is off by default** (`mesh.mirrorCompanions`): the plugin no longer writes a companion's motion thresholds by itself unless you tick it. The README now says so.
+- **Settings page.** A request that never answers gives up after a minute instead of freezing its button, and a change Homebridge refuses is shown.
+- **Package and docs.** The manual panel-agent script is now in the package as `tools/install-panel-agent.sh` and the README points to it. Fixed the broken settings table, the uninstall order and list of leftovers, added a note on Brilliant's terms and trademarks, and a copyright line. Removed five stray screenshots from the repository.
+
 ## 0.2.0-beta.109 - 2026-12-07
 
 - **Old names in Home and the Controller.** The plugin now remembers every name it has given a tile (the last 20), so a name of its own from several renames ago (for example from the days of the "Test" word) follows the next rename instead of being kept as if you had typed it in the Home app. For tiles already stuck on an old name there is a button on the Setup tab, step 3: **Use the plugin's names for everything**. It makes every tile take the name in the table within a few seconds, replacing names typed in the Home app too. The page leaves a small request file and the plugin takes it; there is no setting to turn off afterwards.

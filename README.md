@@ -64,7 +64,7 @@ The plugin does as little as possible. Everything it can change, and what has to
 | Panel lights | Turn a panel's own light on or off, set its brightness | The panels turned on in the settings and the agent installed on that panel |
 
 From the Home app it only switches lights and sets their brightness. From the plugin's settings page it
-writes only these settings, and only when you press Apply: a switch's two motion thresholds and status
+writes only these settings, and only when you press Apply (the one exception is `mesh.mirrorCompanions`, off by default): a switch's two motion thresholds and status
 light brightness, the lowest and highest dim level of a light, and on a panel its motion thresholds, screen brightness and volumes.
 Each change is read back and put back if it didn't take. It never writes load type, reboot, firmware,
 Wi-Fi or wiring settings: those can damage LED drivers or the dimmer, or break the mesh, and the code
@@ -267,6 +267,7 @@ services do.
   the emailed password), then on the Homebridge computer, as Homebridge's user:
 
   ```
+  cd /var/lib/homebridge/node_modules/homebridge-brilliant-local/tools
   ./install-panel-agent.sh 192.0.2.10
   ```
 
@@ -295,12 +296,17 @@ the plugin's card, the three dots, **Restart**), not a new pairing.
 
 ### Removing everything
 
-To go back to Brilliant's own HomeKit bridge: remove the plugin's child bridge accessory in Home, uninstall
-the plugin in the Homebridge UI, and remove the radio service with
-`sudo systemctl disable --now brilliant-mesh-radio && sudo rm /etc/systemd/system/brilliant-mesh-radio.service && sudo rm -r /usr/local/lib/brilliant-mesh && sudo systemctl daemon-reload`.
-For each panel, remove its agent from the Setup tab (or `--uninstall <address>`). Your Brilliant app and panels
-are untouched by the plugin otherwise; the keys file and backups stay in `brilliant-local/` in Homebridge's
-storage folder until you delete them.
+To go back to Brilliant's own HomeKit bridge, in this order:
+
+1. For each panel, remove its agent from the Setup tab (or `--uninstall <address>`), while the plugin is still installed.
+2. Remove the plugin's child bridge accessory in Home, then uninstall the plugin in the Homebridge UI.
+3. Remove the radio service with
+   `sudo systemctl disable --now brilliant-mesh-radio && sudo rm /etc/systemd/system/brilliant-mesh-radio.service && sudo rm -r /usr/local/lib/brilliant-mesh && sudo systemctl daemon-reload`.
+4. Delete what the plugin left behind: the `brilliant-local/` folder in Homebridge's storage folder (your keys file and
+   backups, the saved panel passwords `panel-passwords.json`, the message counters `sequence-*.json`, `sensor-levels.csv`
+   and the panel details) and the panel tokens `~/.brilliant-local/agent-token-*` of the user Homebridge runs as.
+
+Your Brilliant app and panels are untouched by the plugin otherwise.
 
 ```json
 {
@@ -329,10 +335,8 @@ storage folder until you delete them.
 | `mesh.discover` | `true` | Adds the switches the keys file lists (off: only `mesh.lights` are added, and the file's companions still can't be lights): each switch with a light becomes a dimmable light named as in the Brilliant app; companions (switches that only forward their touches to another switch) are never sent a command. |
 | `mesh.motionAll` | `false` | A motion sensor for every switch in the keys file, companions included, named "<switch> Motion"; not for switches whose motion isn't set up in Brilliant (they never report it). |
 | `nameSuffix` | empty | (Setup tab, step 3.) A word added after the names taken from the keys file and the panels' motion sensors ("Test": "Hallway Light Test", "Hallway Light Motion Test"). Names typed in the settings are kept as typed. The panels' own lights are not affected. |
-| `mesh.mirrorCompanions` | `true` | A companion's two motion thresholds follow those of the switch with the light it forwards to (the one that owns the light): changed on the Sensors & tuning tab they are applied to the companions too, and the hourly check puts a companion right when it differs. |
+| `mesh.mirrorCompanions` | `false` | A companion's two motion thresholds follow those of the switch with the light it forwards to (the one that owns the light). When ticked, the plugin writes these two thresholds by itself at start and every hour, without Apply: changed on the Sensors & tuning tab they are applied to the companions too, and the hourly check puts a companion right when it differs. |
 | `nameSuffixOn` | `true` | (Setup tab, step 3.) Untick to add nothing while keeping the word in `nameSuffix` for later. |
-
-A name you give a tile in the Home app is kept, and a name the plugin gave earlier follows a rename. If a tile still shows an old name (in the Controller app, say), press **Use the plugin's names for everything** on the Setup tab (step 3): every tile takes the name in that table within a few seconds, replacing names you typed in the Home app. It is a one-off: there is no setting to turn off.
 | `mesh.hide` | none | Mesh addresses of switches to leave out of Home entirely (light and motion sensor). |
 | `mesh.lights` | none | `address` (1–32767) and `name`: renames that switch's light, or adds a switch the keys file doesn't list as a dimmable light. |
 | `mesh.motionSensors` | none | `address` and an optional `name`: adds a switch's motion sensor. Without a name it is called the light's name with "Motion" after it (the switch's name in the Brilliant app for a companion). |
@@ -344,6 +348,8 @@ A name you give a tile in the Home app is kept, and a name the plugin gave earli
 | `mesh.radioSocket` | `/run/brilliant-mesh/radio.sock` | Advanced: where the radio helper listens. |
 | `panels.enabled` | `false` | Turns the panels on. |
 | `panels.devices` | none | Each panel: `name`, `id` (optional: the name the panel first had; the Setup tab fills it in when you rename a panel, so its lights and motion sensor keep their place in Home), `host` (its address), `port` (default 38765), `token` (from the install script), `motion` (show the panel's motion sensor; default off) and `hide` (the panel's lights to leave out of Home, such as a load with nothing connected: each entry is the panel's id for the light, which the Setup tab fills in and which survives a rename on the panel, or its name as the panel gives it; compared without case). |
+
+A name you give a tile in the Home app is kept, and a name the plugin gave earlier follows a rename. If a tile still shows an old name (in the Controller app, say), press **Use the plugin's names for everything** on the Setup tab (step 3): every tile takes the name in that table within a few seconds, replacing names you typed in the Home app. It is a one-off: there is no setting to turn off.
 
 A panel entry looks like this:
 
@@ -605,6 +611,15 @@ exists.
 - The [Bluetooth Mesh Profile specification](https://www.bluetooth.com/specifications/specs/mesh-profile-1-0-1/)
   and its sample data, for the mesh layer and its tests.
 
+## Brilliant's terms, and trademarks
+
+This is an independent, unofficial project, not made, approved or supported by Brilliant. Brilliant's own terms of
+use may restrict how its products are accessed. The plugin itself installs nothing on a panel: the panel agent
+(which needs Root SSH, turned on by you on the panel) and the radio service are optional steps you start yourself,
+and using them is at your own risk. Apple, HomeKit and the Home app are trademarks of Apple Inc.; Raspberry Pi is a
+trademark of Raspberry Pi Ltd; Bluetooth is a trademark of the Bluetooth SIG; Brilliant is a trademark of its owner.
+They are named only to say what this works with.
+
 ## License
 
-Apache-2.0.
+Apache-2.0. Copyright 2026 Manuel Zamfir.

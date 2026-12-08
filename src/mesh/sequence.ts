@@ -5,7 +5,7 @@
 // Numbers are reserved in blocks: the end of the block is written to disk *before* any number
 // in it is used, and a restart continues from the saved end. A crash wastes the rest of a block
 // (harmless: 2^24 numbers last about 9 years at the default poll rate, longer with fewer reads) but never reuses one.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 export const MAX_SEQ = 0xffffff;
@@ -45,18 +45,27 @@ export class SequenceStore implements SequenceSource {
   take(count = 1): number {
     if (this.next + count - 1 > MAX_SEQ) throw new SequenceExhaustedError();
     if (this.next + count - 1 > this.reservedUpTo) {
-      this.reservedUpTo = Math.min(MAX_SEQ, this.next + count - 1 + this.blockSize);
-      this.save();
+      // Only count the block as reserved once it is on disk: a failed save must not let
+      // numbers go out that a restart would reuse (the panels reject replays).
+      const wanted = Math.min(MAX_SEQ, this.next + count - 1 + this.blockSize);
+      this.save(wanted);
+      this.reservedUpTo = wanted;
     }
     const first = this.next;
     this.next += count;
     return first;
   }
 
-  private save(): void {
+  private save(reservedUpTo: number): void {
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ reservedUpTo: this.reservedUpTo })}\n`, { mode: 0o600 });
+    const fd = openSync(tmp, 'w', 0o600);
+    try {
+      writeSync(fd, `${JSON.stringify({ reservedUpTo })}\n`);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(tmp, this.file);
   }
 }
