@@ -988,6 +988,14 @@ class RealBus:
                 break
             await asyncio.sleep(0.4)
         if now_value != value:
+            if before is not None and now_value != before:
+                # It did not show as changed (or was unreadable): put the old value back, and say what is known.
+                try:
+                    await self._write(pid, {variable: str(before)}, 'ble_mesh', own=False)
+                except Exception as e:
+                    log.warning('could not put %s back to %s: %s', variable, before, e)
+                    raise RuntimeError('the panel did not confirm the change and the old value (%d) could not be put back: check it in the Brilliant app' % before)
+                raise RuntimeError('the panel did not confirm the change, so the old value (%d) was put back' % before)
             raise RuntimeError('the panel kept %s' % ('its old value' if now_value is None else now_value))
         return {'before': before, 'now': now_value}
 
