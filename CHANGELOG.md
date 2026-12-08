@@ -3,6 +3,7 @@
 ## 0.2.0-beta.105 - 2026-12-07
 
 - **Settings page: no gap above a field without a label.** "Turn it off after [ ] minutes with no motion" showed the box lower than the words around it, because an empty label above it still took a line. Fields without a label no longer get one.
+- **Rules tab: smaller buttons.** The Edit, Add another line, Delete and similar buttons on the Rules tab have less padding and a smaller font.
 
 ## 0.2.0-beta.104 - 2026-12-07
 
