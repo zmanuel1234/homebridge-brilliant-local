@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.103 - 2026-12-07
+
+- **Rule status wording.** The "Last:" line on a rule card now says it was decided with the settings of that moment, so it no longer looks wrong after you change a time (it kept saying "5 min" after the rule was changed to 3).
+
 ## 0.2.0-beta.102 - 2026-12-07
 
 - **Dim levels: the full scale.** The lowest and highest dim level can each be set anywhere from 0 to 1000 (it was 0 to 500 and 500 to 1000, a limit the plugin chose, not Brilliant). The lowest must still stay below the highest. The same change is made in the panel agent: a panel that already has the agent installed keeps the old 0 to 500 / 500 to 1000 limits until its agent is installed again on the Setup tab ("Read switches and reinstall agent"). Settings page text and the README follow.
