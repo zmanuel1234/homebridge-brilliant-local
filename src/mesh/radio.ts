@@ -114,6 +114,14 @@ export class HelperRadio extends EventEmitter<RadioEvents> implements Radio {
     const socket = createConnection(this.path);
     this.socket = socket;
     socket.setEncoding('utf8');
+    // Something is listening but never says hello (a stuck helper): drop it and try again instead of waiting for ever.
+    const helloTimer = setTimeout(() => {
+      if (this.socket === socket && !this.up) {
+        this.lastError = 'the radio helper did not say hello within 10 seconds';
+        socket.destroy();
+      }
+    }, 10_000);
+    helloTimer.unref?.();
     socket.on('data', (chunk: string) => {
       try {
         this.receive(chunk);
@@ -128,6 +136,7 @@ export class HelperRadio extends EventEmitter<RadioEvents> implements Radio {
       this.lastError = err.code === 'ENOENT' || err.code === 'ECONNREFUSED' ? `no radio helper at ${this.path}` : err.message;
     });
     socket.on('close', () => {
+      clearTimeout(helloTimer);
       if (this.socket === socket) this.socket = null;
       this.markDown(this.lastError || 'the radio helper closed the connection');
       this.scheduleRetry();

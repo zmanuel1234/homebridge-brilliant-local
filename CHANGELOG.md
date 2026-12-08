@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0-beta.111 - 2026-12-08
+
+- **Less wear on the Raspberry Pi's SD card.** The Details readings file is written only when a reading changed (and once every 30 minutes otherwise), instead of on every refresh while the Details or Rules tab was open.
+- **A stuck radio helper.** If the helper accepts the connection but never says hello, the plugin drops it after 10 seconds and tries again.
+
 ## 0.2.0-beta.110 - 2026-12-08
 
 - **Message counter.** If the counter file could not be saved, the plugin could carry on sending numbers a restart would reuse, and the switches would then ignore it. It now counts a block as used only after it is safely on disk, and says so when saving fails.

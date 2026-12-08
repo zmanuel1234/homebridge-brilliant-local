@@ -170,11 +170,21 @@ export class DeviceDetails {
     };
   }
 
+  /** What was last written, without the times, and when: a reading that changed nothing is not written again (the SD card). */
+  private lastSaved = '';
+  private lastSavedAt = 0;
+
   private save(): void {
     if (this.stopped) return;
+    const same = JSON.stringify(this.state, (k, v: unknown) => (k === 'updated' || k === 'read' || k === 'at' ? undefined : v));
+    const now = Date.now();
+    // Unchanged readings are written at most every 30 minutes, so the page still sees the readings are recent.
+    if (same === this.lastSaved && now - this.lastSavedAt < 30 * 60 * 1000) return;
     this.state.updated = this.iso();
     try {
       writePrivate(this.stateFile, JSON.stringify(this.state, null, 2) + '\n');
+      this.lastSaved = same;
+      this.lastSavedAt = now;
     } catch (err) {
       this.o.log.warn(`Details: couldn't write ${this.stateFile}: ${(err as Error).message}.`);
     }
