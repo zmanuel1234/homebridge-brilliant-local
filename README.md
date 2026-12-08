@@ -469,7 +469,7 @@ sensors, when (always, sunset to sunrise, sunrise to sunset, or between two time
 Nothing happens until you do, and a light someone switched on by hand is left alone. Turn Brilliant's
 own motion lighting off for those lights first. Start with one light. Rules you save take effect
 within a few seconds, without restarting the plugin (other settings still need a restart). What the rules promise, how
-sunset and sunrise are worked out, and what they can't do are in [docs/motion-rules.md](docs/motion-rules.md).
+sunset and sunrise are worked out, and what they can't do are in [docs/motion-rules.md](https://github.com/zmanuel1234/homebridge-brilliant-local/blob/main/docs/motion-rules.md).
 
 ## How it works
 
@@ -547,7 +547,7 @@ Home app so each light appears once.
 
 - **Betas** (versions like `0.2.0-beta.1`) are on npm's `beta` tag: in the Homebridge UI, the
   plugin's menu → **Install Alternate Version**.
-- Until 1.0, names and settings may still change; each change is in the CHANGELOG.
+- Until 1.0, names and settings may still change; each change is in the [CHANGELOG](https://github.com/zmanuel1234/homebridge-brilliant-local/blob/main/CHANGELOG.md).
 - **Homebridge and Node.js.** Works with Homebridge 2 (2.0.0 or later), on Node.js 22, 24 or 26.
   Every change is tested on Node.js 22, 24 and 26, and the radio helper and panel agent on
   Python 3.9 (as on the Raspberry Pi) and a current Python.
