@@ -1,12 +1,21 @@
 // The plugin's settings page backend (Homebridge UI): status, finding panels, and the setup steps.
-import { HomebridgePluginUiServer } from '@homebridge/plugin-ui-utils';
+import { HomebridgePluginUiServer, RequestError } from '@homebridge/plugin-ui-utils';
 
 import { realDeps, SetupRoutes } from './routes.js';
 
 class SettingsServer extends HomebridgePluginUiServer {
   constructor() {
     super();
-    const deps = realDeps(this.homebridgeStoragePath ?? '/var/lib/homebridge');
+    const storage = this.homebridgeStoragePath;
+    if (!storage) {
+      // Never guess a folder: without Homebridge's own storage path nothing is read or written.
+      this.onRequest('/status', () => {
+        throw new RequestError("Homebridge did not tell this page where its storage folder is, so the page can't read or save anything. Update Homebridge's UI and reload.", {});
+      });
+      this.ready();
+      return;
+    }
+    const deps = realDeps(storage);
     const plugin = deps.versions().plugin;
     deps.versions = () => ({ plugin, ui: this.homebridgeUiVersion ?? 'unknown' });
     const routes = new SetupRoutes(deps);

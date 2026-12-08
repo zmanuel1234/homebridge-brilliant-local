@@ -570,6 +570,7 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.match(page, /ask\('\/details'\)/);
   assert.match(page, /ask\('\/details-request'\)/);
   const server = readFileSync(join(root, 'src', 'homebridge-ui', 'server.ts'), 'utf8');
+  assert.ok(!server.includes('/var/lib/homebridge'), 'the page never guesses a storage folder');
   assert.match(server, /onRequest\('\/limits'/);
   assert.match(server, /onRequest\('\/limits-request'/);
   assert.match(server, /onRequest\('\/tuning'/);
