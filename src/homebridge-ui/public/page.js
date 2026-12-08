@@ -1963,14 +1963,14 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
 
   const TABS = ['setup', 'sensors', 'rules', 'details', 'settings'];
   const tabButton = (name) => $('tab' + name[0].toUpperCase() + name.slice(1));
-  // While the Details tab is open, the panels are read again every few seconds (a quick read of the panels only, by the plugin)
+  // While the Details or Rules tab is open, the panels are read again every few seconds (a quick read of the panels only, by the plugin)
   // so what was changed in the Brilliant app shows without pressing "Read again". The switches are read over Bluetooth, which is slow: those stay as they are.
   let panelsTimer = null;
   function refreshPanelsSoon() {
     if (panelsTimer) return;
     panelsTimer = setTimeout(async () => {
       panelsTimer = null;
-      if (tab !== 'details') return;
+      if (tab !== 'details' && tab !== 'rules') return;
       if (document.hidden) return refreshPanelsSoon(); // a hidden page waits; the timer goes on
       if (!detailsBusy && !selfBusy && !tuningBusy) {
         try {
@@ -1978,12 +1978,13 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
           if (sent.ok) {
             await sleep(3000);
             if (tab === 'details') await loadDetails();
+            else if (tab === 'rules') await loadRules();
           }
         } catch {
           // the next round tries again
         }
       }
-      if (tab === 'details') refreshPanelsSoon();
+      if (tab === 'details' || tab === 'rules') refreshPanelsSoon();
     }, 8000);
   }
   function showTab(which) {
@@ -1998,7 +1999,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     $('bl-sensors').classList.toggle('d-none', which !== 'sensors');
     $('bl-details').classList.toggle('d-none', which !== 'details');
     $('bl-rules').classList.toggle('d-none', which !== 'rules');
-    if (which === 'rules') loadRules().then(renderRules);
+    if (which === 'rules') { loadRules().then(renderRules); refreshPanelsSoon(); }
     if (which === 'sensors') { loadLimits(); loadDetails().then(() => loadTuning()); }
     $('bl-tuning').classList.toggle('d-none', which !== 'sensors');
     $('bl-panelself').classList.toggle('d-none', which !== 'sensors');
