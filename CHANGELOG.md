@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.102 - 2026-12-07
+
+- **Dim levels: the full scale.** The lowest and highest dim level can each be set anywhere from 0 to 1000 (it was 0 to 500 and 500 to 1000, a limit the plugin chose, not Brilliant). The lowest must still stay below the highest. The same change is made in the panel agent: a panel that already has the agent installed keeps the old 0 to 500 / 500 to 1000 limits until its agent is installed again on the Setup tab ("Read switches and reinstall agent"). Settings page text and the README follow.
+
 ## 0.2.0-beta.101 - 2026-12-07
 
 - **Sensors & tuning: a panel light you hid is not in the dim levels list.** A light hidden in the settings (so it isn't in Home) no longer appears among the panel's own lights there. Settings page only.

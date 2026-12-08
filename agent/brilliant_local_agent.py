@@ -557,8 +557,8 @@ MESH_CONFIG_KEYS = {
     'motionLow': ('light', 'motion_low_threshold', 0, 255),
     'motionHigh': ('light', 'motion_high_threshold', 0, 255),
     'led': ('switch', 'status_light_max_brightness', 0, 1000),
-    'dimMin': ('light', 'minimum_dim_level', 0, 500),
-    'dimMax': ('light', 'maximum_dim_level', 500, 1000),
+    'dimMin': ('light', 'minimum_dim_level', 0, 1000),
+    'dimMax': ('light', 'maximum_dim_level', 0, 1000),
 }
 
 
@@ -612,8 +612,8 @@ OWN_CONFIG_KEYS = {
 # The only settings that can be written to one of the panel's own lights (gangbox_peripheral_N): the
 # variable and the allowed range (the panel's own units, 0 to 1000).
 LOAD_CONFIG_KEYS = {
-    'dimMin': ('minimum_dim_level', 0, 500),
-    'dimMax': ('maximum_dim_level', 500, 1000),
+    'dimMin': ('minimum_dim_level', 0, 1000),
+    'dimMax': ('maximum_dim_level', 0, 1000),
 }
 LOAD_ID = re.compile(r'gangbox_peripheral_[0-9]{1,2}')
 

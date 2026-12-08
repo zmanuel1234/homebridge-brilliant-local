@@ -234,7 +234,7 @@ class MeshEntries(unittest.TestCase):
         ok, why = a.check_mesh_config('X', 'motionLow', 30)
         self.assertEqual(ok[1], 'motion_low_threshold')
         for key, value in (('reboot', 1), ('motionLow', 256), ('motionLow', -1), ('motionLow', True), ('motionLow', '5'), ('led', 1001),
-                           ('dimMin', 501), ('dimMax', 499), ('dimMax', 1001), (None, 1), ('motionLow', 5.5)):
+                           ('dimMin', 1001), ('dimMin', -1), ('dimMax', -1), ('dimMax', 1001), (None, 1), ('motionLow', 5.5)):
             self.assertIsNone(a.check_mesh_config('X', key, value)[0], (key, value))
         self.assertIsNone(a.check_mesh_config('', 'led', 5)[0])
         self.assertIsNone(a.check_mesh_config('x' * 100, 'led', 5)[0])
@@ -265,7 +265,7 @@ class LoadConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
     def test_only_the_two_dim_settings_on_a_panel_light_within_range(self):
         for load, key, value in (('gangbox_peripheral_0', 'dimMin', 0), ('gangbox_peripheral_3', 'dimMin', 500), ('gangbox_peripheral_12', 'dimMax', 500), ('gangbox_peripheral_0', 'dimMax', 1000)):
             self.assertIsNone(a.check_load_config(load, key, value)[1], (load, key, value))
-        for load, key, value in (('gangbox_peripheral_0', 'dimMin', 501), ('gangbox_peripheral_0', 'dimMax', 499), ('gangbox_peripheral_0', 'dimMax', 1001), ('gangbox_peripheral_0', 'dimMin', -1),
+        for load, key, value in (('gangbox_peripheral_0', 'dimMin', 1001), ('gangbox_peripheral_0', 'dimMax', -1), ('gangbox_peripheral_0', 'dimMax', 1001), ('gangbox_peripheral_0', 'dimMin', -1),
                                  ('gangbox_peripheral_0', 'dimMin', True), ('gangbox_peripheral_0', 'dimMin', '5'), ('gangbox_peripheral_0', 'dimMin', 5.5),
                                  ('gangbox_peripheral_0', 'intensity', 5), ('gangbox_peripheral_0', 'on', 1), ('gangbox_peripheral_0', None, 5),
                                  ('hardware_peripheral', 'dimMin', 5), ('faceplate_peripheral', 'dimMin', 5), ('gangbox_peripheral_', 'dimMin', 5), ('gangbox_peripheral_123', 'dimMin', 5),

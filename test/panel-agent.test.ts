@@ -125,7 +125,7 @@ test('agent: the panels\' copy of a switch: only the allowed settings, by the sw
     await assert.rejects(client.meshConfig('Nope', 'led', 100), /no switch called/);
     await assert.rejects(client.meshConfig('Test Switch', 'reboot', 1), /not a setting/);
     await assert.rejects(client.meshConfig('Test Switch', 'motionLow', 256), /bad value/);
-    await assert.rejects(client.meshConfig('Test Switch', 'dimMax', 100), /bad value/);
+    await assert.rejects(client.meshConfig('Test Switch', 'dimMax', 1001), /bad value/);
     // The panel itself: only the listed settings, within their ranges.
     assert.deepEqual(await client.ownConfig('motionLow', 30), { before: 16, now: 30 });
     await assert.rejects(client.ownConfig('reboot', 1), /not a setting/);
@@ -133,7 +133,7 @@ test('agent: the panels\' copy of a switch: only the allowed settings, by the sw
     // The panel's own lights: only the dim range, on a light of this panel, within the range.
     assert.deepEqual(await client.loadConfig('gangbox_peripheral_0', 'dimMin', 300), { before: 200, now: 300 });
     await assert.rejects(client.loadConfig('gangbox_peripheral_0', 'intensity', 5), /not a setting/);
-    await assert.rejects(client.loadConfig('gangbox_peripheral_0', 'dimMin', 501), /bad value/);
+    await assert.rejects(client.loadConfig('gangbox_peripheral_0', 'dimMin', 1001), /bad value/);
     await assert.rejects(client.loadConfig('hardware_peripheral', 'dimMin', 5), /not one of this panel/);
     await assert.rejects(client.loadConfig('gangbox_peripheral_7', 'dimMin', 5), /no light/);
     // Dimming by the switch's name takes the other path.

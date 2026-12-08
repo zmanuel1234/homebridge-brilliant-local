@@ -438,12 +438,12 @@ test('mute: a write whose answer was lost is still remembered (from what the pag
 
 test('panel light dim range: only a light of the panel, the two dim settings, within their ranges', () => {
   for (const [l, k, v] of [['gangbox_peripheral_0', 'dimMin', 0], ['gangbox_peripheral_3', 'dimMin', 500], ['gangbox_peripheral_12', 'dimMax', 500], ['gangbox_peripheral_0', 'dimMax', 1000]]) assert.equal(panelLoadProblem(l, k, v), null, `${l} ${k}=${v}`);
-  for (const [l, k, v] of [['gangbox_peripheral_0', 'dimMin', 501], ['gangbox_peripheral_0', 'dimMax', 499], ['gangbox_peripheral_0', 'intensity', 5], ['gangbox_peripheral_0', 'dimMin', 5.5],
+  for (const [l, k, v] of [['gangbox_peripheral_0', 'dimMin', 1001], ['gangbox_peripheral_0', 'dimMax', -1], ['gangbox_peripheral_0', 'intensity', 5], ['gangbox_peripheral_0', 'dimMin', 5.5],
     ['hardware_peripheral', 'dimMin', 5], ['gangbox_peripheral_123', 'dimMin', 5], ['../gangbox_peripheral_0', 'dimMin', 5], ['gangbox_peripheral_0 ', 'dimMin', 5], [undefined, 'dimMin', 5]]) assert.ok(panelLoadProblem(l, k, v), `${l} ${k}=${v}`);
   const now = 1_000_000;
   const ok = { id: 'a-1', at: now, action: 'load', panel: 'Hall panel', load: 'gangbox_peripheral_1', key: 'dimMin', value: 200 };
   assert.deepEqual(parsePanelSelfRequest(JSON.stringify(ok), now), { id: 'a-1', panel: 'Hall panel', action: 'load', load: 'gangbox_peripheral_1', key: 'dimMin', value: 200 });
-  for (const r of [{ ...ok, load: 'x' }, { ...ok, key: 'motionLow' }, { ...ok, value: 900 }]) assert.equal(parsePanelSelfRequest(JSON.stringify(r), now), null, JSON.stringify(r));
+  for (const r of [{ ...ok, load: 'x' }, { ...ok, key: 'motionLow' }, { ...ok, value: 1001 }]) assert.equal(parsePanelSelfRequest(JSON.stringify(r), now), null, JSON.stringify(r));
 });
 
 test('panel light dim range: a change is made, answered and logged; an agent without it says so', async () => {
@@ -486,7 +486,7 @@ test('panel light dim range: the page asks for it with a light, a key and a valu
   mkdirSync(join(dir, LIMITS_FOLDER), { recursive: true });
   const r = new SetupRoutes({ storagePath: dir } as unknown as Deps);
   for (const body of [{ panel: 'P', action: 'load', key: 'dimMin', value: 5 }, { panel: 'P', action: 'load', load: 'hardware_peripheral', key: 'dimMin', value: 5 },
-    { panel: 'P', action: 'load', load: 'gangbox_peripheral_0', key: 'intensity', value: 5 }, { panel: 'P', action: 'load', load: 'gangbox_peripheral_0', key: 'dimMin', value: 600 }]) {
+    { panel: 'P', action: 'load', load: 'gangbox_peripheral_0', key: 'intensity', value: 5 }, { panel: 'P', action: 'load', load: 'gangbox_peripheral_0', key: 'dimMin', value: 1001 }]) {
     assert.equal(r.panelSelfRequest(body as never).ok, false, JSON.stringify(body));
   }
   assert.equal(r.panelSelfRequest({ panel: 'P', action: 'load', load: 'gangbox_peripheral_0', key: 'dimMax', value: 900 }).ok, true);

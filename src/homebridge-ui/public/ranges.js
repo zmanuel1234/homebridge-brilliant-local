@@ -19,11 +19,11 @@
     },
     "dimMin": {
       "min": 0,
-      "max": 500,
+      "max": 1000,
       "label": "lowest dim level"
     },
     "dimMax": {
-      "min": 500,
+      "min": 0,
       "max": 1000,
       "label": "highest dim level"
     },
