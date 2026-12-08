@@ -183,7 +183,7 @@ export class MotionRules {
   private stopped = false;
 
   constructor(
-    private readonly env: RulesEnv,
+    private readonly host: RulesEnv,
     rules: LightRule[],
     options: RulesOptions = {},
   ) {
@@ -233,7 +233,7 @@ export class MotionRules {
           testReal: false,
         };
         this.states.set(rule.light, state);
-        if (old && wasPreview !== isPreview) this.note(state, `${this.clock(this.env.now())} ${isPreview ? 'now a preview: nothing is switched' : 'now live: it switches the light'}`);
+        if (old && wasPreview !== isPreview) this.note(state, `${this.clock(this.host.now())} ${isPreview ? 'now a preview: nothing is switched' : 'now live: it switches the light'}`);
       }
     }
   }
@@ -248,7 +248,7 @@ export class MotionRules {
   /** A sensor saw motion (a "motion started" message, or any other sign of it). */
   onMotion(sensor: number): void {
     if (this.stopped) return;
-    const now = this.env.now();
+    const now = this.host.now();
     for (const rule of this.rules.values()) {
       if (!rule.profiles.some((p) => p.sensors.includes(sensor))) continue;
       const state = this.states.get(rule.light);
@@ -280,7 +280,7 @@ export class MotionRules {
     const rule = this.rules.get(light);
     const state = this.states.get(light);
     if (!rule || !state) return 'no rule for this light is running: save the settings first';
-    const now = this.env.now();
+    const now = this.host.now();
     const say = (text: string): string => {
       this.note(state, `${this.clock(now)} test: ${text}`);
       return text;
@@ -310,7 +310,7 @@ export class MotionRules {
     if (this.stopped) return;
     const state = this.states.get(light);
     if (!state || this.rules.get(light)?.preview === true) return; // a preview rule doesn't look at the real light
-    const now = this.env.now();
+    const now = this.host.now();
     const before = state.on;
     state.on = on;
     if (state.expected && state.expected.on === on && now <= state.expected.until) {
@@ -345,7 +345,7 @@ export class MotionRules {
   /** Looks at every light: ends a wait for quiet, and switches off what has been quiet long enough. */
   tick(): void {
     if (this.stopped) return;
-    const now = this.env.now();
+    const now = this.host.now();
     for (const rule of this.rules.values()) {
       const state = this.states.get(rule.light);
       if (!state) continue;
@@ -375,11 +375,11 @@ export class MotionRules {
 
   /** A command runs on its own; if it ever fails in a way nobody planned for, that is logged, never thrown into the process. */
   private fire(work: Promise<void>): void {
-    work.catch((err: unknown) => this.env.log.warn(`Motion rules: ${err instanceof Error ? err.message : 'something went wrong'}.`));
+    work.catch((err: unknown) => this.host.log.warn(`Motion rules: ${err instanceof Error ? err.message : 'something went wrong'}.`));
   }
 
   private sensorLabel(address: number): string {
-    return this.env.sensorName?.(address) ?? `sensor ${address}`;
+    return this.host.sensorName?.(address) ?? `sensor ${address}`;
   }
 
   private holdFor(light: number): number {
@@ -388,7 +388,7 @@ export class MotionRules {
   }
 
   private clock(ms: number): string {
-    const m = this.env.localMinutes(ms);
+    const m = this.host.localMinutes(ms);
     return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   }
 
@@ -398,7 +398,7 @@ export class MotionRules {
   }
 
   status(): LightStatus[] {
-    const now = this.env.now();
+    const now = this.host.now();
     return [...this.rules.values()].map((rule) => {
       const s = this.states.get(rule.light) as LightState;
       const recent = s.failures.filter((t) => now - t <= this.opts.failureWindowMs).length;
@@ -421,12 +421,12 @@ export class MotionRules {
   private profileActive(p: Profile, now: number): boolean {
     if (!this.windowActive(p.when, now)) return false;
     if (!p.days || p.days.length === 0 || p.days.length >= 7) return true;
-    let day = this.env.localDay ? this.env.localDay(now) : new Date(now).getDay();
+    let day = this.host.localDay ? this.host.localDay(now) : new Date(now).getDay();
     if (p.when.kind === 'clock') {
       const from = parseClock(p.when.from);
       const to = parseClock(p.when.to);
       // The small hours of a window that started the evening before belong to that evening's day.
-      if (from !== null && to !== null && from > to && this.env.localMinutes(now) < to) day = (day + 6) % 7;
+      if (from !== null && to !== null && from > to && this.host.localMinutes(now) < to) day = (day + 6) % 7;
     }
     return p.days.includes(day);
   }
@@ -434,11 +434,11 @@ export class MotionRules {
   private windowActive(window: TimeWindow, now: number): boolean {
     if (window.kind === 'always') return true;
     if (window.kind === 'sun' || window.kind === 'day') {
-      const dark = this.env.isDark(now);
+      const dark = this.host.isDark(now);
       if (dark === null) {
         if (!this.warnedNoPlace) {
           this.warnedNoPlace = true;
-          this.env.log.warn("Motion rules: where the Pi is isn't known, so \"sunset to sunrise\" and \"sunrise to sunset\" count as always. Set the latitude and longitude in the settings.");
+          this.host.log.warn("Motion rules: where the Pi is isn't known, so \"sunset to sunrise\" and \"sunrise to sunset\" count as always. Set the latitude and longitude in the settings.");
         }
         return true;
       }
@@ -450,11 +450,11 @@ export class MotionRules {
       const text = `${window.from}-${window.to}`;
       if (!this.warnedClocks.has(text)) {
         this.warnedClocks.add(text);
-        this.env.log.warn(`Motion rules: the clock window "${window.from}" to "${window.to}" isn't two different times as HH:MM, so it counts as always.`);
+        this.host.log.warn(`Motion rules: the clock window "${window.from}" to "${window.to}" isn't two different times as HH:MM, so it counts as always.`);
       }
       return true;
     }
-    const minutes = this.env.localMinutes(now);
+    const minutes = this.host.localMinutes(now);
     return from < to ? minutes >= from && minutes < to : minutes >= from || minutes < to;
   }
 
@@ -474,16 +474,16 @@ export class MotionRules {
     brightness = Number.isFinite(brightness) ? Math.min(100, Math.max(1, Math.round(brightness))) : 100;
     if (rule.preview === true && !state.testReal) {
       // Decided as for a live rule, but nothing is sent: the light keeps its own state, and the rule keeps its own pretend one.
-      const at = this.env.now();
+      const at = this.host.now();
       state.on = on;
       state.origin = on ? 'rule' : null;
       if (on && !dimming) state.onSince = at;
       this.track(state, on, brightness, dimming, at);
       this.note(state, `${this.clock(at)} would have ${dimming ? 'dimmed to' : 'switched ' + (on ? 'on at' : 'off')}${on ? ` ${brightness} %` : ''}: ${why}`);
-      this.env.log.info(`Motion rules (preview): "${rule.name}" would switch ${on ? `on at ${brightness} %` : 'off'} (${why}); nothing was switched.`);
+      this.host.log.info(`Motion rules (preview): "${rule.name}" would switch ${on ? `on at ${brightness} %` : 'off'} (${why}); nothing was switched.`);
       return;
     }
-    const startedAt = this.env.now();
+    const startedAt = this.host.now();
     const gen = state.gen;
     state.busy = true;
     state.expected = { on, until: startedAt + this.opts.echoMs };
@@ -491,8 +491,8 @@ export class MotionRules {
     let error: unknown = null;
     try {
       for (let attempt = 0; attempt < pauses.length; attempt++) {
-        if (pauses[attempt] > 0) await this.env.sleep(pauses[attempt]);
-        if (state.expected) state.expected.until = this.env.now() + this.opts.echoMs; // each try gets its own window
+        if (pauses[attempt] > 0) await this.host.sleep(pauses[attempt]);
+        if (state.expected) state.expected.until = this.host.now() + this.opts.echoMs; // each try gets its own window
         if (this.stopped) {
           error = new Error('the plugin is stopping');
           break;
@@ -503,8 +503,8 @@ export class MotionRules {
           return;
         }
         try {
-          if (on) await this.env.turnOn(rule.light, brightness);
-          else await this.env.turnOff(rule.light);
+          if (on) await this.host.turnOn(rule.light, brightness);
+          else await this.host.turnOff(rule.light);
           error = null;
           break;
         } catch (err) {
@@ -514,7 +514,7 @@ export class MotionRules {
     } finally {
       state.busy = false;
     }
-    const now = this.env.now();
+    const now = this.host.now();
     // The light's own report said it got there, so the command worked whatever the radio said about it.
     if (error !== null && !this.stopped && state.on === on && state.gen === gen) error = null;
     if (error === null) {
@@ -523,7 +523,7 @@ export class MotionRules {
       state.warned = false;
       if (state.gen !== gen) {
         // Something else changed the light while the command was running: that report is the newer truth.
-        this.env.log.debug(`Motion rules: "${rule.name}" was changed by something else while the rules were switching it ${on ? 'on' : 'off'}; that stands.`);
+        this.host.log.debug(`Motion rules: "${rule.name}" was changed by something else while the rules were switching it ${on ? 'on' : 'off'}; that stands.`);
         state.expected = null;
         return;
       }
@@ -533,7 +533,7 @@ export class MotionRules {
       if (on && !dimming) state.onSince = now;
       this.track(state, on, brightness, dimming, now);
       this.note(state, `${this.clock(now)} ${dimming ? `dimmed to ${brightness} %` : `switched ${on ? `on at ${brightness} %` : 'off'}`}: ${why}`);
-      this.env.log.debug(`Motion rules: "${rule.name}" ${on ? `on at ${brightness} %` : 'off'} (${why}).`);
+      this.host.log.debug(`Motion rules: "${rule.name}" ${on ? `on at ${brightness} %` : 'off'} (${why}).`);
       // Someone walked in while it was being switched off: switch it back on, don't leave them in the dark.
       if (!on && state.lastSensor !== null && state.lastMotion >= startedAt && this.states.get(rule.light) === state) this.maybeSwitchOn(rule, state, state.lastSensor, now);
       return;
@@ -547,10 +547,10 @@ export class MotionRules {
     state.failures.push(now);
     const message = error instanceof Error ? error.message : typeof error === 'string' ? error : 'unknown error';
     this.note(state, `${this.clock(now)} tried to switch ${on ? 'on' : 'off'} (${why}) but the light didn't answer`);
-    this.env.log.debug(`Motion rules: "${rule.name}" couldn't be switched ${on ? 'on' : 'off'} after ${pauses.length} tries: ${message}.`);
+    this.host.log.debug(`Motion rules: "${rule.name}" couldn't be switched ${on ? 'on' : 'off'} after ${pauses.length} tries: ${message}.`);
     if (state.failures.length >= this.opts.failuresForWarning && !state.warned) {
       state.warned = true;
-      this.env.log.warn(`Motion rules: "${rule.name}" has failed to switch ${state.failures.length} times in the last hour (${message}).`);
+      this.host.log.warn(`Motion rules: "${rule.name}" has failed to switch ${state.failures.length} times in the last hour (${message}).`);
     }
   }
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 - 2026-12-08
+
+- The motion rules code no longer has a field named `env`, which Homebridge's automatic check took for access to environment files. No change in behaviour.
+
 ## 0.2.0 - 2026-12-08
 
 The first release for everyone: local control of Brilliant switches and panels from HomeKit, with no Brilliant cloud involved.
