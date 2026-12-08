@@ -261,7 +261,7 @@
                   "type": "boolean"
                 },
                 "preview": {
-                  "title": "Preview only: say what this rule would do, switch nothing",
+                  "title": "Test mode: say what this rule would do, switch nothing",
                   "description": "The log and the Rules tab show what it would have done and when. Brilliant's own motion lighting can stay on for this light meanwhile.",
                   "type": "boolean"
                 },

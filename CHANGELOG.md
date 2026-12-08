@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0-beta.113 - 2026-12-08
+
+- **One name: "Test mode".** The rule's checkbox, the readout, the log and the docs all say "Test mode" now, where some still said "Preview only".
+- **Docs.** The README lists `panels.updateMeshLights` and the motion rules settings, gives the allowed range of `mesh.pollSeconds`, and explains how this differs from Brilliant's own HomeKit support. The motion rules page no longer calls the readout "planned". The verification checklist is up to date.
+
 ## 0.2.0-beta.112 - 2026-12-08
 
 - **Panel agent: a switch setting that doesn't take is put back.** If a motion threshold, status light or dim level written through a panel did not read back as the new value, the agent now writes the old value back and says so, as it already did for the panel's own settings. Reinstall the agents (Setup tab) to get this.

@@ -238,7 +238,7 @@ export class MotionRulesRunner {
     this.safely(() => this.publish());
     log.info(
       `Motion rules: ${rules.length} light(s): ${this.describe(rules)}. ` +
-        (rules.some((r) => r.preview !== true) ? "Brilliant's own motion lighting should be off for the lights that aren't preview only, or both will switch them." : 'Preview only: nothing is switched.'),
+        (rules.some((r) => r.preview !== true) ? "Brilliant's own motion lighting should be off for the lights that aren't in test mode, or both will switch them." : 'Test mode only: nothing is switched.'),
     );
   }
 

@@ -35,9 +35,9 @@ rules on a plugin that started with the mesh switched off, need a restart of the
 
 Any switch that sends motion, and each panel's own motion sensor (a panel with its `motion` option on, named "<panel name> Motion" as in Home). A panel's sensor is read from the panel's agent, so it needs the panel connected; a profile that lists it still works from its other sensors when the panel is down.
 
-## Trying a rule first: preview only
+## Trying a rule first: test mode
 
-Tick "Preview only" on a rule to see what it would do before it does it. It reads the sensors, picks the profile and counts the quiet time like a live rule, but switches nothing. Each decision is logged as `Motion rules (preview): ... would switch on at 100 % ...` and shown on the rule's card ("would have switched on at 100 %: motion at ..."), with the last few under "Recent". A preview rule keeps its own pretend on/off state, so it can say when it would switch off; it ignores what the real light does. Brilliant's own motion lighting can stay on meanwhile, which makes it easy to compare. A preview can't show a vacancy rule, or "also switch it off when switched on by hand": both start from someone switching the light on, and a preview ignores the real light. Unticking the box makes the rule live within a few seconds (see below), starting from what the light then reports.
+Choose "Test mode" on a rule (instead of "Live") to see what it would do before it does it. It reads the sensors, picks the profile and counts the quiet time like a live rule, but switches nothing. Each decision is logged as `Motion rules (preview): ... would switch on at 100 % ...` and shown on the rule's card ("would have switched on at 100 %: motion at ..."), with the last few under "Recent". A rule in test mode keeps its own pretend on/off state, so it can say when it would switch off; it ignores what the real light does. Brilliant's own motion lighting can stay on meanwhile, which makes it easy to compare. Test mode can't show a vacancy rule, or "also switch it off when switched on by hand": both start from someone switching the light on, and test mode ignores the real light. Choosing "Live" makes the rule live within a few seconds (see below), starting from what the light then reports.
 
 ## Test this rule
 
@@ -78,7 +78,7 @@ On the Rules tab, open a rule (its Edit button) and press **Test this rule**, as
 - The debug log (turn on debug in Homebridge) says what the rules did and why: which sensor, which
   profile, how long it had been quiet. Problems and warnings are in the normal log. At start the log
   lists which lights the rules control and the sunset and sunrise it works from.
-- Each light's last decision is kept in plain words (`lastDecision`); showing it in the settings page is planned.
+- Each light's last decision is kept in plain words (`lastDecision`); the Rules tab shows it on each rule's card ("Last: ...").
 - This page says what the rules can't do (below).
 
 ## What they can't do
