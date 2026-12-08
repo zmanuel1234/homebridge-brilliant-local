@@ -1,4 +1,4 @@
-// The Tuning tab's side of the plugin: the experimental per-switch settings (status light
+// The Tuning tab's side of the plugin: the per-switch settings (status light
 // brightness, motion filtering): bounded, read first, read back, put back, undone; and the page's routes.
 import test from 'node:test';
 import assert from 'node:assert/strict';

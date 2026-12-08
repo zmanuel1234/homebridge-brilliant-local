@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Panel agent for homebridge-brilliant-local (experimental).
+"""Panel agent for homebridge-brilliant-local.
 
 Runs on a Brilliant control panel and lets the plugin switch and dim that panel's own wired
 lights over the local network, with no cloud. It talks to the panel's internal message bus the

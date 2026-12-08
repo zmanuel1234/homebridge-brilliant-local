@@ -1221,7 +1221,7 @@
   $('bl-details-read').addEventListener('click', detailsRequest);
 
 
-  // ---------------------------------------------------------------- tuning (experimental writes)
+  // ---------------------------------------------------------------- tuning (writes)
 
   // { updated, switches: [{ address, name, companion, values, previous, read, error }], result }
   let tuning = null;
@@ -1303,7 +1303,7 @@
     renderSensors();
   }
 
-  // ---------------------------------------------------------------- the panels' copy of each switch (experimental writes)
+  // ---------------------------------------------------------------- the panels' copy of each switch (writes)
 
   // What the panels store for a switch: found by its Brilliant name, then the start of its id (the switch's own entry
   // "switch_config:<id>" and its light's entry share it). Reads the Details tab's data.

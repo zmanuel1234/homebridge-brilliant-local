@@ -71,7 +71,7 @@ export interface PanelSettings {
 export interface PanelsSettings {
   enabled: boolean;
   devices: PanelSettings[];
-  /** After Home changes a switch's light, also tell the panels (experimental). */
+  /** After Home changes a switch's light, also tell the panels. */
   updateMeshLights: boolean;
 }
 
