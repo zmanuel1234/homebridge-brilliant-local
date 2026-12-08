@@ -554,6 +554,7 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.doesNotMatch(page, /Sensors &amp; tuning <span class="badge/, 'switch sensors are no longer marked experimental');
   assert.match(script, /'Switches: ' \+/, 'dim levels: one row per light, with the switches that control it underneath');
   assert.match(script, /config\.nameSuffixOn === false/, 'dim levels: a companion row carries the name word too');
+  assert.match(script, /hiddenHere\.includes/, 'dim levels: a panel light hidden in the settings is not listed');
   assert.match(script, /bl-word-on/, 'setup table: the name word has its tickbox and field above the switches');
   assert.match(script, /Read switches and reinstall agent[\s\S]*Tick an option first/, 'setup: the panel button says what it will do with the two ticks');
   assert.match(script, /'switch: ' \+ switchName/, 'sensor table: a row names its switch in the Brilliant app under the sensor name');

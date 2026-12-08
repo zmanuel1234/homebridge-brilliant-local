@@ -1423,7 +1423,11 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     // The panels' own lights: each panel keeps a dim range for them too.
     for (const p of panels) {
       const loads = p.details && Array.isArray(p.details.loads) ? p.details.loads : [];
+      // A light hidden in the settings (not shown in Home) is left out here too: listed by the panel's id for it, or by its name.
+      const device = devices().find((d) => String(d.name || '').trim().toLowerCase() === String(p.name || '').trim().toLowerCase());
+      const hiddenHere = device && Array.isArray(device.hide) ? device.hide.map((n) => String(n).trim().toLowerCase()) : [];
       for (const l of loads) {
+        if (hiddenHere.includes(String(l.name || '').trim().toLowerCase()) || (l.id && hiddenHere.includes(String(l.id).trim().toLowerCase()))) continue;
         if (l.dimmable !== true || typeof l.dimMin !== 'number' || typeof l.dimMax !== 'number') continue;
         editable++;
         const hint = el('div', { class: 'small text-danger' });
