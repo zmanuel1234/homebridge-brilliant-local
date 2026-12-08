@@ -191,7 +191,7 @@ export class MotionRulesRunner {
     for (const a of [...link.resolved.motionSensors, ...link.resolved.lights, ...this.panelEntries()]) names.set(a.address, a.name);
     const lightNames = new Map(link.resolved.lights.map((l) => [l.address, l.name]));
 
-    const env: RulesEnv = {
+    const host: RulesEnv = {
       now,
       localMinutes: (ms) => {
         const d = new Date(ms);
@@ -219,7 +219,7 @@ export class MotionRulesRunner {
       sensorName: (address) => names.get(address) ?? null,
       log: { debug: (m) => log.debug(m), info: (m) => log.info(m), warn: (m) => log.warn(m) },
     };
-    const engine = new MotionRules(env, rules, { retryPausesMs: this.o.retryPausesMs });
+    const engine = new MotionRules(host, rules, { retryPausesMs: this.o.retryPausesMs });
     this.engine = engine;
 
     const onMotion = (address: number, detected: boolean) => {
