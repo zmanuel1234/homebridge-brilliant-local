@@ -207,3 +207,19 @@ test('request file: a link or an oversize file is removed, never read', async ()
   writeFileSync(file, '{"a":1}');
   assert.equal(takeRequestText(file), '{"a":1}');
 });
+
+test('details: a panels-only refresh that read the same values does not rewrite the file', async () => {
+  const { details, dir } = setup();
+  details.start();
+  const ask = (id: string) => writeFileSync(join(dir, DETAILS_REQUEST_FILE), JSON.stringify({ id, at: Date.now(), action: 'panels' }));
+  ask('q1');
+  await until(() => existsSync(join(dir, DETAILS_FILE)) && !existsSync(join(dir, DETAILS_REQUEST_FILE)));
+  await new Promise((r) => setTimeout(r, 100));
+  const first = statSync(join(dir, DETAILS_FILE)).mtimeMs;
+  await new Promise((r) => setTimeout(r, 30));
+  ask('q2');
+  await until(() => !existsSync(join(dir, DETAILS_REQUEST_FILE)));
+  await new Promise((r) => setTimeout(r, 150));
+  details.stop();
+  assert.equal(statSync(join(dir, DETAILS_FILE)).mtimeMs, first, 'nothing changed, nothing written');
+});
