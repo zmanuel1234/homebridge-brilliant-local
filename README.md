@@ -54,6 +54,8 @@ radio (a Raspberry Pi 4 is fine; Docker, Windows, macOS and HOOBS are not suppor
   gives them, dimmable where the panel dims them, plus optionally the panel's own motion sensor.
   Always-on circuits are left out, and you can hide any light on the Setup tab (kept hidden if it is renamed on the panel).
 
+**Why this and not Brilliant's own HomeKit support?** Brilliant's bridge shows its lights and switches in Home. This plugin adds what that bridge doesn't: the switches' motion sensors, dimming and settings from Homebridge, motion rules that run on your own hardware, and everything local, with no Brilliant cloud involved.
+
 ## What the plugin can change
 
 The plugin does as little as possible. Everything it can change, and what has to be true first:
@@ -341,12 +343,13 @@ Your Brilliant app and panels are untouched by the plugin otherwise.
 | `mesh.lights` | none | `address` (1–32767) and `name`: renames that switch's light, or adds a switch the keys file doesn't list as a dimmable light. |
 | `mesh.motionSensors` | none | `address` and an optional `name`: adds a switch's motion sensor. Without a name it is called the light's name with "Motion" after it (the switch's name in the Brilliant app for a companion). |
 | `mesh.companions` | none | Addresses to treat as companions even if the keys file says otherwise. They're never sent a command (only reads of their motion level and thresholds, and a change to the thresholds you ask for on the Sensors & tuning tab) and can't be lights. |
-| `mesh.pollSeconds` | `300` | How often every light's state is read, as a safety net. `0` = never. |
+| `mesh.pollSeconds` | `300` | How often every light's state is read, as a safety net. `0` = never, otherwise 30 to 86400. |
 | `mesh.adapter` | `builtin` | The Bluetooth adapter the radio service uses: `builtin`, `usb`, or `hci0` to `hci3` (advanced: a numbered adapter). Run the radio service command again after changing it (Setup tab, step 1). |
 | `mesh.logSensorLevels` | `false` | Tuning aid: logs each motion sensor's level and thresholds to `sensor-levels.csv` (see "Tuning the motion sensors"). |
 | `mesh.address` | `32513` (0x7F01) | Advanced: the plugin's own address on the mesh. Must not be used by any switch, panel or other tool. |
 | `mesh.radioSocket` | `/run/brilliant-mesh/radio.sock` | Advanced: where the radio helper listens. |
 | `panels.enabled` | `false` | Turns the panels on. |
+| `panels.updateMeshLights` | `false` | After the plugin dims or switches a light from Home, also write the light's state into each panel's own record, so the panel screens and the Brilliant app show the change. |
 | `panels.devices` | none | Each panel: `name`, `id` (optional: the name the panel first had; the Setup tab fills it in when you rename a panel, so its lights and motion sensor keep their place in Home), `host` (its address), `port` (default 38765), `token` (from the install script), `motion` (show the panel's motion sensor; default off) and `hide` (the panel's lights to leave out of Home, such as a load with nothing connected: each entry is the panel's id for the light, which the Setup tab fills in and which survives a rename on the panel, or its name as the panel gives it; compared without case). |
 
 A name you give a tile in the Home app is kept, and a name the plugin gave earlier follows a rename. If a tile still shows an old name (in the Controller app, say), press **Use the plugin's names for everything** on the Setup tab (step 3): every tile takes the name in that table within a few seconds, replacing names you typed in the Home app. It is a one-off: there is no setting to turn off.
@@ -458,6 +461,8 @@ as someone walks past). Turn the setting off when you're done.
 
 ## Motion rules
 
+Settings: `motionRules.enabled` (off by default), `motionRules.latitude` / `longitude` (optional, for sunset and sunrise) and `motionRules.rules`, one rule per light, all edited on the Rules tab.
+
 Switch a light on when a motion sensor sees someone, and off after a quiet time, all inside the
 plugin. In the settings, turn on **Motion rules** and add a rule per light: its
 sensors, when (always, sunset to sunrise, sunrise to sunset, or between two times), brightness, and the quiet time.
@@ -528,7 +533,7 @@ Home app so each light appears once.
 | "The panel's identity changed" | Normal after a panel software update: click again to go on |
 | The radio badge stays red after the command | The command's output says why. It needs `sudo`; if the Homebridge UI's Terminal asks for a password it doesn't have, run the command over SSH as a user with sudo |
 | The Setup tab finished but there are no lights in Home | Put the plugin on its own child bridge, restart Homebridge and add that bridge in Home (below) |
-| Rules don't switch a light | Is **Preview only** ticked on the rule? Is Brilliant's own motion lighting still on for that light? Is a light you switched on by hand being left alone, as intended? |
+| Rules don't switch a light | Is the rule in **Test mode**? Is Brilliant's own motion lighting still on for that light? Is a light you switched on by hand being left alone, as intended? |
 | The Rules tab says "No record from any panel" for a switch | The switch was renamed in the Brilliant app: read the panels again on the Setup tab so the plugin learns the new name |
 | Every switch is **No Response** | `systemctl status brilliant-mesh-radio`; the Homebridge log says "radio helper unavailable" with the reason |
 | "the keys file … doesn't exist" or "can't read" | `mesh.keysFile` is the full path, readable by Homebridge's user |

@@ -1,12 +1,12 @@
 # Homebridge Verified checklist
 
 The [Verified requirements](https://github.com/homebridge/plugins/wiki/Verified-Plugins), checked
-against this plugin. Last checked 1 December 2026 (requirements dated 2026-11-01).
+against this plugin. Last checked 8 December 2026 (requirements dated 2026-11-01). Installs and upgrades were also tried on Homebridge 1.11, 2.0 and 2.5.
 
 | Requirement | Status |
 |---|---|
 | Dynamic platform plugin | Yes: `BrilliantLocal`, a dynamic platform |
-| Not the same as (or less than) an existing verified plugin | Yes: checked 1 December 2026: no other Homebridge plugin for Brilliant is on npm, and none is in the verified list (`verified-plugins.json`) |
+| Not the same as (or less than) an existing verified plugin | Yes: checked 8 December 2026: no other Homebridge plugin for Brilliant is on npm, and none is in the verified list (`verified-plugins.json`) |
 | Published on npm, source and issues on GitHub | Yes: on npm since 0.2.0-beta.13; `publish.yml` publishes each release from GitHub Actions (npm trusted publishing) |
 | A GitHub release with notes for each version | Yes: each release has its notes from `CHANGELOG.md` |
 | Runs on Node.js 22, 24 and 26 | Yes: tested on each in CI |

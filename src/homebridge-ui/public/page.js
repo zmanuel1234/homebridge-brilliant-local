@@ -1531,7 +1531,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     const st = stateOfRule(r);
     if (!st) return 'Not running: the plugin has no rule for this light (see the notes above, or it was just added: a running plugin picks up saved rules within a few seconds).';
     if (st.preview && !(r && r.preview === true)) return 'Still a preview: the plugin picks up the change within a few seconds.';
-    if (st.preview) return 'Preview only: nothing is switched. It would be ' + (st.on ? 'on' : 'off') + ' now. ' + (st.lastDecision ? 'Last (with the settings of that moment): ' + st.lastDecision + '.' : 'Nothing decided yet.') + (r && r.mode === 'vacancy' ? ' (A vacancy rule switches nothing on by itself, and a preview ignores the real light, so it has nothing to show.)' : '');
+    if (st.preview) return 'Test mode: nothing is switched. It would be ' + (st.on ? 'on' : 'off') + ' now. ' + (st.lastDecision ? 'Last (with the settings of that moment): ' + st.lastDecision + '.' : 'Nothing decided yet.') + (r && r.mode === 'vacancy' ? ' (A vacancy rule switches nothing on by itself, and a preview ignores the real light, so it has nothing to show.)' : '');
     if (r && r.preview === true) return 'Not a preview yet: the plugin picks up the change within a few seconds.';
     const now = st.on === null ? 'state not known yet' : st.on ? 'on' : 'off';
     return 'Now: ' + now + (st.waiting ? ', waiting for quiet after being switched off' : '') + '. ' + (st.lastDecision ? 'Last (with the settings of that moment): ' + st.lastDecision + '.' : 'Nothing done yet.') + (st.warning ? ' It keeps failing to switch this light: see the log.' : '');
@@ -1567,7 +1567,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     const [text, kind] = brilliantLine(r);
     const preview = r && r.preview === true;
     // A preview rule switches nothing, so Brilliant's own lighting being on is no clash: it is what to compare with.
-    node.textContent = preview && kind === 'on' ? 'Preview only, so both can run side by side. ' + text.replace(/ Turn it off in the Brilliant app, or Brilliant and these rules will both switch this light\.$/, '') : text;
+    node.textContent = preview && kind === 'on' ? 'Test mode, so both can run side by side. ' + text.replace(/ Turn it off in the Brilliant app, or Brilliant and these rules will both switch this light\.$/, '') : text;
     node.className = 'small mb-2 ' + (kind === 'on' && !preview ? 'text-danger fw-semibold' : 'bl-muted');
   }
   function updateRuleStatuses() {
