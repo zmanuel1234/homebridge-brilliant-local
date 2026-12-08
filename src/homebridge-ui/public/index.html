@@ -77,7 +77,7 @@
   <div class="card-body">
     <h5 class="card-title mb-1">Setup</h5>
     <p class="small bl-muted mb-0">Four steps, in order. Your switches only need the radio (1) and one panel read once (2); the panel agent, which
-      adds the panels' own lights and motion sensor, is optional and experimental (under a panel's <strong>Options</strong>, untick <strong>Install the agent</strong> to only read the switches). What you change here is kept when you press <strong>Save</strong> at the bottom;
+      adds the panels' own lights and motion sensor, is optional (under a panel's <strong>Options</strong>, untick <strong>Install the agent</strong> to only read the switches). What you change here is kept when you press <strong>Save</strong> at the bottom;
       every setting is also on the <strong>Settings</strong> tab.</p>
 
     <!-- 1. The Bluetooth radio service -->
@@ -215,7 +215,7 @@
 
 <div class="card mb-3 d-none bl-card" id="bl-rules" role="tabpanel" aria-labelledby="tabRules">
   <div class="card-body">
-    <h5 class="card-title mb-1">Motion rules <span class="badge bg-warning text-dark">Experimental</span></h5>
+    <h5 class="card-title mb-1">Motion rules</h5>
     <p class="small bl-muted mb-1">Switch a light on when a motion sensor sees someone, and off again after a quiet time, in the plugin and
       without the Brilliant cloud. <strong>Nothing happens until you turn it on and add a rule.</strong> Turn Brilliant's own motion
       lighting off for these lights first (in the Brilliant app), or both will switch them. <strong>Try one light first.</strong></p>
@@ -262,8 +262,8 @@
 
 <div class="card mb-3 d-none bl-card" id="bl-tuning">
   <div class="card-body">
-    <h5 class="card-title mb-1">Dim levels <span class="badge bg-warning text-dark">Experimental</span></h5>
-    <p class="small bl-muted mb-2">Experimental: not tried on real lights yet, so change one light at a time. The lowest and highest level each light dims to, in the panels' own units (<span data-range="dimMin" data-to="dimMax"></span>). There is one row per light, with the switches that control it listed underneath; the range belongs to the light, so companion switches have no row of their own.
+    <h5 class="card-title mb-1">Dim levels</h5>
+    <p class="small bl-muted mb-2">The lowest and highest level each light dims to, in the panels' own units (<span data-range="dimMin" data-to="dimMax"></span>). There is one row per light, with the switches that control it listed underneath; the range belongs to the light, so companion switches have no row of their own.
       Lights on a switch need <strong>Keep the panels in step with the switches</strong> on (Settings tab); a panel's own lights (marked "on the … panel") don't. To go back, type the old value again.</p>
     <div id="bl-dim-result" class="small" style="display: none"></div>
     <div id="bl-panelcopy-box"></div>

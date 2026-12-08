@@ -551,7 +551,7 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.match(page, /const summary = edits\.detailsSummary\(details\)/, 'the Details tab says what was read');
   assert.match(page, /const rowSays = new Map\(\)/, 'the answer to a change stays next to the switch it was for');
   assert.match(page, /rowSays\.get\(s\.address\)/, 'and is drawn with that switch\'s row');
-  assert.doesNotMatch(page, /Sensors &amp; tuning <span class="badge/, 'switch sensors are no longer marked experimental');
+  assert.doesNotMatch(page, /<span class="badge bg-warning text-dark">Experimental/i, 'nothing on the page is marked experimental');
   assert.match(script, /'Switches: ' \+/, 'dim levels: one row per light, with the switches that control it underneath');
   assert.match(script, /config\.nameSuffixOn === false/, 'dim levels: a companion row carries the name word too');
   assert.match(script, /hiddenHere\.includes/, 'dim levels: a panel light hidden in the settings is not listed');
@@ -563,7 +563,7 @@ test('settings page: wired up in the schema and the package; builds its text wit
   assert.match(script, /sw\.lightSwitch/, 'dim levels: a companion finds the switch with its light');
   assert.match(script, /action: 'load', load, key, value/, 'dim levels: a panel light\'s range is changed through the panel-self request with its light');
   assert.match(script, /'on ' \+ p\.name/, 'dim levels: the panels\' own lights are listed with their panel');
-  assert.match(page, /<h5 class="card-title mb-1">Dim levels <span class="badge[^>]*>Experimental/, 'the dim levels card is marked experimental: nothing has been tried on real lights');
+  assert.match(page, /<h5 class="card-title mb-1">Dim levels<\/h5>/, 'the dim levels card has a plain title');
   assert.doesNotMatch(page, /Needs Keep the panels|what it does isn't confirmed/, 'the old intro wording is gone');
   assert.match(page, /ask\('\/tuning'\)/);
   assert.match(page, /ask\('\/tuning-request', body\)/);
@@ -589,7 +589,7 @@ test('settings page: wired up in the schema and the package; builds its text wit
 test('settings page: a new user is told what is optional and what comes after step 2; the empty tabs link back to Setup', () => {
   const html = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8');
   const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
-  assert.match(html, /panel agent[^<]*adds the panels' own lights[^<]*optional and experimental/, 'the intro says which part is optional');
+  assert.match(html, /panel agent[^<]*adds the panels' own lights[^<]*optional \(under/, 'the intro says which part is optional');
   assert.match(html, /<strong>Install the agent<\/strong> to only read the switches/, 'and where to untick it');
   assert.match(script, /Your switches appear here once a panel has been set up[^']*Then press Save at the bottom and restart the plugin\\'s child bridge/, 'step 3 says what comes next');
   assert.doesNotMatch(script, /hideByIds\(config, host/, 'reading a panel\'s lights never saves: that showed "not saved yet" on every page load');

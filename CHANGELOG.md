@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.108 - 2026-12-07
+
+- **No more "experimental" labels.** The motion rules, the panels, the panel agent, the dim levels and keeping the panels in step are no longer marked experimental, on the settings page, in the settings form (the section titles are now "Motion rules", "Panels" and "Keep the panels in step with the switches"), in the log, in the README and in the docs. The README link to the Motion rules section is now `#motion-rules`. The settings keys are unchanged. Older changelog entries keep their wording.
+
 ## 0.2.0-beta.107 - 2026-12-07
 
 - **Test this rule.** A button on each rule card (open it with Edit), like "Test this automation" in Home: it switches the rule's light on now, at the brightness of the line that fits this time and day, as if motion was seen from any sensor; the quiet time then switches it off again. It works on a rule in Test mode too (it really switches the light), and uses the rule as last saved. The page leaves a small request file and the plugin takes it within a second.

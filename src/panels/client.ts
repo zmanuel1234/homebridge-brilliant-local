@@ -259,7 +259,7 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
   }
 
   /**
-   * Tells the panel a switch light's new state (experimental, off unless the settings turn it on):
+   * Tells the panel a switch light's new state (off unless the settings turn it on):
    * only on and/or level (0-1000), for the mesh light called `name`. The agent checks everything
    * again and refuses what the panel doesn't mark settable.
    */

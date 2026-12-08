@@ -1,4 +1,4 @@
-// The Tuning tab's side of the plugin: an experimental per-switch setting (the status light's
+// The Tuning tab's side of the plugin: a per-switch setting (the status light's
 // brightness). One switch and one setting at a time; the
 // switch's present value is read first (nothing is written if it doesn't answer), the change is
 // read back and put back if it didn't take, and the value before it is kept for an undo.
@@ -47,7 +47,7 @@ export type TuningRequest =
   | { id: string; at: number; action: 'set'; address: number; key: TunableKey; value: number }
   /** `expect` is the value the page is showing for the setting now: an undo only goes ahead if the switch still has it. */
   | { id: string; at: number; action: 'undo'; address: number; key: TunableKey; expect: number }
-  /** Only the panels' copy of a switch's setting (experimental): also how a copy that differs from the switch is put right. */
+  /** Only the panels' copy of a switch's setting also how a copy that differs from the switch is put right. */
   | { id: string; at: number; action: 'panel-set'; address: number; key: PanelKey; value: number }
   | { id: string; at: number; action: 'panel-undo'; address: number; key: PanelKey };
 
@@ -96,7 +96,7 @@ export interface DeviceTuningOptions {
   pollMs?: number;
   /** How long a request waits for the radio to come back before it's refused (default 15 s). */
   radioWaitMs?: number;
-  /** The panels' copies of a switch's settings, kept in step (experimental); absent when that option is off. */
+  /** The panels' copies of a switch's settings, kept in step; absent when that option is off. */
   copies?: { write(address: number, key: PanelKey, value: number): Promise<CopyResult> } | null;
   /** After the panels' copy changed: have the panels read again soon. */
   onPanelsChanged?: () => void;

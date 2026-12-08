@@ -192,7 +192,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       this.log.info('Panels: off.');
     }
 
-    // Experimental, off by default: keep the panels in step with the switches. After Home changes a
+    // Off by default: keep the panels in step with the switches. After Home changes a
     // switch's light the panels are told too, and a change of a switch's motion thresholds or status
     // light brightness (from the settings page) also goes to the panels' copy.
     if (this.mesh && panels.enabled && panels.updateMeshLights && this.panelClients.length) {
@@ -215,7 +215,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         return { ok: a.ok && b.ok, message: a.ok && b.ok ? a.message : [a.ok ? '' : a.message, b.ok ? '' : b.message].filter(Boolean).join(' ') };
       };
       link.onHomeChange = (name, state, address) => this.tellPanels(name, state, address);
-      this.log.info('Panels: they will be kept in step with the switches (experimental).');
+      this.log.info('Panels: they will be kept in step with the switches.');
     }
 
     // The settings page's Details tab: read-only extras from the panels and the switches.

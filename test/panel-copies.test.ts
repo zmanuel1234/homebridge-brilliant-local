@@ -1,4 +1,4 @@
-// The panels' copy of a switch's settings: kept in step (experimental), bounded, and every failure said.
+// The panels' copy of a switch's settings: kept in step, bounded, and every failure said.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';

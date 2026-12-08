@@ -20,8 +20,7 @@ it keeps working if the cloud doesn't.
 > their trademark, used here only to say what the plugin works with. Read
 > [What the plugin can change](#what-the-plugin-can-change) before turning anything on.
 
-The two parts are independent: use either or both. **Switches** work; **panels**, the motion rules
-and the dim levels are experimental.
+The two parts are independent: use either or both.
 
 **You need:** Brilliant switches; at least one Brilliant control panel (even for the switches alone: the
 switches' keys are read from a panel, once); a Linux computer running Homebridge 2 with a Bluetooth
@@ -34,7 +33,7 @@ radio (a Raspberry Pi 4 is fine; Docker, Windows, macOS and HOOBS are not suppor
 - [What the plugin can change](#what-the-plugin-can-change)
 - [Requirements](#requirements)
 - [Setup](#setup)
-- [Motion rules](#motion-rules-experimental)
+- [Motion rules](#motion-rules)
 - [How it works](#how-it-works)
 - [Troubleshooting](#troubleshooting)
 - [Updates and compatibility](#updates-and-compatibility)
@@ -51,7 +50,7 @@ radio (a Raspberry Pi 4 is fine; Docker, Windows, macOS and HOOBS are not suppor
   Switches that only forward their touches to another switch (always-on "companions") don't drive
   a light and are never sent a command; their motion sensors can still appear. You can rename or
   hide any switch by its address.
-- **Panel lights** (experimental): the lights wired to each panel appear with the names the panel
+- **Panel lights**: the lights wired to each panel appear with the names the panel
   gives them, dimmable where the panel dims them, plus optionally the panel's own motion sensor.
   Always-on circuits are left out, and you can hide any light on the Setup tab (kept hidden if it is renamed on the panel).
 
@@ -66,8 +65,7 @@ The plugin does as little as possible. Everything it can change, and what has to
 
 From the Home app it only switches lights and sets their brightness. From the plugin's settings page it
 writes only these settings, and only when you press Apply: a switch's two motion thresholds and status
-light brightness, the lowest and highest dim level of a light (**experimental**: not tried on real lights
-yet, so change one light at a time), and on a panel its motion thresholds, screen brightness and volumes.
+light brightness, the lowest and highest dim level of a light, and on a panel its motion thresholds, screen brightness and volumes.
 Each change is read back and put back if it didn't take. It never writes load type, reboot, firmware,
 Wi-Fi or wiring settings: those can damage LED drivers or the dimmer, or break the mesh, and the code
 refuses them. The panel agent refuses anything but this short list.
@@ -123,7 +121,7 @@ the **Setup** tab says so and shows the command to update its service (see *The 
 
 Open the plugin's settings in the Homebridge UI. They have five tabs, all following Homebridge's
 light or dark theme: **Setup** (the guided steps below), **Sensors & tuning**, **Rules** (motion
-lighting, experimental), **Details** (read only) and **Settings** (every setting, in the
+lighting), **Details** (read only) and **Settings** (every setting, in the
 usual form). The page opens on **Setup** until something is set up, then on **Settings**. The
 **Setup** tab does *The radio helper*, *The keys file* and *The panel agent* (below) for you, without a terminal apart from one command to
 copy for the radio service:
@@ -259,7 +257,7 @@ seen, so they would ignore the plugin until it counts past them. The file:
 | `iv_index` | The mesh's current IV index |
 | `devices` | The switches: `address`, `name` (in the Brilliant app) and `role` (`light` or `companion`). Optional: without it, list the lights in the settings. |
 
-### The panel agent (experimental, once per panel)
+### The panel agent (once per panel)
 
 A panel's own wired lights aren't on the mesh, so the plugin reaches them through a small agent
 installed on the panel. It talks to the panel's internal message bus the way Brilliant's own
@@ -342,7 +340,7 @@ storage folder until you delete them.
 | `mesh.logSensorLevels` | `false` | Tuning aid: logs each motion sensor's level and thresholds to `sensor-levels.csv` (see "Tuning the motion sensors"). |
 | `mesh.address` | `32513` (0x7F01) | Advanced: the plugin's own address on the mesh. Must not be used by any switch, panel or other tool. |
 | `mesh.radioSocket` | `/run/brilliant-mesh/radio.sock` | Advanced: where the radio helper listens. |
-| `panels.enabled` | `false` | Turns the panels on (experimental). |
+| `panels.enabled` | `false` | Turns the panels on. |
 | `panels.devices` | none | Each panel: `name`, `id` (optional: the name the panel first had; the Setup tab fills it in when you rename a panel, so its lights and motion sensor keep their place in Home), `host` (its address), `port` (default 38765), `token` (from the install script), `motion` (show the panel's motion sensor; default off) and `hide` (the panel's lights to leave out of Home, such as a load with nothing connected: each entry is the panel's id for the light, which the Setup tab fills in and which survives a rename on the panel, or its name as the panel gives it; compared without case). |
 
 A panel entry looks like this:
@@ -358,13 +356,13 @@ A panel entry looks like this:
 }
 ```
 
-### Dim levels (experimental)
+### Dim levels
 
 The **Sensors & tuning** tab also lists each light's **Lowest level** and **Highest level** (each 0 to 1000; the lowest must stay below the highest)
 in the panels' own units (1000 = 100 %). There is one row per light, named as the plugin names it (the name in
 Home), with the switches that control it listed underneath ("Switches: ..."). The range belongs to the light, so
 a companion switch has no row of its own: its light's row changes it. A switch whose light the panels don't hold
-under its name gets a row that says so. Nothing here has been tried on real lights yet, so change one light at a time. The plugin checks
+under its name gets a row that says so. The plugin checks
 the numbers, reads them back and puts the old ones back if they didn't take; a value outside the range is
 refused without writing anything.
 
@@ -450,10 +448,10 @@ never read above the threshold for motion marked (a level can rise above it and 
 two readings a second apart). The level is the switch's property `0x0b`, taken to be its motion level (its values move
 as someone walks past). Turn the setting off when you're done.
 
-## Motion rules (experimental)
+## Motion rules
 
 Switch a light on when a motion sensor sees someone, and off after a quiet time, all inside the
-plugin. In the settings, turn on **Motion rules (experimental)** and add a rule per light: its
+plugin. In the settings, turn on **Motion rules** and add a rule per light: its
 sensors, when (always, sunset to sunrise, sunrise to sunset, or between two times), brightness, and the quiet time.
 Nothing happens until you do, and a light someone switched on by hand is left alone. Turn Brilliant's
 own motion lighting off for those lights first. Start with one light. Rules you save take effect

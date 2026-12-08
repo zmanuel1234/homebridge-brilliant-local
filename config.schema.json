@@ -182,7 +182,7 @@
         }
       },
       "motionRules": {
-        "title": "Motion rules (experimental)",
+        "title": "Motion rules",
         "description": "Switch a light on when a motion sensor sees someone, and off after a quiet time. Off until you turn it on and add a rule. Turn Brilliant's own motion lighting off for these lights first, or both will switch them. How it works and what it promises: https://github.com/zmanuel1234/homebridge-brilliant-local/blob/main/docs/motion-rules.md",
         "type": "object",
         "additionalProperties": false,
@@ -315,8 +315,8 @@
         }
       },
       "panels": {
-        "title": "Panels (experimental)",
-        "description": "Each panel's own wired lights, through an agent installed on the panel (experimental).",
+        "title": "Panels",
+        "description": "Each panel's own wired lights, through an agent installed on the panel.",
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -327,7 +327,7 @@
             "default": false
           },
           "updateMeshLights": {
-            "title": "Keep the panels in step with the switches (experimental)",
+            "title": "Keep the panels in step with the switches",
             "description": "After the plugin dims or switches a light from Home, also write the light's state into each panel's own record, so the panel screens and the Brilliant app show the change. What you change on the Sensors & tuning tab (motion thresholds, status light, dim levels) is copied to the panels too. Off by default. The panel agent must be installed again (Setup tab) to support it; problems are written to the Homebridge log.",
             "type": "boolean",
             "default": false
@@ -516,7 +516,7 @@
     },
     {
       "type": "fieldset",
-      "title": "Motion rules (experimental)",
+      "title": "Motion rules",
       "items": [
         "motionRules.enabled",
         {
@@ -587,7 +587,7 @@
     },
     {
       "type": "fieldset",
-      "title": "Panels (experimental)",
+      "title": "Panels",
       "items": [
         "panels.enabled",
         {
