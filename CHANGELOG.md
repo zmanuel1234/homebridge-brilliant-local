@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.104 - 2026-12-07
+
+- **Rules tab follows the Brilliant app.** The panels are now read again every few seconds while the Rules tab is open too (it was only the Details tab). Turning Brilliant's own motion lighting off in the app now clears the amber "still on" badge on the rule card by itself, without a visit to the Details tab.
+
 ## 0.2.0-beta.103 - 2026-12-07
 
 - **Rule status wording.** The "Last:" line on a rule card now says it was decided with the settings of that moment, so it no longer looks wrong after you change a time (it kept saying "5 min" after the rule was changed to 3).
