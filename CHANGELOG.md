@@ -4,6 +4,7 @@
 
 - The motion rules code no longer has a field named `env`, which Homebridge's automatic check took for access to environment files. No change in behaviour.
 - The backup tool no longer reads its passphrase from the `BRILLIANT_BACKUP_PASSPHRASE` environment variable. It asks for it (hidden on a terminal), or reads it from piped input, as before.
+- The settings page no longer falls back to `/var/lib/homebridge` when Homebridge doesn't tell it where its storage folder is: it says so and does nothing.
 
 ## 0.2.0 - 2026-12-08
 
