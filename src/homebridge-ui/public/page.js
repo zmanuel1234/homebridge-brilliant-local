@@ -1650,7 +1650,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
       err.textContent = bad;
       if (!bad) apply(input.value.trim());
     });
-    return el('div', { class: 'bl-field' }, el('label', { class: 'form-label small mb-1', text: label }), input, help ? el('div', { class: 'form-text', text: help }) : null, err);
+    return el('div', { class: 'bl-field' }, label ? el('label', { class: 'form-label small mb-1', text: label }) : null, input, help ? el('div', { class: 'form-text', text: help }) : null, err);
   }
   // Which lights' cards are open, and which of their lines are being changed, by the light's name (places in the list shift).
   // Kept only while this page is open: the page stores nothing in the browser.
