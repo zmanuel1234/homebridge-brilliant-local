@@ -489,6 +489,16 @@
       el('div', { class: 'form-check m-0' }, wordTick, el('label', { class: 'form-check-label', for: 'bl-word-on', text: 'Add a word to the names' })),
       wordBox,
       el('span', { class: 'small bl-muted', text: 'For example Test: "Hallway Light Test", "Hallway Living Motion Test". Untick to go back to the plain names (the word is kept). Changing it renames the accessories in Home, so leave it off normally. Names you type below are kept as typed.' })));
+    const resetNote = el('span', { class: 'small bl-muted' });
+    const resetBtn = el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: "Use the plugin's names for everything" });
+    resetBtn.addEventListener('click', async () => {
+      resetBtn.disabled = true;
+      resetNote.textContent = 'Sending…';
+      const answer = await ask('/reset-names');
+      resetNote.textContent = answer.ok ? 'Sent. Every tile takes the name in the table below within a few seconds (Home may need a reopen to show it). This also replaces names you typed in the Home app.' : (answer.message || 'It could not be sent.');
+      setTimeout(() => { resetBtn.disabled = false; }, 4000);
+    });
+    box.append(el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-2' }, resetBtn, resetNote));
     box.append(el('p', { class: 'bl-muted mb-1', text: 'Each switch with a light becomes a dimmable light in Home. Companions (extra switches for a light on another switch) never get a light of their own, but their motion sensor can be shown. These are the starting names; a name you change in the Home app is kept there.' }));
 
     const table = el('table', { class: 'table table-sm align-middle mb-0' });

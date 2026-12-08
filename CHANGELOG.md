@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.109 - 2026-12-07
+
+- **Old names in Home and the Controller.** The plugin now remembers every name it has given a tile (the last 20), so a name of its own from several renames ago (for example from the days of the "Test" word) follows the next rename instead of being kept as if you had typed it in the Home app. For tiles already stuck on an old name there is a button on the Setup tab, step 3: **Use the plugin's names for everything**. It makes every tile take the name in the table within a few seconds, replacing names typed in the Home app too. The page leaves a small request file and the plugin takes it; there is no setting to turn off afterwards.
+
 ## 0.2.0-beta.108 - 2026-12-07
 
 - **No more "experimental" labels.** The motion rules, the panels, the panel agent, the dim levels and keeping the panels in step are no longer marked experimental, on the settings page, in the settings form (the section titles are now "Motion rules", "Panels" and "Keep the panels in step with the switches"), in the log, in the README and in the docs. The README link to the Motion rules section is now `#motion-rules`. The settings keys are unchanged. Older changelog entries keep their wording.

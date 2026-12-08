@@ -331,6 +331,8 @@ storage folder until you delete them.
 | `nameSuffix` | empty | (Setup tab, step 3.) A word added after the names taken from the keys file and the panels' motion sensors ("Test": "Hallway Light Test", "Hallway Light Motion Test"). Names typed in the settings are kept as typed. The panels' own lights are not affected. |
 | `mesh.mirrorCompanions` | `true` | A companion's two motion thresholds follow those of the switch with the light it forwards to (the one that owns the light): changed on the Sensors & tuning tab they are applied to the companions too, and the hourly check puts a companion right when it differs. |
 | `nameSuffixOn` | `true` | (Setup tab, step 3.) Untick to add nothing while keeping the word in `nameSuffix` for later. |
+
+A name you give a tile in the Home app is kept, and a name the plugin gave earlier follows a rename. If a tile still shows an old name (in the Controller app, say), press **Use the plugin's names for everything** on the Setup tab (step 3): every tile takes the name in that table within a few seconds, replacing names you typed in the Home app. It is a one-off: there is no setting to turn off.
 | `mesh.hide` | none | Mesh addresses of switches to leave out of Home entirely (light and motion sensor). |
 | `mesh.lights` | none | `address` (1–32767) and `name`: renames that switch's light, or adds a switch the keys file doesn't list as a dimmable light. |
 | `mesh.motionSensors` | none | `address` and an optional `name`: adds a switch's motion sensor. Without a name it is called the light's name with "Motion" after it (the switch's name in the Brilliant app for a companion). |

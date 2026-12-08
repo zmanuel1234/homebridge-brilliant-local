@@ -925,3 +925,9 @@ test('rules page: a "Test this rule" button asks the plugin to switch the rule\'
   assert.match(page, /'Test this rule'/);
   assert.match(page, /ask\('\/rules-test'/);
 });
+
+test('setup page: a button asks the plugin to use its own names for everything', () => {
+  const page = readFileSync(new URL('../src/homebridge-ui/public/page.js', import.meta.url), 'utf8');
+  assert.match(page, /Use the plugin's names for everything/);
+  assert.match(page, /ask\('\/reset-names'\)/);
+});

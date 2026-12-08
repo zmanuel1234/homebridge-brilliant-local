@@ -15,6 +15,7 @@ import { DETAILS_FILE, DETAILS_REQUEST_FILE, type DetailsState } from '../detail
 import { isPanelKey, panelValueProblem } from '../panelCopies.js';
 import { PANEL_SELF_FILE, PANEL_SELF_REQUEST_FILE, panelLoadProblem, panelSelfProblem, parseWas, type PanelSelfState } from '../panelSelf.js';
 import { RULES_FILE, RULES_TEST_FILE, type RulesState } from '../rules/state.js';
+import { RESET_NAMES_FILE } from '../names.js';
 import { TUNING_FILE, TUNING_REQUEST_FILE, tuningProblem, type TuningState } from '../tuning.js';
 import { LIMITS_FOLDER, REQUEST_FILE, STATE_FILE, limitsProblem, postRequest, type LimitsState } from '../limits.js';
 import { PLATFORM_NAME } from '../settings.js';
@@ -536,6 +537,18 @@ export class SetupRoutes {
       // not written yet
     }
     return { ok: true, message: '', state };
+  }
+
+  /** "Use the plugin's names for everything": asks the plugin to put its names on every tile (a file it takes within a couple of seconds). */
+  resetNames(): Answer {
+    try {
+      const file = join(this.d.storagePath, LIMITS_FOLDER, RESET_NAMES_FILE);
+      const id = randomUUID();
+      postRequest(file, JSON.stringify({ id, at: Date.now() }));
+      return { ok: true, message: '', id };
+    } catch (err) {
+      return fail(err);
+    }
   }
 
   /** "Test this rule": asks the plugin to switch these lights on as if motion was seen (a file it takes within a second). */
