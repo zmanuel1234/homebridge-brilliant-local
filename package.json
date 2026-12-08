@@ -34,7 +34,7 @@
     "tools/panel-name.py",
     "tools/panel-all-settings.py",
     "tools/install-radio-service.sh",
-    "scripts/install-panel-agent.sh",
+    "tools/install-panel-agent.sh",
     "tools/replug-usb-bluetooth.sh",
     "tools/brilliant-calibrate.py",
     "config.schema.json",

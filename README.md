@@ -267,7 +267,7 @@ services do.
   the emailed password), then on the Homebridge computer, as Homebridge's user:
 
   ```
-  cd /var/lib/homebridge/node_modules/homebridge-brilliant-local/scripts
+  cd /var/lib/homebridge/node_modules/homebridge-brilliant-local/tools
   ./install-panel-agent.sh 192.0.2.10
   ```
 
