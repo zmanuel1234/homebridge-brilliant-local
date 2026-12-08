@@ -86,9 +86,9 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     public readonly api: API,
     private readonly overrides: MeshLinkOverrides = {},
   ) {
-    const { settings, errors } = parseSettings(config as Record<string, unknown>);
+    const { settings, errors } = parseSettings((config ?? {}) as Record<string, unknown>);
     this.settings = settings;
-    this.rawConfig = config as Record<string, unknown>;
+    this.rawConfig = (config ?? {}) as Record<string, unknown>;
     for (const error of errors) this.log.error(`Settings: ${error}`);
 
     this.api.on('didFinishLaunching', () => {
