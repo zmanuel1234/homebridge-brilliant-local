@@ -1,3 +1,4 @@
+import { REQUEST_MAX_AGE_MS } from '../limits.js';
 import type { LightMotionEntry } from '../panels/client.js';
 
 // What the settings page's Rules tab shows. Like the other tabs, the page's server and the plugin
@@ -23,4 +24,25 @@ export interface RulesState {
   problems: string[];
   /** Where sunset and sunrise come from, in words (null when no rule uses them). */
   sun: string | null;
+}
+
+/** The page's "Test this rule" button leaves this file; the plugin takes it within a second. */
+export const RULES_TEST_FILE = 'rules-test-request.json';
+const TEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The lights (mesh addresses) a test request names, or null when the text isn't a fresh, plain request. */
+export function parseRulesTestRequest(text: string, now: number): { id: string; lights: number[] } | null {
+  let r: unknown;
+  try {
+    r = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof r !== 'object' || r === null) return null;
+  const o = r as Record<string, unknown>;
+  if (typeof o.id !== 'string' || !TEST_ID.test(o.id)) return null;
+  if (typeof o.at !== 'number' || !Number.isFinite(o.at) || now - o.at > REQUEST_MAX_AGE_MS || o.at - now > 5000) return null;
+  if (!Array.isArray(o.lights) || o.lights.length === 0 || o.lights.length > 32) return null;
+  if (!o.lights.every((l) => typeof l === 'number' && Number.isInteger(l) && l >= 0 && l <= 0xffff)) return null;
+  return { id: o.id, lights: [...new Set(o.lights as number[])] };
 }

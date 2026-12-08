@@ -14,7 +14,7 @@ import type { BluetoothAdapter } from '../config.js';
 import { DETAILS_FILE, DETAILS_REQUEST_FILE, type DetailsState } from '../details.js';
 import { isPanelKey, panelValueProblem } from '../panelCopies.js';
 import { PANEL_SELF_FILE, PANEL_SELF_REQUEST_FILE, panelLoadProblem, panelSelfProblem, parseWas, type PanelSelfState } from '../panelSelf.js';
-import { RULES_FILE, type RulesState } from '../rules/state.js';
+import { RULES_FILE, RULES_TEST_FILE, type RulesState } from '../rules/state.js';
 import { TUNING_FILE, TUNING_REQUEST_FILE, tuningProblem, type TuningState } from '../tuning.js';
 import { LIMITS_FOLDER, REQUEST_FILE, STATE_FILE, limitsProblem, postRequest, type LimitsState } from '../limits.js';
 import { PLATFORM_NAME } from '../settings.js';
@@ -536,6 +536,21 @@ export class SetupRoutes {
       // not written yet
     }
     return { ok: true, message: '', state };
+  }
+
+  /** "Test this rule": asks the plugin to switch these lights on as if motion was seen (a file it takes within a second). */
+  rulesTest(body?: Body): Answer {
+    try {
+      const raw = body?.lights;
+      const lights = Array.isArray(raw) ? raw.filter((l): l is number => typeof l === 'number' && Number.isInteger(l) && l >= 0 && l <= 0xffff) : [];
+      if (!lights.length || lights.length > 32) throw new Error('no light to test');
+      const file = join(this.d.storagePath, LIMITS_FOLDER, RULES_TEST_FILE);
+      const id = randomUUID();
+      postRequest(file, JSON.stringify({ id, at: Date.now(), lights }));
+      return { ok: true, message: '', id };
+    } catch (err) {
+      return fail(err);
+    }
   }
 
   /** The Tuning tab's switches as the plugin last read them (null: it hasn't yet). */

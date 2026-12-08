@@ -782,3 +782,75 @@ test('rules: a light that was on already, or is switched off by hand while dimme
   await flush();
   assert.equal(f.commands.at(-1), 'off 1', 'no known brightness to come back to: straight off');
 });
+
+test('rules: "Test this rule" acts as if motion was seen, whichever sensor, with the line that fits now', async () => {
+  const f = fake();
+  const night: Profile = { name: 'night', sensors: [10, 11], when: { kind: 'clock', from: '22:00', to: '06:00' }, brightness: 50 };
+  const rules = new MotionRules(f.env, [rule({ profiles: [night, { ...always, sensors: [10] }] })]);
+  rules.onLightState(1, false);
+  f.clock.minutes = 12 * 60;
+  assert.match(rules.test(1), /switching on at 100 %/, 'the daytime line, though the sensor is none of the test\'s business');
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100']);
+  rules.onLightState(1, true);
+  advance(f, 301 * SEC);
+  rules.tick();
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100', 'off 1'], 'and the quiet time switches it off again');
+  rules.onLightState(1, false);
+  f.clock.minutes = 23 * 60;
+  rules.test(1);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 50', 'the night line at night');
+});
+
+test('rules: "Test this rule" says so when no line fits, when the light is on, and for a vacancy rule', async () => {
+  const f = fake();
+  const day: Profile = { name: 'day', sensors: [10], when: { kind: 'clock', from: '08:00', to: '22:00' }, brightness: 100 };
+  const rules = new MotionRules(f.env, [rule({ profiles: [day] }), rule({ light: 2, name: 'Vac', mode: 'vacancy' })]);
+  rules.onLightState(1, false);
+  rules.onLightState(2, false);
+  f.clock.minutes = 3 * 60;
+  assert.match(rules.test(1), /no line fits/);
+  assert.match(rules.test(2), /nothing to test/);
+  assert.match(rules.test(99), /no rule/);
+  await flush();
+  assert.deepEqual(f.commands, [], 'nothing switched');
+  f.clock.minutes = 12 * 60;
+  rules.onLightState(1, true);
+  assert.match(rules.test(1), /already on/);
+  await flush();
+  assert.deepEqual(f.commands, []);
+  assert.match(rules.status()[0].lastDecision ?? '', /test: it is already on/);
+});
+
+test('rules: "Test this rule" on a preview rule really switches the light on, and off after the quiet time, and then the preview switches nothing again', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ preview: true })]);
+  rules.test(1);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100'], 'a real command, though the rule is a preview');
+  advance(f, 301 * SEC);
+  rules.tick();
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100', 'off 1'], 'and the real switch off');
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100', 'off 1'], 'a walk past is a preview again');
+  assert.match(rules.status()[0].lastDecision ?? '', /would have switched on/);
+});
+
+test('rules: a failed test switch-on leaves a preview rule a preview', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ preview: true })], { retryPausesMs: [] });
+  f.failNext.count = 5;
+  rules.test(1);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100']);
+  f.failNext.count = 0;
+  advance(f, 700 * SEC);
+  rules.onMotion(10);
+  rules.tick();
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100'], 'no real command after the failure');
+});

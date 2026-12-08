@@ -139,6 +139,8 @@ interface LightState {
   level: number | null;
   /** Set while the light is dimmed before going off: when that began. */
   dimmedAt: number | null;
+  /** The "Test this rule" button switched a light of a preview rule for real: what follows (the switch off) is real too, until it is off. */
+  testReal: boolean;
 }
 
 /** How many decisions a light remembers for the page. */
@@ -228,6 +230,7 @@ export class MotionRules {
           lastSensor: null,
           level: null,
           dimmedAt: null,
+          testReal: false,
         };
         this.states.set(rule.light, state);
         if (old && wasPreview !== isPreview) this.note(state, `${this.clock(this.env.now())} ${isPreview ? 'now a preview: nothing is switched' : 'now live: it switches the light'}`);
@@ -264,6 +267,42 @@ export class MotionRules {
     const profile = rule.profiles.find((p) => p.sensors.includes(sensor) && this.profileActive(p, now));
     if (!profile) return;
     this.fire(this.command(rule, state, true, profile.brightness, `motion at ${this.sensorLabel(sensor)}, profile "${profile.name}"`));
+  }
+
+  /**
+   * "Test this rule", as in Home's "Test this automation": acts as if motion was seen now, from whichever sensor.
+   * The first line that fits the time and day decides the brightness, whatever sensors it lists. The light is
+   * really switched on, even for a rule that is only a preview, and the rule's own quiet time then switches it
+   * off again. Returns what it did, in words (the same words go to the light's status on the page).
+   */
+  test(light: number): string {
+    if (this.stopped) return 'the plugin is stopping';
+    const rule = this.rules.get(light);
+    const state = this.states.get(light);
+    if (!rule || !state) return 'no rule for this light is running: save the settings first';
+    const now = this.env.now();
+    const say = (text: string): string => {
+      this.note(state, `${this.clock(now)} test: ${text}`);
+      return text;
+    };
+    if (rule.mode === 'vacancy') {
+      if (state.on === true) {
+        state.lastMotion = now;
+        return say('motion counted: the quiet time starts again');
+      }
+      return say("a vacancy rule never switches the light on, so there is nothing to test: turn it on yourself, then walk past");
+    }
+    const profile = rule.profiles.find((p) => this.profileActive(p, now));
+    if (!profile) return say('no line fits the time and day right now, so motion would do nothing');
+    state.lastMotion = now;
+    state.lastSensor = null;
+    state.hold = profileHoldMs(profile);
+    state.blocked = false;
+    if (state.busy) return say('the light is being switched: try again in a moment');
+    if (state.on === true && rule.preview !== true) return say(`it is already on: motion counted, the quiet time starts again`);
+    if (rule.preview === true) state.testReal = true;
+    this.fire(this.command(rule, state, true, profile.brightness, `test, as if motion was seen, line "${profile.name}"`));
+    return `switching on at ${profile.brightness} %, line "${profile.name}"`;
   }
 
   /** What a light reports (on or off), whoever caused it, including the echo of the rules' own commands. */
@@ -433,7 +472,7 @@ export class MotionRules {
 
   private async command(rule: LightRule, state: LightState, on: boolean, brightness: number, why: string, dimming = false): Promise<void> {
     brightness = Number.isFinite(brightness) ? Math.min(100, Math.max(1, Math.round(brightness))) : 100;
-    if (rule.preview === true) {
+    if (rule.preview === true && !state.testReal) {
       // Decided as for a live rule, but nothing is sent: the light keeps its own state, and the rule keeps its own pretend one.
       const at = this.env.now();
       state.on = on;
@@ -458,7 +497,7 @@ export class MotionRules {
           error = new Error('the plugin is stopping');
           break;
         }
-        if (this.states.get(rule.light) !== state || this.rules.get(rule.light)?.preview === true) {
+        if (this.states.get(rule.light) !== state || (this.rules.get(rule.light)?.preview === true && !state.testReal)) {
           // The rules changed while this waited (the rule was removed or became a preview): nothing more is sent.
           state.expected = null;
           return;
@@ -490,6 +529,7 @@ export class MotionRules {
       }
       state.on = on;
       state.origin = on ? 'rule' : null;
+      if (!on) state.testReal = false; // a test's light is off again: the preview goes back to switching nothing
       if (on && !dimming) state.onSince = now;
       this.track(state, on, brightness, dimming, now);
       this.note(state, `${this.clock(now)} ${dimming ? `dimmed to ${brightness} %` : `switched ${on ? `on at ${brightness} %` : 'off'}`}: ${why}`);
@@ -499,6 +539,7 @@ export class MotionRules {
       return;
     }
     state.expected = null;
+    if (on && !dimming) state.testReal = false; // the test's switch-on failed: nothing is left for the preview to switch off
     if (this.stopped) return;
     state.streak++;
     state.retryAt = now + this.opts.backoffMs[Math.min(state.streak, this.opts.backoffMs.length) - 1];

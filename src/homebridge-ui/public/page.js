@@ -1837,6 +1837,21 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     showActivity(activity, r);
     ruleActivityEls.set(i, activity);
     card.append(activity);
+    // Test this rule, as in Home: act as if motion was seen now. The plugin runs the rule as last saved.
+    const testAddresses = [r.light, ...(Array.isArray(r.alsoLights) ? r.alsoLights : [])].map((n) => findLight(String(n === undefined ? '' : n))).filter(Boolean).map((l) => l.address);
+    if (testAddresses.length && r.mode !== 'vacancy') {
+      const testNote = el('span', { class: 'small bl-muted' });
+      const testBtn = el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'Test this rule' });
+      testBtn.addEventListener('click', async () => {
+        testBtn.disabled = true;
+        testNote.textContent = 'Sending…';
+        const answer = await ask('/rules-test', { lights: [...new Set(testAddresses)] });
+        testNote.textContent = answer.ok ? 'Sent. The light switches on in a moment; see the status line above.' : (answer.message || 'It could not be sent.');
+        setTimeout(() => { testBtn.disabled = false; }, 4000);
+      });
+      card.append(el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mt-3' }, testBtn, testNote));
+      card.append(el('div', { class: 'small bl-muted mt-1', text: 'Switches the light on now, at the brightness of the line that fits this time and day, as if motion was seen. It really switches the light even in Test mode, and goes off by itself after the quiet time. It uses the rule as last saved.' }));
+    }
     // More options, closed by default.
     const never = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-rule-never-' + i });
     never.checked = r.mode === 'onOnly';

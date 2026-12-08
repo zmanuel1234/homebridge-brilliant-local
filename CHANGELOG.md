@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.107 - 2026-12-07
+
+- **Test this rule.** A button on each rule card (open it with Edit), like "Test this automation" in Home: it switches the rule's light on now, at the brightness of the line that fits this time and day, as if motion was seen from any sensor; the quiet time then switches it off again. It works on a rule in Test mode too (it really switches the light), and uses the rule as last saved. The page leaves a small request file and the plugin takes it within a second.
+
 ## 0.2.0-beta.106 - 2026-12-07
 
 - **Settings page: no gap after a short number box.** "Turn it off after [ ] minutes with no motion" left a wide gap between the box and the word "minutes", because every field kept a minimum width wider than the box. Short number boxes now take only their own width.
