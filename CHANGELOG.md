@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.112 - 2026-12-08
+
+- **Panel agent: a switch setting that doesn't take is put back.** If a motion threshold, status light or dim level written through a panel did not read back as the new value, the agent now writes the old value back and says so, as it already did for the panel's own settings. Reinstall the agents (Setup tab) to get this.
+
 ## 0.2.0-beta.111 - 2026-12-08
 
 - **Less wear on the Raspberry Pi's SD card.** The Details readings file is written only when a reading changed (and once every 30 minutes otherwise), instead of on every refresh while the Details or Rules tab was open.

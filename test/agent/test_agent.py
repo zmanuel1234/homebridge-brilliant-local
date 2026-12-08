@@ -499,6 +499,19 @@ class MeshConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, 'kept 20'):
             await self.bus.mesh_config('Stairs Light Downstairs', 'motionLow', 25)
 
+    async def test_a_change_that_shows_another_value_is_put_back(self):
+        real_set = self.bus._obs.request_set_variables_in_peripheral
+        seen = []
+
+        async def odd(pid, values, device_id=None):
+            seen.append(dict(values))
+            # the panel stores 99 for the new value, the real one for the put-back
+            return await real_set(pid, {k: ('99' if v == '25' else v) for k, v in values.items()}, device_id=device_id)
+        self.bus._obs.request_set_variables_in_peripheral = odd
+        with self.assertRaisesRegex(RuntimeError, 'old value \\(20\\) was put back'):
+            await self.bus.mesh_config('Stairs Light Downstairs', 'motionLow', 25)
+        self.assertEqual([w['motion_low_threshold'] for w in seen], ['25', '20'])
+
     async def test_dimming_by_switch_name_finds_the_light_by_id(self):
         await self.bus.mesh_set('Anything', {'on': '1', 'intensity': '300'}, 'Stairs Light Downstairs')
         self.assertEqual(bus_stub.STATE.writes[-1][:2], ('00000000000000000000000001000001', {'on': '1', 'intensity': '300'}))
