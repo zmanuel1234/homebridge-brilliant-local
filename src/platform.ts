@@ -14,7 +14,8 @@ import { DeviceDetails } from './details.js';
 import { DeviceTuning } from './tuning.js';
 import { PanelSelf } from './panelSelf.js';
 import { PanelCopies } from './panelCopies.js';
-import { LIMITS_FOLDER } from './limits.js';
+import { LIMITS_FOLDER, takeRequestText } from './limits.js';
+import { RESET_NAMES_FILE, parseResetNamesRequest, resetNames } from './names.js';
 import type { PanelSettings } from './config.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
 
@@ -72,6 +73,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private readonly meshQueues: MeshQueue[] = [];
   private stopped = false;
   private refreshTimer: NodeJS.Timeout | undefined;
+  private namesTimer: NodeJS.Timeout | undefined;
   private copies: PanelCopies | null = null;
   private readonly panelLights = new Map<string, PanelLight>();
   private readonly panelMotion = new Map<string, PanelMotion>();
@@ -257,6 +259,25 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       }
       this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, stale);
     }
+    this.watchNameReset();
+  }
+
+  /** The settings page's "Use the plugin's names for everything": every tile takes the name the plugin gives it, even one chosen in Home. */
+  private watchNameReset(): void {
+    if (this.namesTimer) return;
+    const file = join(this.api.user.storagePath(), LIMITS_FOLDER, RESET_NAMES_FILE);
+    this.namesTimer = setInterval(() => {
+      try {
+        const text = takeRequestText(file);
+        if (text === null || !parseResetNamesRequest(text, Date.now())) return;
+        let changed = 0;
+        for (const accessory of this.accessories.values()) changed += resetNames(this.api, accessory);
+        this.log.info(`Names: ${changed} tile(s) took the plugin's name again${changed ? ' (Home may need a moment, or a reopen, to show them)' : ''}.`);
+      } catch (err) {
+        this.log.debug(`Names: ${(err as Error).message}`);
+      }
+    }, 2000);
+    this.namesTimer.unref?.();
   }
 
   /** A cached accessory with nothing behind it: every read in Home answers "No Response". */
@@ -297,7 +318,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     wanted.add(uuid);
     const cached = this.accessories.get(uuid) as PlatformAccessory<MeshAccessoryContext> | undefined;
     if (cached) {
-      cached.context = { ...context, givenName: (cached.context as { givenName?: string }).givenName } as MeshAccessoryContext;
+      const old = cached.context as { givenName?: string; givenNames?: string[] };
+      cached.context = { ...context, givenName: old.givenName, givenNames: old.givenNames } as MeshAccessoryContext;
       if (cached.displayName !== context.name) cached.updateDisplayName(context.name);
       this.api.updatePlatformAccessories([cached]);
       return cached;
@@ -517,6 +539,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       }
     };
     if (this.refreshTimer) clearInterval(this.refreshTimer);
+    if (this.namesTimer) clearInterval(this.namesTimer);
     each(() => this.liveRules?.stop());
     each(() => this.rules?.stop());
     each(() => this.details?.stop());

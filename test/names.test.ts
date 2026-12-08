@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as hap from '@homebridge/hap-nodejs';
 import type { API, PlatformAccessory } from 'homebridge';
-import { keepOrUpdate, nameService } from '../src/names.js';
+import { keepOrUpdate, nameService, parseResetNamesRequest, resetNames } from '../src/names.js';
 
 test('keepOrUpdate: ours on first use; the Home app\'s name after; an earlier name of ours is brought up to date', () => {
   assert.equal(keepOrUpdate(undefined, 'Hallway'), 'Hallway');
@@ -46,4 +46,39 @@ test('nameService: a name chosen in the Home app is kept, through restarts and r
   assert.equal(t.configured(), 'Staircase');
   nameService(t.api, t.accessory, t.service, 'Stairs Lamp'); // renamed in the Brilliant app
   assert.equal(t.configured(), 'Staircase');
+});
+
+test('nameService: a name the plugin gave several renames ago still follows the next rename', () => {
+  const t = tile();
+  nameService(t.api, t.accessory, t.service, 'Corridor Switch Test');
+  nameService(t.api, t.accessory, t.service, 'Hallway Corridor Light Test');
+  t.service.getCharacteristic(hap.Characteristic.ConfiguredName).updateValue('Corridor Switch Test'); // Home still holds an older name of ours
+  nameService(t.api, t.accessory, t.service, 'Hallway Corridor Light');
+  assert.equal(t.configured(), 'Hallway Corridor Light');
+  assert.deepEqual((t.accessory.context as { givenNames?: string[] }).givenNames, ['Corridor Switch Test', 'Hallway Corridor Light Test', 'Hallway Corridor Light']);
+});
+
+test('nameService: only the last 20 names are kept', () => {
+  const t = tile();
+  for (let i = 0; i < 30; i++) nameService(t.api, t.accessory, t.service, `Name ${i}`);
+  assert.equal((t.accessory.context as { givenNames?: string[] }).givenNames?.length, 20);
+});
+
+test('resetNames: a tile takes the plugin\'s name again, even one chosen in the Home app', () => {
+  const t = tile();
+  const services = [t.service];
+  (t.accessory as unknown as { services: unknown[] }).services = services;
+  nameService(t.api, t.accessory, t.service, 'Hallway Corridor Light');
+  t.service.getCharacteristic(hap.Characteristic.ConfiguredName).updateValue('Staircase');
+  assert.equal(resetNames(t.api, t.accessory), 1);
+  assert.equal(t.configured(), 'Hallway Corridor Light');
+  assert.equal(resetNames(t.api, t.accessory), 0, 'nothing left to change');
+});
+
+test('parseResetNamesRequest: only a fresh, plain request counts', () => {
+  const now = Date.now();
+  assert.equal(parseResetNamesRequest(JSON.stringify({ id: 'a-1', at: now }), now), true);
+  assert.equal(parseResetNamesRequest(JSON.stringify({ id: 'a-1', at: now - 120_000 }), now), false);
+  assert.equal(parseResetNamesRequest(JSON.stringify({ id: 'a b', at: now }), now), false);
+  assert.equal(parseResetNamesRequest('nope', now), false);
 });
