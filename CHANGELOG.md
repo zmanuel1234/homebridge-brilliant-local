@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2 - 2026-12-09
+
+- The Rules tab's "On which days?" now offers **Weekdays** (Monday to Friday) and **Weekends** (Saturday and Sunday) next to Every day and Pick the days. Your settings are unchanged: the choices write the same list of days as before.
+
 ## 0.2.1 - 2026-12-08
 
 - The motion rules code no longer has a field named `env`, which Homebridge's automatic check took for access to environment files. No change in behaviour.
