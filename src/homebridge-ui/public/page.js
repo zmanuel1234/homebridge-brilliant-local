@@ -1939,12 +1939,13 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     when.value = p.when || 'always';
     when.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'when', when.value)));
     const fields = el('div', { class: 'd-flex flex-wrap align-items-start gap-3 mb-2' }, field('When?', when));
-    const someDays = Array.isArray(p.days) && p.days.length > 0;
-    const dayMode = el('select', { class: 'form-select form-select-sm bl-auto', 'aria-label': 'On which days?' }, el('option', { value: 'all', text: 'Every day' }), el('option', { value: 'some', text: 'Only some days' }));
-    dayMode.value = someDays ? 'some' : 'all';
-    dayMode.addEventListener('change', () => mutate((c) => edits.setProfileDays(c, i, j, dayMode.value === 'some' ? [1, 2, 3, 4, 5] : [])));
+    const dayKey = Array.isArray(p.days) ? [...p.days].sort((a, b) => a - b).join(',') : '';
+    const dayChoice = !dayKey || p.days.length >= 7 ? 'all' : dayKey === '1,2,3,4,5' ? 'weekdays' : dayKey === '0,6' ? 'weekends' : 'some';
+    const dayMode = el('select', { class: 'form-select form-select-sm bl-auto', 'aria-label': 'On which days?' }, el('option', { value: 'all', text: 'Every day' }), el('option', { value: 'weekdays', text: 'Weekdays (Mon to Fri)' }), el('option', { value: 'weekends', text: 'Weekends (Sat and Sun)' }), el('option', { value: 'some', text: 'Pick the days' }));
+    dayMode.value = dayChoice;
+    dayMode.addEventListener('change', () => mutate((c) => edits.setProfileDays(c, i, j, dayMode.value === 'weekdays' ? [1, 2, 3, 4, 5] : dayMode.value === 'weekends' ? [0, 6] : dayMode.value === 'some' ? [1, 2, 3, 4, 5, 6] : [])));
     fields.append(field('On which days?', dayMode));
-    if (someDays) {
+    if (dayChoice === 'some') {
       const row = el('div', { class: 'd-flex flex-wrap gap-2 w-100', role: 'group', 'aria-label': 'Days' });
       DAY_NAMES.forEach((name, d) => {
         const cb = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-day-' + id + '-' + d });
