@@ -358,7 +358,7 @@
     if (days.length === 0 || days.length >= 7) delete p.days;
     else p.days = days;
   }
-  /** "Only some days" with nothing picked yet is kept as a day so the choice shows: the profile starts as weekdays. */
+  /** "Pick the days" starts as Monday to Saturday so the day boxes show; the Weekdays and Weekends choices set Monday to Friday and Saturday and Sunday. */
   function setProfileDays(config, i, j, days) {
     var p = profileAt(config, i, j);
     if (!days || days.length === 0 || days.length >= 7) delete p.days;
