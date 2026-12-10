@@ -19,7 +19,8 @@ interface Tally {
   packets: number;
   rssiSum: number;
   decoded: number;
-  bySource: Map<number, number>;
+  /** Decoded messages by sender (mesh address), then by the time-to-live they carried. */
+  bySource: Map<number, Map<number, number>>;
 }
 
 export interface AddressRow {
@@ -29,11 +30,16 @@ export interface AddressRow {
   avgRssi: number;
   /** Messages that decrypted with the keys; 0 means the address isn't on this mesh. */
   decoded: number;
-  /** The mesh address that sent most of the decoded messages, and how many of them did (0..1). */
+  /** The switch (mesh address) whose own, not repeated, messages this address mostly sends; null if none is clear. */
   source: number | null;
+  /** How much of this address's direct messages from listed switches are that switch's (0..1). */
   share: number;
+  /** Direct (not repeated) messages from listed switches behind that share. */
+  direct: number;
   /** The switch name for that source, if the keys file lists it. */
   name: string | null;
+  /** The busiest sender heard from this address when no listed switch is clear (the controller's own commands, say). */
+  other: number | null;
 }
 
 export class AddressMap {
@@ -60,17 +66,54 @@ export class AddressMap {
     const n = decodeNetworkPdu(this.creds, p.pdu);
     if (n) {
       t.decoded += 1;
-      t.bySource.set(n.src, (t.bySource.get(n.src) ?? 0) + 1);
+      let ttls = t.bySource.get(n.src);
+      if (!ttls) {
+        if (t.bySource.size >= 64) return;
+        ttls = new Map();
+        t.bySource.set(n.src, ttls);
+      }
+      ttls.set(n.ttl, (ttls.get(n.ttl) ?? 0) + 1);
     }
   }
 
+  /**
+   * A repeater advertises other switches' messages from its own address, but every repeat has one
+   * less time-to-live than the original. So the messages a sender sent itself are the ones that
+   * carry the highest TTL ever heard from it; an address is named after the listed switch whose
+   * own messages it mostly sends.
+   */
   rows(devices: readonly DiscoveredSwitch[]): AddressRow[] {
     const names = new Map(devices.map((d) => [d.address, d.switchName ?? d.name] as const));
+    const listed = (src: number) => names.size === 0 || names.has(src);
+    const originalTtl = new Map<number, number>();
+    for (const t of this.tallies.values()) {
+      for (const [src, ttls] of t.bySource) {
+        for (const ttl of ttls.keys()) if (ttl > (originalTtl.get(src) ?? -1)) originalTtl.set(src, ttl);
+      }
+    }
     const rows: AddressRow[] = [];
     for (const [addr, t] of this.tallies) {
+      const direct = new Map<number, number>();
+      let directTotal = 0;
+      let other: number | null = null;
+      let otherCount = 0;
+      for (const [src, ttls] of t.bySource) {
+        let all = 0;
+        for (const n of ttls.values()) all += n;
+        if (all > otherCount) {
+          otherCount = all;
+          other = src;
+        }
+        if (!listed(src)) continue;
+        const own = ttls.get(originalTtl.get(src) ?? -1) ?? 0;
+        if (own > 0) {
+          direct.set(src, own);
+          directTotal += own;
+        }
+      }
       let source: number | null = null;
       let top = 0;
-      for (const [src, n] of t.bySource) {
+      for (const [src, n] of direct) {
         if (n > top) {
           top = n;
           source = src;
@@ -82,8 +125,10 @@ export class AddressMap {
         avgRssi: Math.round(t.rssiSum / t.packets),
         decoded: t.decoded,
         source,
-        share: t.decoded ? top / t.decoded : 0,
+        share: directTotal ? top / directTotal : 0,
+        direct: directTotal,
         name: source === null ? null : (names.get(source) ?? null),
+        other,
       });
     }
     // Strongest first, like the survey on the stick.
@@ -100,19 +145,21 @@ export function formatReport(rows: readonly AddressRow[], seconds: number, witho
   out.push('');
   for (const r of rows) {
     const signal = `avg ${String(r.avgRssi).padStart(4)} dBm  ${String(r.packets).padStart(4)} packets`;
-    if (r.source === null) {
+    if (r.decoded === 0) {
       out.push(`  ${r.addr}  ${signal}  not on your mesh (nothing decoded with your keys)`);
-      continue;
+    } else if (r.source === null) {
+      const o = r.other === null ? '' : ` (mostly ${hex4(r.other)}, a sender that isn't a listed switch)`;
+      out.push(`  ${r.addr}  ${signal}  no switch's own messages heard${o}: use the lights more, or it's a repeater only`);
+    } else {
+      const who = r.name ? `${r.name} [${hex4(r.source)}]` : `${hex4(r.source)} (not in the keys file's list)`;
+      const note = r.direct < 3 ? '  FEW: too few of its own messages to be sure' : r.share < 0.6 ? '  MIXED: not clearly one switch' : '';
+      out.push(`  ${r.addr}  ${signal}  ${who}, ${Math.round(r.share * 100)}% of ${r.direct} own messages${note}`);
     }
-    const who = r.name ? `${r.name} [${hex4(r.source)}]` : `${hex4(r.source)} (not in the keys file's list)`;
-    const share = `${Math.round(r.share * 100)}% of ${r.decoded}`;
-    const note = r.share < 0.6 ? '  MIXED: a repeater, or too few messages to tell' : '';
-    out.push(`  ${r.addr}  ${signal}  ${who}, ${share}${note}`);
   }
   if (withoutAddress > 0 && rows.length === 0) {
     out.push('The radio helper sent no addresses. Update the plugin and re-run the radio service install command, then try again.');
   }
   out.push('');
-  out.push('A switch that repeats another one\'s messages also advertises them from its own address, so trust a name only when its share is high.');
+  out.push("A switch also repeats other switches' messages from its own address, so only a switch's own messages (the highest hop count) are used to name it.");
   return out.join('\n');
 }
