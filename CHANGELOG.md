@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3 - 2026-12-10
+
+- The radio helper now reports which Bluetooth address each mesh message was advertised from (re-run the radio service install command to get it). The plugin ignores it.
+- New read-only tool `dist/meshAddressMapCli.js` names those Bluetooth addresses after your switches, so another listener (an ESP32, a phone app) can be matched to them. See Troubleshooting in the README.
+
 ## 0.2.2 - 2026-12-09
 
 - The Rules tab's "On which days?" now offers **Weekdays** (Monday to Friday) and **Weekends** (Saturday and Sunday) next to Every day and Pick the days. Your settings are unchanged: the choices write the same list of days as before.
