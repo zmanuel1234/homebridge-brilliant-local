@@ -16,44 +16,64 @@ const switches: DiscoveredSwitch[] = [
   { address: 0x0011, name: 'Hall', switchName: 'Hall switch', role: 'light' },
 ];
 
-/** A message as a switch with this mesh address would send it (the access payload is opaque here). */
-function from(c: MeshCredentials, src: number, seq: number): Buffer {
-  return encodeAccessMessage(c, Buffer.from('8201', 'hex'), { src, dst: 0x0022, ttl: 7, seq })[0]!;
+/** A message as a switch with this mesh address would send it (the access payload is opaque here); ttl 7 = its own, less = a repeat. */
+function from(c: MeshCredentials, src: number, seq: number, ttl = 7): Buffer {
+  return encodeAccessMessage(c, Buffer.from('8201', 'hex'), { src, dst: 0x0022, ttl, seq })[0]!;
 }
 
-test('an address is named after the switch most of its messages come from', () => {
+test('an address is named after the switch whose own messages it sends', () => {
   const map = new AddressMap(creds);
   for (let i = 0; i < 5; i++) map.add({ pdu: from(creds, 0x0010, 100 + i), rssi: -70, addr: 'AA:00:00:00:00:01' });
-  for (let i = 0; i < 3; i++) map.add({ pdu: from(creds, 0x0011, 200 + i), rssi: -80, addr: 'AA:00:00:00:00:02' });
+  for (let i = 0; i < 4; i++) map.add({ pdu: from(creds, 0x0011, 200 + i), rssi: -80, addr: 'AA:00:00:00:00:02' });
   const rows = map.rows(switches);
-  assert.equal(rows.length, 2);
   assert.deepEqual(rows.map((r) => [r.addr, r.name, r.share, r.packets, r.avgRssi]), [
     ['AA:00:00:00:00:01', 'Kitchen', 1, 5, -70],
-    ['AA:00:00:00:00:02', 'Hall switch', 1, 3, -80],
+    ['AA:00:00:00:00:02', 'Hall switch', 1, 4, -80],
   ]);
 });
 
-test('a repeater shows a mixed share, and the majority still wins', () => {
+test('a repeater is named after its own switch, not the ones it repeats', () => {
   const map = new AddressMap(creds);
-  for (let i = 0; i < 3; i++) map.add({ pdu: from(creds, 0x0010, 10 + i), rssi: -60, addr: 'AA:00:00:00:00:01' });
-  map.add({ pdu: from(creds, 0x0011, 50), rssi: -60, addr: 'AA:00:00:00:00:01' });
-  const [row] = map.rows(switches);
-  assert.equal(row?.name, 'Kitchen');
-  assert.equal(row?.share, 0.75);
-  assert.match(formatReport(map.rows(switches), 60, 0), /75% of 4/);
-  const tie = new AddressMap(creds);
-  tie.add({ pdu: from(creds, 0x0010, 1), rssi: -60, addr: 'AA:00:00:00:00:01' });
-  tie.add({ pdu: from(creds, 0x0011, 2), rssi: -60, addr: 'AA:00:00:00:00:01' });
-  assert.match(formatReport(tie.rows(switches), 60, 0), /MIXED/);
+  // Kitchen's own messages (ttl 7) and the repeats of Hall's (ttl 6) all come from the same address ...
+  for (let i = 0; i < 4; i++) map.add({ pdu: from(creds, 0x0010, 10 + i), rssi: -60, addr: 'AA:00:00:00:00:01' });
+  for (let i = 0; i < 10; i++) map.add({ pdu: from(creds, 0x0011, 50 + i, 6), rssi: -60, addr: 'AA:00:00:00:00:01' });
+  // ... and Hall's own messages come from its own address.
+  for (let i = 0; i < 4; i++) map.add({ pdu: from(creds, 0x0011, 70 + i), rssi: -70, addr: 'AA:00:00:00:00:02' });
+  const byAddr = new Map(map.rows(switches).map((r) => [r.addr, r] as const));
+  assert.equal(byAddr.get('AA:00:00:00:00:01')?.name, 'Kitchen');
+  assert.equal(byAddr.get('AA:00:00:00:00:01')?.share, 1);
+  assert.equal(byAddr.get('AA:00:00:00:00:02')?.name, 'Hall switch');
 });
 
-test('a neighbour\'s mesh is listed as not ours; an unlisted source shows its mesh address', () => {
+test('a sender that is not a listed switch (the controller) never names an address', () => {
+  const map = new AddressMap(creds);
+  for (let i = 0; i < 6; i++) map.add({ pdu: from(creds, 0x7f01, i), rssi: -70, addr: 'AA:00:00:00:00:03' });
+  const [row] = map.rows(switches);
+  assert.equal(row?.source, null);
+  assert.equal(row?.other, 0x7f01);
+  assert.match(formatReport(map.rows(switches), 60, 0), /no switch's own messages heard \(mostly 0x7F01, a sender that isn't a listed switch\)/);
+});
+
+test('few own messages are flagged, and two switches sharing an address are mixed', () => {
+  const few = new AddressMap(creds);
+  few.add({ pdu: from(creds, 0x0010, 1), rssi: -60, addr: 'AA:00:00:00:00:01' });
+  assert.match(formatReport(few.rows(switches), 60, 0), /FEW/);
+  const mixed = new AddressMap(creds);
+  for (let i = 0; i < 3; i++) mixed.add({ pdu: from(creds, 0x0010, 1 + i), rssi: -60, addr: 'AA:00:00:00:00:01' });
+  for (let i = 0; i < 3; i++) mixed.add({ pdu: from(creds, 0x0011, 9 + i), rssi: -60, addr: 'AA:00:00:00:00:01' });
+  assert.match(formatReport(mixed.rows(switches), 60, 0), /MIXED/);
+});
+
+test("a neighbour's mesh is listed as not ours", () => {
   const map = new AddressMap(creds);
   map.add({ pdu: from(other, 0x0010, 1), rssi: -90, addr: 'BB:00:00:00:00:01' });
-  map.add({ pdu: from(creds, 0x0abc, 1), rssi: -50, addr: 'AA:00:00:00:00:09' });
-  const text = formatReport(map.rows(switches), 30, 0);
-  assert.match(text, /BB:00:00:00:00:01 .*not on your mesh/);
-  assert.match(text, /AA:00:00:00:00:09 .*0x0ABC \(not in the keys file's list\)/);
+  assert.match(formatReport(map.rows(switches), 30, 0), /BB:00:00:00:00:01 .*not on your mesh/);
+});
+
+test('a keys file without a device list names sources by their mesh address', () => {
+  const map = new AddressMap(creds);
+  for (let i = 0; i < 4; i++) map.add({ pdu: from(creds, 0x0abc, i), rssi: -50, addr: 'AA:00:00:00:00:09' });
+  assert.match(formatReport(map.rows([]), 30, 0), /AA:00:00:00:00:09 .*0x0ABC \(not in the keys file's list\)/);
 });
 
 test('packets without an address are counted, and the report says what to update', () => {

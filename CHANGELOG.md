@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4 - 2026-12-10
+
+- The address-map tool (`dist/meshAddressMapCli.js`) now names a Bluetooth address after the switch whose *own* messages it sends. Switches repeat each other's messages from their own addresses, which made every address look mixed; a repeat always carries one hop less than the original, so only the highest-hop messages of each switch count. The plugin's own commands (the controller) and unlisted senders no longer count towards a name.
+
 ## 0.2.3 - 2026-12-10
 
 - The radio helper now reports which Bluetooth address each mesh message was advertised from (re-run the radio service install command to get it). The plugin ignores it.
