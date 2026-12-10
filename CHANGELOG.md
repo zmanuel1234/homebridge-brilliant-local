@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 - 2026-12-10
 
 - The radio helper now reports which Bluetooth address each mesh message was advertised from (re-run the radio service install command to get it). The plugin ignores it.
 - New read-only tool `dist/meshAddressMapCli.js` names those Bluetooth addresses after your switches, so another listener (an ESP32, a phone app) can be matched to them. See Troubleshooting in the README.
