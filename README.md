@@ -542,6 +542,7 @@ Home app so each light appears once.
 | A panel's lights are **No Response** | The log says why: "nothing is listening" (agent not installed or not running: install it again), "refused the token" (the token in the settings), or a timeout (the panel's address, or a port the panel's firewall blocks: keep a port above 32767, like the default 38765) |
 | A motion sensor never triggers | In Brilliant, a switch only reports motion when its motion controls a light: in the Brilliant app, set that switch's motion to turn on a light, then set up a panel again with "Read my switches" ticked |
 | Slow lights, sensors that don't trigger | Turn on debug for the plugin's child bridge. "Mesh timing" lines show each try of each command (waiting, on air, the switch's reply or none); "Mesh heard" lines show every message from the switches with its signal strength (above about -80 dBm is good); "Home asked" and the lines after it show the whole delay; "Told Home" lines show when Home heard about a change |
+| Which Bluetooth address is which switch | Run `node /var/lib/homebridge/node_modules/homebridge-brilliant-local/dist/meshAddressMapCli.js --minutes 5` on the Homebridge computer while you use some lights. It only listens (no keys are shown) and names each address after the switch whose messages it sends; a low share means a repeater. Needs the radio service re-installed once after updating, so the helper reports addresses |
 
 ## Updates and compatibility
 

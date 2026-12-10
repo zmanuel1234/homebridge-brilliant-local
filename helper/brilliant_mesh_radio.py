@@ -68,8 +68,13 @@ def ad_structures(data):
         i += 1 + data[i]
 
 
-def mesh_pdus_in_event(packet):
-    """(pdu, rssi) for every mesh message in an LE advertising report event packet."""
+def address_text(raw):
+    """A Bluetooth address from its six bytes on the air (least significant first), as AA:BB:CC:DD:EE:FF."""
+    return ':'.join('%02X' % b for b in reversed(bytes(raw)))
+
+
+def mesh_reports_in_event(packet):
+    """(pdu, rssi, sender address) for every mesh message in an LE advertising report event packet."""
     if len(packet) < 5 or packet[0] != PKT_EVENT or packet[1] != EV_LE_META:
         return []
     sub, b = packet[3], packet[4:]
@@ -79,21 +84,28 @@ def mesh_pdus_in_event(packet):
             i = 1
             for _ in range(b[0]):
                 dl = b[i + 8]
+                addr = address_text(b[i + 2:i + 8]) if i + 8 <= len(b) else None
                 data = b[i + 9:i + 9 + dl]
                 rssi = struct.unpack('b', b[i + 9 + dl:i + 10 + dl])[0] if i + 10 + dl <= len(b) else 0
-                found += [(ad[1:], rssi) for ad in ad_structures(data) if ad and ad[0] == MESH_MESSAGE_AD]
+                found += [(ad[1:], rssi, addr) for ad in ad_structures(data) if ad and ad[0] == MESH_MESSAGE_AD]
                 i += 10 + dl
         elif sub == LE_EXT_ADV_REPORT:
             i = 1
             for _ in range(b[0]):
                 dl = b[i + 23]
+                addr = address_text(b[i + 3:i + 9])
                 rssi = struct.unpack('b', b[i + 13:i + 14])[0]
                 data = b[i + 24:i + 24 + dl]
-                found += [(ad[1:], rssi) for ad in ad_structures(data) if ad and ad[0] == MESH_MESSAGE_AD]
+                found += [(ad[1:], rssi, addr) for ad in ad_structures(data) if ad and ad[0] == MESH_MESSAGE_AD]
                 i += 24 + dl
     except (IndexError, struct.error):
         return found
-    return [(pdu, rssi) for pdu, rssi in found if 14 <= len(pdu) <= 29]
+    return [(pdu, rssi, addr) for pdu, rssi, addr in found if 14 <= len(pdu) <= 29]
+
+
+def mesh_pdus_in_event(packet):
+    """(pdu, rssi) for every mesh message in an LE advertising report event packet."""
+    return [(pdu, rssi) for pdu, rssi, _ in mesh_reports_in_event(packet)]
 
 
 def is_advertising_report(packet):
@@ -213,7 +225,7 @@ class Radio:
         self.interval_units = max(0x20, min(0x4000, round(interval_ms / 0.625)))
         self.advertise_s = advertise_ms / 1000.0
         self.results = queue.Queue()
-        self.on_pdu = lambda pdu, rssi: None
+        self.on_pdu = lambda pdu, rssi, addr=None: None
         self.last_report = time.monotonic()
         self.lock = threading.Lock()  # one HCI command at a time
         # A whole send, or a whole re-setup, at a time: re-applying the settings turns advertising
@@ -246,8 +258,8 @@ class Radio:
                 self.results.put(r)
             elif is_advertising_report(p):
                 self.last_report = time.monotonic()
-                for pdu, rssi in mesh_pdus_in_event(p):
-                    self.on_pdu(pdu, rssi)
+                for pdu, rssi, addr in mesh_reports_in_event(p):
+                    self.on_pdu(pdu, rssi, addr)
 
     def command(self, ocf, params=b'', timeout=1.0):
         """Sends an LE command and returns its status (0 = OK), or None without an answer."""
@@ -358,7 +370,7 @@ class Server:
         except OSError:
             pass
 
-    def heard(self, pdu, rssi):
+    def heard(self, pdu, rssi, addr=None):
         # Every advertisement is heard several times (3 channels, repeats): pass each PDU on once.
         now = time.monotonic()
         if now - self.recent.get(pdu, -10) < 2:
@@ -366,7 +378,10 @@ class Server:
         self.recent[pdu] = now
         if len(self.recent) > 500:
             self.recent = {k: t for k, t in self.recent.items() if now - t < 2}
-        self.broadcast({'ev': 'rx', 'pdu': pdu.hex(), 'rssi': rssi})
+        event = {'ev': 'rx', 'pdu': pdu.hex(), 'rssi': rssi}
+        if addr:
+            event['addr'] = addr  # who advertised it first (a relay's own address for a repeated message)
+        self.broadcast(event)
 
     def sender(self):
         while True:

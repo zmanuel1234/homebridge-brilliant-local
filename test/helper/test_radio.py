@@ -16,13 +16,13 @@ import brilliant_mesh_radio as r  # noqa: E402
 PDU = bytes.fromhex('68eca487516765b5e5bfdacbaf6cb7fb6bff871f035444ce83a670df')  # 28 bytes
 
 
-def legacy_report(data, rssi=-70):
-    report = bytes([1, 0x03, 0x00]) + bytes(6) + bytes([len(data)]) + data + struct.pack('b', rssi)
+def legacy_report(data, rssi=-70, addr=bytes(6)):
+    report = bytes([1, 0x03, 0x00]) + addr + bytes([len(data)]) + data + struct.pack('b', rssi)
     return bytes([r.PKT_EVENT, r.EV_LE_META, len(report) + 1, r.LE_ADV_REPORT]) + report
 
 
-def extended_report(data, rssi=-80):
-    one = struct.pack('<HB6sBBBbbHB6sB', 0x0010, 0, bytes(6), 1, 0, 0xFF, 127, rssi, 0, 0, bytes(6), len(data)) + data
+def extended_report(data, rssi=-80, addr=bytes(6)):
+    one = struct.pack('<HB6sBBBbbHB6sB', 0x0010, 0, addr, 1, 0, 0xFF, 127, rssi, 0, 0, bytes(6), len(data)) + data
     report = bytes([1]) + one
     return bytes([r.PKT_EVENT, r.EV_LE_META, len(report) + 1, r.LE_EXT_ADV_REPORT]) + report
 
@@ -48,6 +48,12 @@ class Packets(unittest.TestCase):
         other = bytes([2, 0x01, 0x06])  # a flags AD structure first
         self.assertEqual(r.mesh_pdus_in_event(legacy_report(other + mesh_ad(PDU), -71)), [(PDU, -71)])
         self.assertEqual(r.mesh_pdus_in_event(extended_report(mesh_ad(PDU), -85)), [(PDU, -85)])
+
+    def test_the_sender_address_comes_with_each_message(self):
+        on_air = bytes([0xFF, 0xEE, 0xDD, 0xCC, 0xBB, 0xAA])  # least significant byte first
+        self.assertEqual(r.mesh_reports_in_event(legacy_report(mesh_ad(PDU), -71, on_air)), [(PDU, -71, 'AA:BB:CC:DD:EE:FF')])
+        self.assertEqual(r.mesh_reports_in_event(extended_report(mesh_ad(PDU), -85, on_air)), [(PDU, -85, 'AA:BB:CC:DD:EE:FF')])
+        self.assertEqual(r.mesh_pdus_in_event(legacy_report(mesh_ad(PDU), -71, on_air)), [(PDU, -71)])
 
     def test_other_advertisements_and_garbage_are_ignored(self):
         self.assertEqual(r.mesh_pdus_in_event(legacy_report(bytes([3, 0x2B, 1, 2]))), [])  # a mesh beacon
@@ -104,7 +110,7 @@ class EndToEnd(unittest.TestCase):
         self.client.sendall(json.dumps({'op': 'send', 'id': 7, 'pdu': PDU.hex()}).encode() + b'\n')
         got = [self.line(), self.line()]
         self.assertIn({'ev': 'sent', 'id': 7, 'ok': True}, got)
-        self.assertIn({'ev': 'rx', 'pdu': PDU.hex(), 'rssi': -60}, got)
+        self.assertIn({'ev': 'rx', 'pdu': PDU.hex(), 'rssi': -60, 'addr': '00:00:00:00:00:00'}, got)
         opcodes = [op for op, _ in self.controller.commands]
         self.assertIn(r.le_opcode(r.OCF_SET_SCAN_ENABLE), opcodes)
         self.assertEqual(opcodes[-3:], [r.le_opcode(r.OCF_SET_ADV_DATA), r.le_opcode(r.OCF_SET_ADV_ENABLE), r.le_opcode(r.OCF_SET_ADV_ENABLE)])
@@ -119,6 +125,11 @@ class EndToEnd(unittest.TestCase):
         self.client.settimeout(0.3)
         with self.assertRaises(socket.timeout):
             self.line()
+
+    def test_the_sender_address_is_passed_on_when_known(self):
+        self.line()
+        self.server.heard(PDU, -70, 'AA:BB:CC:DD:EE:FF')
+        self.assertEqual(self.line(), {'ev': 'rx', 'pdu': PDU.hex(), 'rssi': -70, 'addr': 'AA:BB:CC:DD:EE:FF'})
 
     def test_malformed_requests_are_answered_not_fatal(self):
         self.line()

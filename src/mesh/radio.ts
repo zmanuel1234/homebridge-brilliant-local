@@ -4,7 +4,9 @@
 //
 // Protocol: one JSON object per line over a unix socket.
 //   helper → plugin  {"ev":"hello","version":1}                    on connect
-//                    {"ev":"rx","pdu":"<hex>","rssi":-80}            a mesh PDU heard (AD type 0x2A)
+//                    {"ev":"rx","pdu":"<hex>","rssi":-80,"addr":"AA:BB:CC:DD:EE:FF"}
+//                                                                    a mesh PDU heard (AD type 0x2A); addr = who advertised it
+//                                                                    (optional: helpers before 0.2.3 leave it out)
 //                    {"ev":"sent","id":7,"ok":true}                  a send finished ("error" when not ok)
 //                    {"ev":"error","message":"…"}                    a radio problem worth logging
 //   plugin → helper  {"op":"send","id":7,"pdu":"<hex>"}             advertise one PDU
