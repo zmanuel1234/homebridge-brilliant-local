@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // Names the Bluetooth addresses the mesh radio hears, on the Pi, next to Homebridge's storage folder.
-//   node dist/meshAddressMapCli.js [--minutes N] [--keys FILE] [--socket PATH]
+//   node dist/meshAddressMapCli.js [--minutes N] [--keys FILE] [--socket PATH] [--save] [--names FILE]
+// --save keeps the names it is sure about in a private file (default: next to the keys file) for meshSurveyNamesCli.js.
 // It only listens to the radio helper (read-only, like the plugin does); the keys are read from the
 // keys file and never printed.
+import { dirname, join } from 'node:path';
 import { createConnection } from 'node:net';
 
 import { AddressMap, formatReport } from './meshAddressMap.js';
+import { reliableNames, saveNames } from './meshSurveyNames.js';
 import { loadKeysFile } from './mesh/keys.js';
 import { MeshCredentials } from './mesh/pdu.js';
 import { RADIO_PROTOCOL_VERSION } from './mesh/radio.js';
@@ -17,8 +20,8 @@ const DEFAULT_SOCKET = '/run/brilliant-mesh/radio.sock';
 const say = (text: string): void => void process.stdout.write(`${text}\n`);
 const complain = (text: string): void => void process.stderr.write(`${text}\n`);
 
-function parseArgs(argv: string[]): { minutes: number; keys: string; socket: string } {
-  const opts = { minutes: 5, keys: DEFAULT_KEYS, socket: DEFAULT_SOCKET };
+function parseArgs(argv: string[]): { minutes: number; keys: string; socket: string; save: boolean; names: string | null } {
+  const opts = { minutes: 5, keys: DEFAULT_KEYS, socket: DEFAULT_SOCKET, save: false, names: null as string | null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const value = argv[i + 1];
@@ -30,11 +33,16 @@ function parseArgs(argv: string[]): { minutes: number; keys: string; socket: str
     } else if (a === '--keys' && value !== undefined) {
       opts.keys = value;
       i++;
+    } else if (a === '--save') {
+      opts.save = true;
+    } else if (a === '--names' && value !== undefined) {
+      opts.names = value;
+      i++;
     } else if (a === '--socket' && value !== undefined) {
       opts.socket = value;
       i++;
     } else {
-      throw new Error(`unknown or incomplete option ${String(a)}\nusage: node dist/meshAddressMapCli.js [--minutes N] [--keys FILE] [--socket PATH]`);
+      throw new Error(`unknown or incomplete option ${String(a)}\nusage: node dist/meshAddressMapCli.js [--minutes N] [--keys FILE] [--socket PATH] [--save] [--names FILE]`);
     }
   }
   return opts;
@@ -58,10 +66,23 @@ function main(): void {
   const map = new AddressMap(new MeshCredentials(loaded.keys));
   const started = Date.now();
   let finished = false;
-  const finish = (code: number): void => {
+  const finish = (exit: number): void => {
+    let code = exit;
     if (finished) return;
     finished = true;
-    say(formatReport(map.rows(loaded.devices), (Date.now() - started) / 1000, map.withoutAddress));
+    const rows = map.rows(loaded.devices);
+    say(formatReport(rows, (Date.now() - started) / 1000, map.withoutAddress));
+    if (opts.save) {
+      const path = opts.names ?? join(dirname(opts.keys), 'address-names.json');
+      const found = reliableNames(rows);
+      try {
+        const { total, added } = saveNames(path, found);
+        say(`\nSaved ${found.size} reliable names (${added} new or changed) to ${path}: ${total} in all. Not saved: addresses with a low share or under 5 own messages; run again while using those lights.`);
+      } catch (err) {
+        complain(`could not save the names to ${path}: ${(err as NodeJS.ErrnoException).code ?? 'error'}`);
+        code = 1;
+      }
+    }
     process.exit(code);
   };
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.5 - 2026-12-10
+
+- `meshAddressMapCli.js --save` keeps the names it is sure about (80% of at least 5 own messages) in a private file, `address-names.json`, next to the keys file (readable by its owner only; later runs add to it).
+- New `meshSurveyNamesCli.js`: paste an ESP32 survey stick's report lines (or pipe them) and it prints them with switch names, per survey, strongest first, and lists the switches that were not heard.
+
 ## 0.2.4 - 2026-12-10
 
 - The address-map tool (`dist/meshAddressMapCli.js`) now names a Bluetooth address after the switch whose *own* messages it sends. Switches repeat each other's messages from their own addresses, which made every address look mixed; a repeat always carries one hop less than the original, so only the highest-hop messages of each switch count. The plugin's own commands (the controller) and unlisted senders no longer count towards a name.
