@@ -52,6 +52,9 @@ On the Rules tab, open a rule (its Edit button) and press **Test this rule**, as
 - If a light's state isn't known yet, the rules don't touch it.
 - A light that someone switched on (wall switch, Home app, Siri, a scene or automation, the panel, the
   Brilliant app) is left alone and is never switched off by the rules, unless you ask for that.
+- A light the rules think is on is asked for its state when motion is seen (at most every 30 seconds)
+  and just before it would be switched off, because a switch-off message can be lost on the mesh.
+  A light found off is treated as switched off by hand.
 - After you switch a light off by hand, the rules don't switch it back on until the area has been
   quiet for the quiet time (or, if you set **keep it off for N minutes**, for those N minutes from
   the switch-off). A light you just turned off doesn't come back as you walk away.

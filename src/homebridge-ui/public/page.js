@@ -1730,9 +1730,17 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     if (r.mode === 'vacancy') return [whenWords(p, j === 0), (names.length ? ': motion from ' + joinOr(names) + ' keeps the light on.' : ': no sensor chosen yet (pick at least one).') + own];
     return [whenWords(p, j === 0), (names.length ? ': when ' + joinOr(names) + ' sees motion, turn on at ' : ': no sensor chosen yet (pick at least one); it would turn on at ') + (p.brightness === undefined ? 100 : p.brightness) + ' % brightness.' + own];
   }
-  const offWords = (r) => (r.mode === 'onOnly'
-    ? 'This rule never turns the light off.'
-    : 'Turn it off after ' + minutesText(ruleHold(r)) + ' with no motion.' + (r.dimPercent !== undefined && r.dimPercent !== '' ? ' It dims to ' + r.dimPercent + ' % for ' + (r.dimSeconds === undefined || r.dimSeconds === '' ? 30 : r.dimSeconds) + ' seconds first.' : ''));
+  // Every rule about switching the light off, in plain words (the card's last line).
+  const offWords = (r) => {
+    const parts = [];
+    if (r.mode === 'onOnly') parts.push('This rule never turns the light off.');
+    else {
+      parts.push('Turn it off after ' + minutesText(ruleHold(r)) + ' with no motion.' + (r.dimPercent !== undefined && r.dimPercent !== '' ? ' It dims to ' + r.dimPercent + ' % for ' + (r.dimSeconds === undefined || r.dimSeconds === '' ? 30 : r.dimSeconds) + ' seconds first.' : ''));
+      if (r.mode !== 'vacancy') parts.push(r.offAfterManual === true ? 'A light you switched on yourself is turned off the same way.' : 'A light you switched on yourself stays on.');
+    }
+    if (r.mode !== 'vacancy') parts.push('If you switch it off yourself, it stays off ' + (r.stayOffMinutes !== undefined && r.stayOffMinutes !== '' ? 'for ' + minutesText(Number(r.stayOffMinutes)) + ', whatever the motion.' : 'until nobody has moved for ' + minutesText(ruleHold(r)) + ' (each motion starts that again).'));
+    return parts.join(' ');
+  };
   const brilliantClash = (r) => r.preview !== true && brilliantLine(r)[1] === 'on';
   // A rule needs attention (so its card opens by itself) when it has no light yet, or is working while Brilliant's own motion lighting still switches its light.
   const needsAttention = (r) => !findLight(r.light === undefined ? '' : String(r.light)) || brilliantClash(r);
