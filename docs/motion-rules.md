@@ -22,6 +22,7 @@ For each light:
   profile can keep a stairway lit longer than the daytime one. Motion from a sensor that fits no profile
   right now only restarts the count, with the quiet time that was in force.
 - **Also switch off a light turned on by hand:** off by default.
+- **After I switch it off myself, keep it off for N minutes** (More options): after you switch a light off by hand, motion can't switch it on again for N minutes, counted from that switch-off whatever the motion does. Empty (the default): it stays off until nobody has moved for the quiet time, and every motion starts that wait again, so in a busy place it can stay off a long time.
 
 **Changing rules while the plugin runs.** When the settings are saved, the plugin notices the change in
 `config.json` within a few seconds and uses the new rules at once, with no restart. A light that keeps
@@ -52,7 +53,8 @@ On the Rules tab, open a rule (its Edit button) and press **Test this rule**, as
 - A light that someone switched on (wall switch, Home app, Siri, a scene or automation, the panel, the
   Brilliant app) is left alone and is never switched off by the rules, unless you ask for that.
 - After you switch a light off by hand, the rules don't switch it back on until the area has been
-  quiet for the quiet time. A light you just turned off doesn't come back as you walk away.
+  quiet for the quiet time (or, if you set **keep it off for N minutes**, for those N minutes from
+  the switch-off). A light you just turned off doesn't come back as you walk away.
 - The quiet time is kept between 30 seconds and 12 hours whatever the settings say, and the
   brightness between 1 and 100 %, so a typo can't make lights flap or stay on all day.
 - A command that fails is tried three times over about nine seconds, then given up. After that the

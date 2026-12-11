@@ -55,6 +55,12 @@ export interface LightRule {
   holdSeconds: number;
   /** In auto mode: also switch off a light that was turned on by hand. */
   offAfterManual: boolean;
+  /**
+   * After the light is switched off by hand, seconds before motion may switch it on again, counted from that
+   * switch-off whatever the motion does. Unset: it waits until the area has been quiet for the quiet time
+   * (every motion restarts that wait).
+   */
+  stayOffSeconds?: number;
   /** Preview only: decides and says what it would do, but switches nothing. */
   preview?: boolean;
   /** Dim before off: when the quiet time is up, go to `percent` for `seconds` first (motion then brings the light back). Only for a light the rules switched on. */
@@ -119,6 +125,8 @@ interface LightState {
   /** The quiet time (ms) set by the profile the latest matching motion fell in; null: the rule's own. */
   hold: number | null;
   blocked: boolean;
+  /** The wait (ms) of a rule with a fixed stay-off time, taken when the light was switched off; null: wait for quiet. */
+  blockFixed: number | null;
   busy: boolean;
   expected: { on: boolean; until: number } | null;
   failures: number[];
@@ -217,6 +225,7 @@ export class MotionRules {
           lastMotion: 0,
           hold: null,
           blocked: false,
+          blockFixed: null,
           busy: false,
           expected: null,
           failures: [],
@@ -332,11 +341,18 @@ export class MotionRules {
       this.note(state, `${this.clock(now)} on, not switched on by the rules: ${timesOut ? 'goes off after the quiet time' : 'left alone'}`);
     } else if (!on) {
       if (before === true) {
-        state.blocked = true; // switched off by hand: wait for the area to be quiet
+        state.blocked = true; // switched off by hand: wait for the area to be quiet (or for the fixed stay-off time)
         state.blockedAt = now;
+        const stay = this.rules.get(light)?.stayOffSeconds;
+        state.blockFixed = stay !== undefined ? stay * 1000 : null;
         state.dimmedAt = null;
         state.level = null;
-        this.note(state, `${this.clock(now)} switched off, not by the rules: waiting for ${Math.round(this.holdFor(light) / 6000) / 10} quiet minutes before motion switches it on again`);
+        this.note(
+          state,
+          state.blockFixed !== null
+            ? `${this.clock(now)} switched off, not by the rules: motion can switch it on again after ${Math.round(state.blockFixed / 6000) / 10} minutes, whatever the motion does`
+            : `${this.clock(now)} switched off, not by the rules: waiting for ${Math.round(this.holdFor(light) / 6000) / 10} quiet minutes before motion switches it on again`,
+        );
       }
       state.origin = null;
     }
@@ -350,7 +366,7 @@ export class MotionRules {
       const state = this.states.get(rule.light);
       if (!state) continue;
       const hold = state.hold ?? holdMs(rule);
-      if (state.blocked && now - Math.max(state.lastMotion, state.blockedAt) >= hold) state.blocked = false;
+      if (state.blocked && (state.blockFixed !== null ? now - state.blockedAt >= state.blockFixed : now - Math.max(state.lastMotion, state.blockedAt) >= hold)) state.blocked = false;
       if (state.on !== true || state.busy || now < state.retryAt || rule.mode === 'onOnly') continue;
       const mayTurnOff = state.origin === 'rule' || rule.mode === 'vacancy' || rule.offAfterManual;
       if (!mayTurnOff) continue;

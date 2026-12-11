@@ -1881,6 +1881,8 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     const manual = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-rule-manual-' + i });
     manual.checked = r.offAfterManual === true;
     manual.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'offAfterManual', manual.checked)));
+    const stay = el('input', { class: 'form-control form-control-sm bl-narrow', type: 'number', min: '0.5', max: '720', step: '0.5', 'aria-label': 'Minutes it stays off after I switch it off myself' });
+    stay.value = r.stayOffMinutes === undefined ? '' : String(r.stayOffMinutes);
     const brilliant = el('div');
     showBrilliant(brilliant, r);
     ruleBrilliantEls.set(i, brilliant);
@@ -1888,6 +1890,9 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
       el('summary', { class: 'small', text: 'More options' }),
       vacancy ? null : el('div', { class: 'form-check mt-2 mb-2' }, never, el('label', { class: 'form-check-label small', for: 'bl-rule-never-' + i, text: 'Never turn this light off automatically' })),
       el('div', { class: 'form-check mb-2' }, manual, el('label', { class: 'form-check-label small', for: 'bl-rule-manual-' + i, text: 'Also turn it off after I switched it on myself (wall switch, Home app or Brilliant app). Otherwise a light you switched on yourself stays on.' })),
+      vacancy ? null : el('div', { class: 'mb-2' },
+        el('div', { class: 'd-flex flex-wrap align-items-start gap-2' }, el('span', { class: 'pt-1 small', text: 'After I switch it off myself, keep it off for' }), checkedField('', stay, 'stayOffMinutes', (v) => mutate((c) => edits.setRuleField(c, i, 'stayOffMinutes', v))), el('span', { class: 'pt-1 small', text: 'minutes, whatever the motion.' })),
+        el('div', { class: 'small bl-muted', text: 'Counted from the moment you switch it off. Empty: it stays off until nobody has moved for the quiet time, and every motion starts that wait again.' })),
       brilliant,
       el('div', { class: 'd-flex flex-wrap gap-2 mt-2' },
         el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'Copy this light\'s rules to another light', onclick: () => mutate((c) => edits.duplicateRule(c, i)) }),
