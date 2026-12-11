@@ -15,6 +15,8 @@
 
 /** However the settings were edited, a quiet time is kept between these: shorter would make lights flap, longer would leave them on all day. */
 export const MIN_HOLD_SECONDS = 30;
+/** The rules ask a light for its state at most this often (ms), when they act on a light they think is on. */
+export const READ_EVERY_MS = 30_000;
 export const MAX_HOLD_SECONDS = 12 * 3600;
 
 export type TimeWindow =
@@ -78,6 +80,8 @@ export interface RulesEnv {
   isDark(ms: number): boolean | null;
   turnOn(light: number, brightness: number): Promise<void>;
   turnOff(light: number): Promise<void>;
+  /** Asks the light for its state; the answer arrives as an ordinary report (`onLightState`). Optional: without it nothing is re-read. */
+  readLight?(light: number): Promise<void>;
   sleep(ms: number): Promise<void>;
   /** A sensor's name for the log and the status, when known. */
   sensorName?(address: number): string | null;
@@ -125,6 +129,9 @@ interface LightState {
   /** The quiet time (ms) set by the profile the latest matching motion fell in; null: the rule's own. */
   hold: number | null;
   blocked: boolean;
+  /** When the rules last asked the light for its state, and whether that read is still out (a "found off" then means a missed message). */
+  lastRead: number;
+  reading: boolean;
   /** The wait (ms) of a rule with a fixed stay-off time, taken when the light was switched off; null: wait for quiet. */
   blockFixed: number | null;
   busy: boolean;
@@ -225,6 +232,8 @@ export class MotionRules {
           lastMotion: 0,
           hold: null,
           blocked: false,
+          lastRead: 0,
+          reading: false,
           blockFixed: null,
           busy: false,
           expected: null,
@@ -267,8 +276,26 @@ export class MotionRules {
       // The profile this motion falls in sets the quiet time; motion that fits no profile now only restarts the count.
       const matched = rule.profiles.find((p) => p.sensors.includes(sensor) && this.profileActive(p, now));
       if (matched) state.hold = profileHoldMs(matched);
+      this.recheck(rule, state, now);
       this.maybeSwitchOn(rule, state, sensor, now);
     }
+  }
+
+  /**
+   * A light the rules think is on may have been switched off without them hearing it (a message lost on the mesh):
+   * ask it, at most every 30 seconds. The answer arrives through `onLightState` like any report, so a light found off
+   * is treated as switched off by hand.
+   */
+  private recheck(rule: LightRule, state: LightState, now: number): boolean {
+    const read = this.host.readLight;
+    if (!read || rule.preview === true || state.on !== true || state.busy || state.reading || now - state.lastRead < READ_EVERY_MS) return false;
+    state.lastRead = now;
+    state.reading = true;
+    read.call(this.host, rule.light).then(
+      () => { state.reading = false; },
+      () => { state.reading = false; }, // no answer: what the rules believe stays
+    );
+    return true;
   }
 
   private maybeSwitchOn(rule: LightRule, state: LightState, sensor: number, now: number): void {
@@ -341,6 +368,10 @@ export class MotionRules {
       this.note(state, `${this.clock(now)} on, not switched on by the rules: ${timesOut ? 'goes off after the quiet time' : 'left alone'}`);
     } else if (!on) {
       if (before === true) {
+        if (state.reading) {
+          this.note(state, `${this.clock(now)} thought to be on, found off when its state was asked for: a message was missed`);
+          this.host.log.info(`Motion rules: "${this.rules.get(light)?.name ?? light}" was thought to be on but is off: its switch-off was not heard.`);
+        }
         state.blocked = true; // switched off by hand: wait for the area to be quiet (or for the fixed stay-off time)
         state.blockedAt = now;
         const stay = this.rules.get(light)?.stayOffSeconds;
@@ -381,6 +412,7 @@ export class MotionRules {
         continue;
       }
       if (quiet >= hold) {
+        if (this.recheck(rule, state, now)) continue; // asked first: if it is already off, nothing is sent
         const dim = rule.dim;
         if (dim && state.level !== null && dim.percent < state.level) {
           this.fire(this.command(rule, state, true, dim.percent, `no motion for ${Math.round((hold / 60000) * 10) / 10} min, dimming before it goes off`, true));

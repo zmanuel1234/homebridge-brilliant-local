@@ -905,3 +905,115 @@ test('rules: a failed test switch-on leaves a preview rule a preview', async () 
   await flush();
   assert.deepEqual(f.commands, ['on 1 100'], 'no real command after the failure');
 });
+
+// A light the rules think is on is asked for its state: a switch-off whose message was lost is found.
+function withReads(f: Fake, answer: (light: number) => Promise<void> | void) {
+  const reads: number[] = [];
+  f.env.readLight = async (light) => {
+    reads.push(light);
+    await answer(light);
+  };
+  return reads;
+}
+
+test('rules: motion at a light thought to be on asks it; a light found off counts as switched off by hand, and the stay-off time then applies', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ stayOffSeconds: 60 })]);
+  const reads = withReads(f, () => rules.onLightState(1, false)); // it was off all along: the message was missed
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true); // the rules' own on, heard
+  advance(f, 40 * SEC);
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(reads, [1]);
+  assert.equal(rules.status()[0].on, false);
+  assert.equal(rules.status()[0].waitingForQuiet, true);
+  assert.ok(rules.status()[0].activity.some((a) => /found off when its state was asked for/.test(a)), rules.status()[0].activity.join(' | '));
+  advance(f, 61 * SEC);
+  rules.tick();
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 100', 'after the stay-off time motion switches it on again');
+});
+
+test('rules: asking the light is limited to once in 30 seconds, and a read that gets no answer changes nothing', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  const reads = withReads(f, () => { throw new Error('no reply'); });
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true);
+  advance(f, 31 * SEC); // a full 30 s since the light came on is not needed: the rules have not read yet
+  rules.onMotion(10);
+  await flush();
+  advance(f, 5 * SEC);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(reads.length, 1, 'two motions 5 s apart: one read');
+  assert.equal(rules.status()[0].on, true, 'no answer: still thought to be on');
+  advance(f, 30 * SEC);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(reads.length, 2);
+});
+
+test('rules: before the quiet time switches a light off it is asked; found off, no command is sent', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  let off = true;
+  const reads = withReads(f, () => { if (off) rules.onLightState(1, false); });
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true);
+  advance(f, 301 * SEC);
+  rules.tick();
+  await flush();
+  assert.deepEqual(reads, [1]);
+  assert.equal(f.commands.filter((c) => c.startsWith('off')).length, 0, 'it was off already: nothing sent');
+  assert.equal(rules.status()[0].on, false);
+  off = false;
+});
+
+test('rules: before the quiet time switches a light off, a light that answers "on" is switched off at the next look', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  const reads = withReads(f, () => rules.onLightState(1, true));
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true);
+  advance(f, 301 * SEC);
+  rules.tick(); // asks
+  await flush();
+  assert.equal(f.commands.filter((c) => c.startsWith('off')).length, 0);
+  advance(f, 1 * SEC);
+  rules.tick(); // read recently: goes ahead
+  await flush();
+  assert.equal(reads.length, 1);
+  assert.equal(f.commands.at(-1), 'off 1');
+});
+
+test('rules: a rule in test mode and an environment that cannot read lights never ask', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ preview: true })]);
+  const reads = withReads(f, () => undefined);
+  rules.onMotion(10);
+  advance(f, 400 * SEC);
+  rules.tick();
+  await flush();
+  assert.equal(reads.length, 0);
+  const g = fake();
+  const plain = new MotionRules(g.env, [rule()]);
+  plain.onLightState(1, false);
+  plain.onMotion(10);
+  await flush();
+  plain.onLightState(1, true); // the rules' own on
+  advance(g, 400 * SEC);
+  plain.tick();
+  await flush();
+  assert.equal(g.commands.at(-1), 'off 1', 'no readLight: as before');
+});

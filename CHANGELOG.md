@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.7 - 2026-12-11
+
+- A light the rules think is on is now asked for its state when motion is seen (at most every 30 seconds per light) and just before the quiet time switches it off. If it turns out to be off, its switch-off was missed on the mesh: the rules treat it as switched off by hand (so the stay-off time applies), note it on the Rules tab and log one line, instead of ignoring motion until the next full re-read. No setting; test-mode rules never ask.
+- The Rules tab's collapsed card now states every switch-off rule: the quiet time (and dimming), whether a light you switched on yourself is switched off too, and how long a light you switched off yourself stays off.
+
 ## 0.2.6 - 2026-12-11
 
 - New rule setting, in **More options**: *After I switch it off myself, keep it off for N minutes* (`stayOffMinutes`). The wait after a hand switch-off then counts from the switch-off, and motion no longer extends it. Left empty, nothing changes: the light stays off until the area has been quiet for the quiet time, and every motion restarts that wait (in a busy hallway that could last a long time).

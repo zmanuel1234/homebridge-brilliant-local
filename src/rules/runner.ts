@@ -211,6 +211,10 @@ export class MotionRulesRunner {
         await link.client.setOnOff(light, false);
         link.onHomeChange?.(lightNames.get(light) ?? String(light), { on: false }, light);
       },
+      readLight: async (light) => {
+        this.ready();
+        await link.client.getOnOff(light);
+      },
       sleep: (ms) =>
         new Promise((resolve) => {
           const t = setTimeout(resolve, ms);
