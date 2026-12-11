@@ -300,6 +300,57 @@ test('rules: after a light is switched off by hand the rules wait for the hold t
   assert.equal(f.commands[1], 'on 1 100');
 });
 
+test('rules: with a stay-off time the wait counts from the hand switch-off, and motion does not extend it', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ stayOffSeconds: 120 })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true);
+  advance(f, 10 * SEC);
+  rules.onLightState(1, false); // switched off by hand
+  assert.equal(rules.status()[0].waitingForQuiet, true);
+  assert.match(rules.status()[0].lastDecision ?? '', /after 2 minutes, whatever the motion does/);
+  for (let i = 0; i < 3; i++) {
+    advance(f, 30 * SEC);
+    rules.onMotion(10); // someone keeps moving about
+    rules.tick();
+  }
+  await flush();
+  assert.equal(rules.status()[0].waitingForQuiet, true, '90 seconds in: still waiting');
+  assert.equal(f.commands.length, 1);
+  advance(f, 31 * SEC);
+  rules.onMotion(10); // still moving: the wait ends all the same
+  rules.tick();
+  assert.equal(rules.status()[0].waitingForQuiet, false, 'two minutes after the switch-off: over, though motion never stopped');
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands[1], 'on 1 100');
+});
+
+test('rules: a rule without a stay-off time still waits for quiet, and a new hand switch-off starts the stay-off time again', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ stayOffSeconds: 60 })]);
+  rules.onLightState(1, true);
+  advance(f, 5 * SEC);
+  rules.onLightState(1, false);
+  advance(f, 61 * SEC);
+  rules.tick();
+  assert.equal(rules.status()[0].waitingForQuiet, false);
+  rules.onLightState(1, true); // on by hand
+  advance(f, 5 * SEC);
+  rules.onLightState(1, false); // off by hand again
+  assert.equal(rules.status()[0].waitingForQuiet, true, 'a new wait');
+  advance(f, 30 * SEC);
+  rules.tick();
+  assert.equal(rules.status()[0].waitingForQuiet, true, 'half of it');
+  rules.setRules([rule()]); // the setting removed while waiting
+  advance(f, 20 * SEC);
+  rules.onMotion(10);
+  rules.tick();
+  assert.equal(rules.status()[0].waitingForQuiet, true, 'the wait that started keeps its length');
+});
+
 test('rules: the rules\' own off does not hold them back, and a light first seen off is not "switched off by hand"', async () => {
   const f = fake();
   const rules = new MotionRules(f.env, [rule()]);

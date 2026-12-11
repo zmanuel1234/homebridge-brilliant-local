@@ -35,6 +35,8 @@ export interface LightRuleSetting {
   mode: LightMode;
   holdMinutes: number;
   offAfterManual: boolean;
+  /** Minutes the light stays off after it was switched off by hand, whatever the motion; undefined: until the area has been quiet for the quiet time. */
+  stayOffMinutes?: number;
   /** Preview only: the rule says what it would do and switches nothing. */
   preview: boolean;
   profiles: ProfileSetting[];
@@ -144,6 +146,12 @@ function rule(raw: unknown, at: string, errors: string[]): LightRuleSetting | nu
     if (typeof h === 'number' && Number.isFinite(h) && h >= MIN_HOLD_MINUTES && h <= MAX_HOLD_MINUTES) holdMinutes = h;
     else errors.push(`${at}.holdMinutes must be from ${MIN_HOLD_MINUTES} to ${MAX_HOLD_MINUTES}; using ${DEFAULT_HOLD_MINUTES}`);
   }
+  let stayOffMinutes: number | undefined;
+  if (!blank(raw.stayOffMinutes)) {
+    const s = raw.stayOffMinutes;
+    if (typeof s === 'number' && Number.isFinite(s) && s >= MIN_HOLD_MINUTES && s <= MAX_HOLD_MINUTES) stayOffMinutes = s;
+    else errors.push(`${at}.stayOffMinutes must be from ${MIN_HOLD_MINUTES} to ${MAX_HOLD_MINUTES}; waiting for the quiet time instead`);
+  }
   if (raw.profiles !== undefined && !Array.isArray(raw.profiles)) {
     errors.push(`${at}.profiles must be a list`);
     return null;
@@ -180,7 +188,7 @@ function rule(raw: unknown, at: string, errors: string[]): LightRuleSetting | nu
       errors.push(`${at}.dimSeconds must be from 5 to 300; using 30`);
     }
   }
-  return { light, ...(alsoLights.length ? { alsoLights } : {}), ...(dimPercent !== undefined ? { dimPercent, dimSeconds } : {}), mode, holdMinutes, offAfterManual: raw.offAfterManual === true, preview: raw.preview === true, profiles };
+  return { light, ...(alsoLights.length ? { alsoLights } : {}), ...(dimPercent !== undefined ? { dimPercent, dimSeconds } : {}), mode, holdMinutes, offAfterManual: raw.offAfterManual === true, ...(stayOffMinutes !== undefined ? { stayOffMinutes } : {}), preview: raw.preview === true, profiles };
 }
 
 export function parseMotionRules(raw: unknown, errors: string[]): MotionRulesSettings {
@@ -302,7 +310,7 @@ export function resolveRules(settings: MotionRulesSettings, dir: Directory): Res
       }
       seen.add(light.address);
       const name = dir.lights.find((l) => l.address === light.address)?.name ?? String(ref);
-      rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, preview: r.preview, ...(r.dimPercent !== undefined ? { dim: { percent: r.dimPercent, seconds: r.dimSeconds ?? 30 } } : {}), profiles: profiles.map((p) => ({ ...p, sensors: [...p.sensors] })) });
+      rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, ...(r.stayOffMinutes !== undefined ? { stayOffSeconds: Math.round(r.stayOffMinutes * 60) } : {}), preview: r.preview, ...(r.dimPercent !== undefined ? { dim: { percent: r.dimPercent, seconds: r.dimSeconds ?? 30 } } : {}), profiles: profiles.map((p) => ({ ...p, sensors: [...p.sensors] })) });
     }
   });
   return { rules, problems };

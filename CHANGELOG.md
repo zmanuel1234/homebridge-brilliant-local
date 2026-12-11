@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6 - 2026-12-11
+
+- New rule setting, in **More options**: *After I switch it off myself, keep it off for N minutes* (`stayOffMinutes`). The wait after a hand switch-off then counts from the switch-off, and motion no longer extends it. Left empty, nothing changes: the light stays off until the area has been quiet for the quiet time, and every motion restarts that wait (in a busy hallway that could last a long time).
+
 ## 0.2.5 - 2026-12-10
 
 - `meshAddressMapCli.js --save` keeps the names it is sure about (80% of at least 5 own messages) in a private file, `address-names.json`, next to the keys file (readable by its owner only; later runs add to it).

@@ -296,10 +296,10 @@
   }
   /** One field of a rule; an empty box means "the default" (the field is taken out). */
   function setRuleField(config, i, key, value) {
-    if (['light', 'mode', 'holdMinutes', 'offAfterManual', 'preview', 'dimPercent', 'dimSeconds'].indexOf(key) < 0) throw new Error('not a rule setting');
+    if (['light', 'mode', 'holdMinutes', 'stayOffMinutes', 'offAfterManual', 'preview', 'dimPercent', 'dimSeconds'].indexOf(key) < 0) throw new Error('not a rule setting');
     var r = ruleAt(config, i);
     if (value === '' || value === null || value === undefined) delete r[key];
-    else r[key] = key === 'holdMinutes' || key === 'dimPercent' || key === 'dimSeconds' ? Number(value) : value;
+    else r[key] = key === 'holdMinutes' || key === 'stayOffMinutes' || key === 'dimPercent' || key === 'dimSeconds' ? Number(value) : value;
   }
   /** A new profile: blank, or (from = the place of an existing profile) a copy of that one. */
   function addProfile(config, i, from) {
@@ -326,6 +326,7 @@
   function checkField(key, value) {
     var v = value === null || value === undefined ? '' : String(value).trim();
     if (key === 'brightness') return /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 100 ? '' : 'Brightness is a whole number from 1 to 100.';
+    if (key === 'stayOffMinutes') return v === '' || (isFinite(Number(v)) && Number(v) >= 0.5 && Number(v) <= 720) ? '' : 'Stay-off time is from 0.5 to 720 minutes (or empty).';
     if (key === 'holdMinutes') return v !== '' && isFinite(Number(v)) && Number(v) >= 0.5 && Number(v) <= 720 ? '' : 'Quiet time is from 0.5 to 720 minutes.';
     if (key === 'dimPercent') return /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 99 ? '' : 'Dim level is a whole number from 1 to 99.';
     if (key === 'dimSeconds') return v !== '' && isFinite(Number(v)) && Number(v) >= 5 && Number(v) <= 300 ? '' : 'Dim time is from 5 to 300 seconds.';

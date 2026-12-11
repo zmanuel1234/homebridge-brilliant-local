@@ -242,6 +242,19 @@ test('runner: a panel sensor keeps its place when the rules are changed while ru
   runner.stop();
 });
 
+test('rules settings: the stay-off time is read in minutes, an empty box means none, and a wrong value is reported and ignored', () => {
+  const errors: string[] = [];
+  const mk = (stayOffMinutes: unknown) => parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', stayOffMinutes, profiles: [{ sensors: [5] }] }] }, errors).rules[0];
+  assert.equal(mk(2).stayOffMinutes, 2);
+  assert.equal(mk('').stayOffMinutes, undefined);
+  assert.equal(mk(undefined).stayOffMinutes, undefined);
+  assert.equal(errors.length, 0, errors.join(' | '));
+  assert.equal(mk(0.1).stayOffMinutes, undefined);
+  assert.equal(mk('soon').stayOffMinutes, undefined);
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /stayOffMinutes must be from 0\.5 to 720/);
+});
+
 test('rules settings: a profile\'s quiet time is read in minutes, and a value outside the limits is reported and falls back to the rule\'s', () => {
   const errors: string[] = [];
   const parsed = parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', holdMinutes: 5, profiles: [{ sensors: [5], holdMinutes: 20 }, { sensors: [6], holdMinutes: 0.1 }, { sensors: [7], holdMinutes: '' }, { sensors: [8] }] }] }, errors);

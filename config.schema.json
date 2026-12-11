@@ -260,6 +260,13 @@
                   "description": "By hand means anything but these rules: the wall switch, Home, the Brilliant app, a scene.",
                   "type": "boolean"
                 },
+                "stayOffMinutes": {
+                  "title": "After I switch it off myself, keep it off for (minutes)",
+                  "description": "Counted from the moment you switched it off, whatever motion happens meanwhile. 0.5 to 720. Empty: it stays off until nobody has moved for the quiet time above, and every motion starts that wait again.",
+                  "type": "number",
+                  "minimum": 0.5,
+                  "maximum": 720
+                },
                 "preview": {
                   "title": "Test mode: say what this rule would do, switch nothing",
                   "description": "The log and the Rules tab show what it would have done and when. Brilliant's own motion lighting can stay on for this light meanwhile.",
@@ -546,6 +553,7 @@
             "motionRules.rules[].mode",
             "motionRules.rules[].holdMinutes",
             "motionRules.rules[].offAfterManual",
+            "motionRules.rules[].stayOffMinutes",
             "motionRules.rules[].preview",
             {
               "key": "motionRules.rules[].profiles",
