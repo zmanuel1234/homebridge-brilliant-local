@@ -77,8 +77,9 @@ jobs:
             const runtime = process.argv.slice(1).filter((n) => lock.packages[`node_modules/${n}`]?.dev !== true);
             if (runtime.length) { console.log(`Not development-only: ${runtime.join(", ")}`); process.exit(1); }
           ' $failed || exit 1
-          # The plugin's own dependencies, if it has any (npm refuses to check an empty list).
-          if node -e 'const l = require("./package-lock.json"); process.exit(Object.entries(l.packages).some(([k, p]) => k && p.dev !== true) ? 0 : 1)'; then
+          # The plugin's own dependencies, if it has any (npm refuses to check an empty list). Only
+          # installed packages count: npm workspaces and links (a plugin's own page, say) aren't checked.
+          if node -e 'const l = require("./package-lock.json"); process.exit(Object.entries(l.packages).some(([k, p]) => k.startsWith("node_modules/") && !p.link && p.dev !== true) ? 0 : 1)'; then
             npm audit signatures --omit=dev || exit 1
           fi
           echo "::warning::npm's registry kept failing to answer for development-only package(s) $(echo $failed | tr ' ' ','); the plugin's own dependencies were checked in full"
