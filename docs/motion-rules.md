@@ -50,6 +50,20 @@ A sensor the plugin can't read itself (a Ring motion detector, an Aqara or Eve s
 - Changing the list, or turning the motion rules on after the plugin started, needs a restart of the child bridge (the log says so); renaming an input makes a new switch in Home (the old one is removed). The switches exist only while the motion rules are on and the mesh is on. A name must be its own: not the name of another tile in Home or of another sensor (the log warns), or a rule can't tell them apart.
 - It reads nothing from the other sensor and signs in to nothing, so it can't disturb an alarm that uses the same sensor.
 
+### Without a Home automation: the socket
+
+Another program on the same computer, running as the same user as Homebridge (`homebridge` under hb-service), can say "motion" at an input directly, with no Home automation and no home hub:
+
+```
+node /var/lib/homebridge/node_modules/homebridge-brilliant-local/dist/sendMotionCli.js "Ring kitchen"
+```
+
+It exits 0 when the motion was delivered, 1 when the name isn't one of the motion inputs, and 2 for anything else: the plugin can't be reached (Homebridge stopped, no inputs listed, or the command runs as another user than Homebridge), the rules aren't running yet (`not ready`), or too many messages (`busy`). In Docker, add `--folder /homebridge/brilliant-local` (or set `UIX_STORAGE_PATH`) if the default folder isn't found. A plugin or script can also write one line, `{"input":"Ring kitchen"}`, to the socket file `motion-input.sock` in the plugin's folder in Homebridge's storage (`brilliant-local`) and read one line back (`ok`, `unknown input`, `not ready`, `bad request` or `busy`).
+
+- Only the names under Motion inputs count, and all a message can do is what turning that input's switch on does. The socket file is private to the user Homebridge runs as (mode 0600; the plugin also closes its folder to other users); there is no network port and no password to keep.
+- Both programs have to run on the same computer (or share Homebridge's storage folder, as in a container). More than 50 messages in a second are answered `busy`.
+- If the socket can't be opened, the log says so; the switches in Home keep working.
+
 ## Sensors a rule can use
 
 Any switch that sends motion, and each panel's own motion sensor (a panel with its `motion` option on, named "<panel name> Motion" as in Home). A panel's sensor is read from the panel's agent, so it needs the panel connected; a profile that lists it still works from its other sensors when the panel is down.

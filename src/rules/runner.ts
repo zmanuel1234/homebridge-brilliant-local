@@ -99,6 +99,7 @@ export class MotionRulesRunner {
   private panelLightSignature = '';
   /** The platform made the motion input switches (it does so only when the rules are on at start). */
   inputsExist = false;
+  private inputWarnedAt = 0;
 
   constructor(private readonly o: RunnerOptions) {
     this.settings = o.settings;
@@ -186,13 +187,18 @@ export class MotionRulesRunner {
   }
 
   /** A motion input's switch was turned on (`name` as in the settings): motion at that sensor. */
-  onInput(name: string): void {
+  onInput(name: string): boolean {
     const address = this.panelAddress.get(inputKey(name));
     if (address === undefined || !this.engine) {
-      this.o.log.warn(`Motion inputs: "${name}" was turned on, but the rules aren't running (or don't know this input yet), so nothing happens.`);
-      return;
+      const now = (this.o.now ?? Date.now)();
+      if (now - this.inputWarnedAt > 60_000) {
+        this.inputWarnedAt = now;
+        this.o.log.warn(`Motion inputs: "${name}" was turned on, but the rules aren't running (or don't know this input yet), so nothing happens.`);
+      }
+      return false;
     }
     this.safely(() => this.engine?.onMotion(address));
+    return true;
   }
 
   /** A panel's own motion sensor reports motion (`id` is the panel's id in the settings). */

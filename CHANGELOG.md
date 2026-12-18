@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.11 - 2026-12-18
+
+- Motion inputs can now also be triggered without a Home automation: another program on the same computer (a script, another Homebridge plugin) can say "motion" at an input through a private socket in the plugin's folder, or with the new `dist/sendMotionCli.js "Input name"` (exit 0 sent, 1 not an input, 2 plugin not reached). Only names listed under Motion inputs count; there is no network port. Nothing changes unless inputs are listed.
+
 ## 0.2.10 - 2026-12-18
 
 - New setting, **Motion rules → Motion inputs**: names that become switches in Home. Turn one on (from a Home automation on any other HomeKit sensor, a Ring motion detector for example) and the rules see motion at a sensor of that name, usable in any profile next to the Brilliant and panel sensors. The switch falls back to off by itself. Read at start (restart the child bridge after changing the list). Nothing changes unless names are listed.
