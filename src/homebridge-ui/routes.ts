@@ -555,7 +555,7 @@ export class SetupRoutes {
   rulesTest(body?: Body): Answer {
     try {
       const raw = body?.lights;
-      const lights = Array.isArray(raw) ? raw.filter((l): l is number => typeof l === 'number' && Number.isInteger(l) && l >= 0 && l <= 0xffff) : [];
+      const lights = Array.isArray(raw) ? raw.filter((l): l is number => typeof l === 'number' && Number.isInteger(l) && l >= -0xffff && l <= 0xffff) : [];
       if (!lights.length || lights.length > 32) throw new Error('no light to test');
       const file = join(this.d.storagePath, LIMITS_FOLDER, RULES_TEST_FILE);
       const id = randomUUID();

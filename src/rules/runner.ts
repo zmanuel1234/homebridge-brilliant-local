@@ -47,7 +47,7 @@ export interface RunnerOptions {
   /** The panels' own motion sensors a rule may listen to (the panels whose motion sensor is on), by the name the settings use. */
   panelSensors?: () => ReadonlyArray<{ id: string; name: string }>;
   /** The panels' own lights a rule may switch, by the name the settings use (`id` is the panel's id and the light's). */
-  panelLights?: () => ReadonlyArray<{ id: string; name: string; dimmable: boolean; max: number; level: number | null }>;
+  panelLights?: () => ReadonlyArray<{ id: string; name: string; dimmable: boolean; max: number; level: number | null; on: boolean | null }>;
   /** Switches or dims one of those lights (`on` and a level 1 to its max, in the panel's own units). */
   panelSet?: (id: string, change: { on?: boolean; level?: number }) => Promise<void>;
 }
@@ -110,11 +110,30 @@ export class MotionRulesRunner {
     return list.map((p) => {
       let address = this.panelAddress.get(p.id);
       if (address === undefined) {
-        address = -(this.panelAddress.size + 1);
+        address = this.nextPanelAddress();
         this.panelAddress.set(p.id, address);
       }
       return { address, name: p.name, brilliant: null };
     });
+  }
+
+  /** The next stand-in address for a panel's sensor or light (one run of negative numbers for both). */
+  private nextPanelAddress(): number {
+    return -(this.panelAddress.size + this.panelLightAddress.size + 1);
+  }
+
+  /** What each panel light is reported to be now, given to the rules that have just been (re)made: a rule made after the report would not know it. */
+  private seedPanelLights(): void {
+    let list: ReturnType<NonNullable<RunnerOptions['panelLights']>> = [];
+    try {
+      list = this.o.panelLights?.() ?? [];
+    } catch {
+      return;
+    }
+    for (const p of list) {
+      const address = this.panelLightAddress.get(p.id);
+      if (address !== undefined && p.on !== null) this.safely(() => this.engine?.onLightState(address, p.on as boolean));
+    }
   }
 
   /** The panels' own lights as lights a rule can switch; also keeps what is known of each (name, range, last level). */
@@ -128,7 +147,7 @@ export class MotionRulesRunner {
     return list.map((p) => {
       let address = this.panelLightAddress.get(p.id);
       if (address === undefined) {
-        address = -(this.panelAddress.size + this.panelLightAddress.size + 1);
+        address = this.nextPanelAddress();
         this.panelLightAddress.set(p.id, address);
       }
       this.panelLightInfo.set(address, { id: p.id, name: p.name, dimmable: p.dimmable, max: p.max, level: p.level });
@@ -245,6 +264,7 @@ export class MotionRulesRunner {
 
     if (this.engine) {
       this.engine.setRules(rules);
+      this.seedPanelLights();
       this.publish();
       log.info(`Motion rules: ${rules.length} light(s): ${this.describe(rules)}.`);
       return;
@@ -293,7 +313,8 @@ export class MotionRulesRunner {
       readLevel: async (light) => {
         const panel = panelOf(light);
         if (panel) {
-          if (panel.level === null) throw new Error('the panel has not reported a level');
+          if (!panel.dimmable) throw new Error('this light does not dim');
+        if (panel.level === null || panel.level <= 0) throw new Error('the panel has not reported a level');
           return Math.round((panel.level / panel.max) * 100);
         }
         this.ready();
@@ -302,7 +323,7 @@ export class MotionRulesRunner {
       },
       setLevel: async (light, percent) => {
         const panel = panelOf(light);
-        if (panel) return panelSet(light, { on: true, level: panelLevel(panel, percent) });
+        if (panel) return panel.dimmable ? panelSet(light, { on: true, level: panelLevel(panel, percent) }) : undefined;
         this.ready();
         const level = await link.client.setLevel(light, percentToLevel(percent));
         link.onHomeChange?.(lightNames.get(light) ?? String(light), { on: true, level }, light);
@@ -331,6 +352,7 @@ export class MotionRulesRunner {
       () => link.client.off('onoff', onOnOff),
       () => link.homeLevelListeners?.delete(onHomeLevel),
     );
+    this.seedPanelLights();
     this.timer = setInterval(() => this.safely(() => { engine.tick(); this.takeTest(engine); }), this.o.tickMs ?? 1000);
     this.timer.unref?.();
 

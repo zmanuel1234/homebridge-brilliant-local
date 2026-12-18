@@ -16,7 +16,7 @@ const link = () => Object.assign({ client: Object.assign(new EventEmitter(), { s
 const settings = (extra: Record<string, unknown> = {}, holdMinutes = 5): MotionRulesSettings =>
   parseMotionRules({ enabled: true, rules: [{ light: 'Office Ceiling', holdMinutes, ...extra, profiles: [{ name: 'Day', sensors: [7], when: 'always', brightness: 80 }] }] }, []);
 
-function setup(extra: Record<string, unknown> = {}, o: { dimmable?: boolean; present?: boolean; hold?: number } = {}) {
+function setup(extra: Record<string, unknown> = {}, o: { dimmable?: boolean; present?: boolean; hold?: number; on?: boolean | null } = {}) {
   const sent: Array<{ id: string; change: { on?: boolean; level?: number } }> = [];
   let present = o.present ?? true;
   let now = 1_000_000;
@@ -27,7 +27,7 @@ function setup(extra: Record<string, unknown> = {}, o: { dimmable?: boolean; pre
     log: logger().log,
     tickMs: 5,
     now: () => now,
-    panelLights: () => (present ? [{ id: 'p1/load1', name: 'Office Ceiling', dimmable: o.dimmable ?? true, max: 1000, level: 321 }] : []),
+    panelLights: () => (present ? [{ id: 'p1/load1', name: 'Office Ceiling', dimmable: o.dimmable ?? true, max: 1000, level: 321, on: o.on ?? null }] : []),
     panelSet: async (id, change) => void sent.push({ id, change }),
   });
   runner.start();
@@ -103,11 +103,48 @@ test('panel light: a rule for a light the panel reports later starts when it app
 test('panel light: a command that fails is not a crash', async () => {
   const l = link();
   const lg = logger();
-  const runner = new MotionRulesRunner({ link: l, settings: settings(), log: lg.log, tickMs: 5, retryPausesMs: [1], panelLights: () => [{ id: 'p1/load1', name: 'Office Ceiling', dimmable: true, max: 1000, level: null }], panelSet: async () => { throw new Error('the panel did not answer'); } });
+  const runner = new MotionRulesRunner({ link: l, settings: settings(), log: lg.log, tickMs: 5, retryPausesMs: [1], panelLights: () => [{ id: 'p1/load1', name: 'Office Ceiling', dimmable: true, max: 1000, level: null, on: null }], panelSet: async () => { throw new Error('the panel did not answer'); } });
   runner.start();
   runner.onPanelLight('p1/load1', false, null);
   l.client.emit('motion', 7, true);
   await settle(80);
   assert.ok(lg.lines.some((x) => /panel did not answer/.test(x)), lg.lines.join(' / '));
+  runner.stop();
+});
+
+test('panel light: a rule made after the panel reported the light off still switches it on', async () => {
+  const t = setup({}, { present: false, on: false });
+  t.setPresent(true);
+  t.runner.refreshPanelLights(); // the panel had already said "off": no new report will come
+  t.l.client.emit('motion', 7, true);
+  await settle();
+  assert.equal(t.sent.length, 1);
+  t.runner.stop();
+});
+
+test('panel light: a non-dimmable light is not sent a level by the hand-on correction', async () => {
+  const t = setup({ handOnFollowsProfile: true }, { dimmable: false });
+  t.runner.onPanelLight('p1/load1', false, null);
+  t.runner.onPanelLight('p1/load1', true, null);
+  await settle();
+  assert.deepEqual(t.sent, []);
+  t.runner.stop();
+});
+
+test('panel light: stand-in addresses of sensors and lights never meet', async () => {
+  const l = link();
+  const lg = logger();
+  const runner = new MotionRulesRunner({
+    link: l,
+    settings: parseMotionRules({ enabled: true, rules: [{ light: 'Office Ceiling', profiles: [{ name: 'P', sensors: ['Office Panel Motion'], when: 'always', brightness: 50 }] }] }, []),
+    log: lg.log,
+    tickMs: 1000,
+    panelSensors: () => [{ id: 'panel1', name: 'Office Panel Motion' }],
+    panelLights: () => [{ id: 'p1/load1', name: 'Office Ceiling', dimmable: true, max: 1000, level: 321, on: false }],
+    panelSet: async () => undefined,
+  });
+  runner.start();
+  assert.deepEqual(runner.status().map((s) => s.name), ['Office Ceiling']);
+  assert.ok(!lg.lines.some((x) => /isn't|more than one/.test(x)), lg.lines.join(' / '));
   runner.stop();
 });

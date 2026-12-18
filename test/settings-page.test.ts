@@ -11,6 +11,8 @@ import { runInNewContext } from 'node:vm';
 
 import { parseSettings } from '../src/config.js';
 import { SetupRoutes, type Deps } from '../src/homebridge-ui/routes.js';
+import { LIMITS_FOLDER } from '../src/limits.js';
+import { RULES_TEST_FILE } from '../src/rules/state.js';
 import { PANEL_SELF_KEYS, PANEL_SELF_RANGES } from '../src/panelSelf.js';
 import { HostKeyChangedError, type PanelShell } from '../src/setup/shell.js';
 import { readHostKeys, rememberHostKey } from '../src/setup/files.js';
@@ -935,4 +937,13 @@ test('setup page: a button asks the plugin to use its own names for everything',
   const page = readFileSync(new URL('../src/homebridge-ui/public/page.js', import.meta.url), 'utf8');
   assert.match(page, /Use the plugin's names for everything/);
   assert.match(page, /ask\('\/reset-names'\)/);
+});
+
+test('rules test: a panel light (a negative stand-in address) can be tested', () => {
+  const { routes, storagePath } = setup();
+  const answer = routes.rulesTest({ lights: [-2, 31] });
+  assert.equal(answer.ok, true);
+  const posted = readFileSync(join(storagePath, LIMITS_FOLDER, RULES_TEST_FILE), 'utf8');
+  assert.deepEqual(JSON.parse(posted).lights, [-2, 31]);
+  assert.equal(routes.rulesTest({ lights: ['x', 1.5] }).ok, false);
 });

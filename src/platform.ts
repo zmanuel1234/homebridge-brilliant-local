@@ -171,7 +171,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       this.rules = new MotionRulesRunner({ link, settings: this.settings.motionRules, log: this.log, stateDir: join(this.api.user.storagePath(), LIMITS_FOLDER), brilliantRecords: () => brilliantRecordsOf(this.details?.panelsNow() ?? []),
         brilliantMotion: () => brilliantMotionFor(this.details?.panelsNow() ?? [], link.deviceNames),
         panelSensors: () => this.settings.panels.devices.filter((p) => p.motion).map((p) => ({ id: p.id, name: `${p.name} Motion${this.suffix()}` })),
-        panelLights: () => [...this.panelLights.values()].map((l) => l.ruleInfo).map((i) => ({ id: i.key, name: i.name, dimmable: i.dimmable, max: i.max, level: i.level })),
+        panelLights: () => [...this.panelLights.values()].map((l) => l.ruleInfo).map((i) => ({ id: i.key, name: i.name, dimmable: i.dimmable, max: i.max, level: i.level, on: i.on })),
         panelSet: (id, change) => {
           const light = [...this.panelLights.values()].find((l) => l.ruleInfo.key === id);
           return light ? light.command(change) : Promise.reject(new Error('the panel light is gone'));
