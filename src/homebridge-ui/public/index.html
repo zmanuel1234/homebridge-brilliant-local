@@ -60,7 +60,7 @@
 </style>
 
 <!-- Unsaved changes: shown once something here changes the settings (Homebridge's Save keeps them) -->
-<div id="bl-unsaved" class="alert alert-warning small mb-2" style="display: none" role="status">Changed here, not saved yet: press <strong>Save</strong> at the bottom to keep it.</div>
+<div id="bl-unsaved" class="alert alert-warning small mb-2" style="display: none; position: sticky; top: 0; z-index: 5" role="status">Changed here, not saved yet: press <strong>Save</strong> at the bottom to keep it.</div>
 
 <div id="bl-problem" role="alert" style="display: none"></div>
 
@@ -73,7 +73,7 @@
   <li class="nav-item" role="presentation"><button type="button" class="nav-link" id="tabSettings" role="tab" aria-selected="false">Settings</button></li>
 </ul>
 
-<div class="card mb-3 bl-card" id="bl-setup" role="tabpanel" aria-labelledby="tabSetup">
+<div class="card mb-3 bl-card" id="bl-setup" role="tabpanel" tabindex="0" aria-labelledby="tabSetup">
   <div class="card-body">
     <h5 class="card-title mb-1">Setup</h5>
     <p class="small bl-muted mb-0">Four steps, in order. Your switches only need the radio (1) and one panel read once (2); the panel agent, which
@@ -186,7 +186,7 @@
   </div>
 </div>
 
-<div class="card mb-3 d-none bl-card" id="bl-sensors" role="tabpanel" aria-labelledby="tabSensors">
+<div class="card mb-3 d-none bl-card" id="bl-sensors" role="tabpanel" tabindex="0" aria-labelledby="tabSensors">
   <div class="card-body">
     <h5 class="card-title mb-1">Sensors &amp; tuning</h5>
     <p class="small bl-muted mb-1">Each switch's motion sensor reports <strong>motion</strong> when its level rises above <strong>Motion above</strong>,
@@ -213,12 +213,12 @@
   </div>
 </div>
 
-<div class="card mb-3 d-none bl-card" id="bl-rules" role="tabpanel" aria-labelledby="tabRules">
+<div class="card mb-3 d-none bl-card" id="bl-rules" role="tabpanel" tabindex="0" aria-labelledby="tabRules">
   <div class="card-body">
     <h5 class="card-title mb-1">Motion rules</h5>
     <p class="small bl-muted mb-1">Switch a light on when a motion sensor sees someone, and off again after a quiet time, in the plugin and
       without the Brilliant cloud. <strong>Nothing happens until you turn it on and add a rule.</strong> Turn Brilliant's own motion
-      lighting off for these lights first (in the Brilliant app), or both will switch them. <strong>Try one light first.</strong></p>
+      lighting off for these lights first (in the Brilliant app; <a href="#bl-rules-own">what the panels say about it is at the bottom of this tab</a>), or both will switch them. <strong>Try one light first.</strong></p>
     <details class="small bl-muted mb-2">
       <summary>How it works</summary>
       <ul class="mb-0">
@@ -226,7 +226,7 @@
         <li>A light someone switched on (wall switch, Home, a scene) is left alone, unless you tick the box for it. After you switch a light off, motion doesn't switch it back on until the area has been quiet for the quiet time.</li>
         <li>Of a light's profiles the first one that fits (the sensor that saw motion, and the time of day) is used, so an evening profile at 40 % can come before an all-day one at 100 %.</li>
         <li><strong>Sunset to sunrise</strong> and <strong>sunrise to sunset</strong> (the daylight hours) are worked out on your computer from its time zone, or from the latitude and longitude under "Where you are" below. Nothing is sent anywhere.</li>
-        <li>Everything about the motion rules is on this tab (the Settings tab doesn't repeat it). Rule changes apply within seconds after <strong>Save</strong> at the bottom. Changes to the motion inputs need the plugin's child bridge restarted.</li>
+        <li>Rule changes apply within seconds after <strong>Save</strong> at the bottom. Changes to the motion inputs need the plugin's child bridge restarted.</li>
       </ul>
     </details>
     <div class="form-check mb-2">
@@ -239,21 +239,23 @@
     <button id="bl-rules-add" type="button" class="btn btn-primary btn-sm m-0 mt-2">Add a light</button>
     <button id="bl-rules-undo" type="button" class="btn btn-secondary btn-sm m-0 mt-2" style="display: none">Undo the last change</button>
     <h6 class="mt-4">Motion inputs</h6>
-    <p class="small bl-muted mb-1">Each name becomes a switch in Home. Make a Home automation "when this other sensor (a Ring sensor, say) detects motion, turn on this switch", and a rule can use the name as a sensor like any other. The Ring Secure Video plugin can also pass motion in by itself. The switch falls back to off by itself. Up to 16. The switches exist only while the motion rules are on. A change is read when the plugin starts: restart the child bridge after <strong>Save</strong>. A rule that names an input uses it as a sensor, so give the same name there.</p>
+    <p class="small bl-muted mb-1">Each name becomes a switch in Home. In the Home app, make an automation "when [another sensor] detects motion, turn on [this switch]". A rule can then pick the name as a sensor. To pass a Ring sensor's motion in without an automation, use the Devices tab of the Ring Secure Video plugin and type the name exactly as it is here.</p>
+    <p class="small bl-muted mb-1">The switches exist only while the motion rules are on, and a change is read when the plugin starts: restart the child bridge after <strong>Save</strong>. Up to 16. Each switch turns itself off again after a moment.</p>
     <div id="bl-rules-inputs" class="small"></div>
+    <div id="bl-rules-inputs-status" class="sr-only visually-hidden" role="status" aria-live="polite"></div>
     <h6 class="mt-4">Where you are</h6>
-    <p class="small bl-muted mb-1">Only for sunset to sunrise. Leave both empty to use this computer's time zone (good to about a quarter of an hour for most of the world). Give both latitude and longitude, or neither. They are never logged or sent anywhere.</p>
+    <p class="small bl-muted mb-1">Only for sunset to sunrise. Leave both empty to use this computer's time zone (good to about a quarter of an hour for most of the world). Give both latitude and longitude, or neither: decimal degrees, for example 40.71 and -74.01 (south and west are negative). They are never logged or sent anywhere.</p>
     <div id="bl-rules-place" class="small"></div>
     <h6 class="mt-4">Recent motion</h6>
     <p class="small bl-muted mb-1">The last motion the rules heard, newest first: the sensor or input, the light whose rule listens to it, and what the rules did about it. The same thing repeating within a minute is one line with a count. Only sensors and inputs that a rule uses are listed, and the list starts again when the plugin restarts.</p>
     <div id="bl-rules-motion" class="small"></div>
-    <h6 class="mt-4">Brilliant's own motion lighting</h6>
+    <h6 class="mt-4" id="bl-rules-own">Brilliant's own motion lighting</h6>
     <p class="small bl-muted mb-1">What the panels say they have stored, to compare with the Brilliant app. Each switch is listed by its name in the app, with the lights its motion sensor controls in Brilliant. "Can't tell" is never "off".</p>
     <div id="bl-rules-brilliant" class="small"></div>
   </div>
 </div>
 
-<div class="card mb-3 d-none bl-card" id="bl-details" role="tabpanel" aria-labelledby="tabDetails">
+<div class="card mb-3 d-none bl-card" id="bl-details" role="tabpanel" tabindex="0" aria-labelledby="tabDetails">
   <div class="card-body">
     <h5 class="card-title mb-1">Details</h5>
     <p class="small bl-muted mb-2">What the plugin can read from your panels and switches. Nothing on this tab changes anything.

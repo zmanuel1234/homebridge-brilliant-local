@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.14 - 2026-12-18
+
+- Rules tab polish after a review of the screens. Motion inputs: after adding or removing one the cursor goes back to the name box (and a screen reader hears what happened); removing an input a rule still uses asks "take it off those lines as well?" in plain words; messages are full sentences. Where you are: labels and an example, and clearing only one box of a saved place now says nothing changed yet. A line's name is shown on its card. The Recent motion table scrolls sideways on narrow screens. The unsaved-changes note stays at the top while you scroll, the tab panels can be reached with the keyboard, and the intro links to the section about Brilliant's own motion lighting.
+
 ## 0.2.13 - 2026-12-18
 
 - All motion-rule settings are now on the **Rules** tab and only there. New on that tab: **Motion inputs** (add and remove the input names) and **Where you are** (latitude and longitude for sunset and sunrise). The Settings form no longer repeats the motion rules; it points to the Rules tab. Each motion input shows which lines use it, and removing one that is still used asks whether to take it off those lines too. A note appears when inputs are listed but the motion rules are off (the switches only exist while they are on). Existing settings in `config.json` are read exactly as before, and the config.json editor still works.
