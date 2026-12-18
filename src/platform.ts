@@ -9,6 +9,7 @@ import { brilliantMotionFor, brilliantRecordsOf } from './rules/brilliant.js';
 import { MotionRulesRunner } from './rules/runner.js';
 import { LiveRules } from './liveRules.js';
 import { MotionInput, type InputAccessoryContext } from './inputs.js';
+import { InputSocket } from './inputSocket.js';
 import { PanelLight, PanelMotion, type PanelAccessoryContext } from './panels/accessories.js';
 import { PanelClient, type PanelLoad, type PanelState } from './panels/client.js';
 import { DeviceDetails } from './details.js';
@@ -78,6 +79,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private copies: PanelCopies | null = null;
   private readonly panelLights = new Map<string, PanelLight>();
   private readonly inputs: MotionInput[] = [];
+  private inputSocket: InputSocket | null = null;
   private readonly panelMotion = new Map<string, PanelMotion>();
   /** What each panel's motion sensor showed last (a rule is told only when it goes from false to true; null: not known since it connected). */
   private readonly panelMotionLast = new Map<string, boolean | null>();
@@ -185,6 +187,19 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
           const clash = [...this.accessories.values()].some((a) => a.UUID !== uuid && a.displayName.toLowerCase() === name.toLowerCase());
           if (clash) this.log.warn(`Motion inputs: another tile in Home is also called "${name}". Rename the input in the settings (and restart), or a rule can't tell them apart.`);
           this.inputs.push(new MotionInput(this.api, this.log, accessory, name, () => this.rules?.onInput(name)));
+        }
+        if (this.inputs.length) {
+          this.inputSocket = new InputSocket({
+            folder: join(this.api.user.storagePath(), LIMITS_FOLDER),
+            log: this.log,
+            onInput: (asked) => {
+              const name = this.settings.motionRules.inputs.find((n) => n.toLowerCase() === asked.toLowerCase());
+              if (name === undefined) return false;
+              this.rules?.onInput(name);
+              return true;
+            },
+          });
+          void this.inputSocket.start();
         }
         if (this.inputs.length) this.log.info(`Motion inputs: ${this.settings.motionRules.inputs.join(', ')} (a switch in Home each; turn it on to tell the rules about motion).`);
       }
@@ -565,6 +580,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
 
   private stop(): void {
     for (const input of this.inputs) input.stop();
+    this.inputSocket?.stop();
     for (const p of this.meshTell.values()) clearTimeout(p.timer);
     this.meshTell.clear();
     this.stopped = true;
