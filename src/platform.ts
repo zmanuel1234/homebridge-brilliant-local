@@ -145,6 +145,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
           if (kind === 'light' || kind === 'motion') {
             wanted.add(accessory.UUID);
             this.markUnavailable(accessory);
+          } else if ((accessory.context as Partial<InputAccessoryContext>).kind === 'motion-input') {
+            wanted.add(accessory.UUID); // a Home automation may use it
           }
         }
       }
@@ -179,6 +181,9 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
           }
           accessory.context = { kind: 'motion-input', name };
           if (accessory.displayName !== name) accessory.updateDisplayName(name);
+          if (!added.includes(accessory)) this.api.updatePlatformAccessories([accessory]);
+          const clash = [...this.accessories.values()].some((a) => a.UUID !== uuid && a.displayName.toLowerCase() === name.toLowerCase());
+          if (clash) this.log.warn(`Motion inputs: another tile in Home is also called "${name}". Rename the input in the settings (and restart), or a rule can't tell them apart.`);
           this.inputs.push(new MotionInput(this.api, this.log, accessory, name, () => this.rules?.onInput(name)));
         }
         if (this.inputs.length) this.log.info(`Motion inputs: ${this.settings.motionRules.inputs.join(', ')} (a switch in Home each; turn it on to tell the rules about motion).`);
@@ -194,6 +199,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
           const light = [...this.panelLights.values()].find((l) => l.ruleInfo.key === id);
           return light ? light.command(change) : Promise.reject(new Error('the panel light is gone'));
         } });
+      this.rules.inputsExist = this.inputs.length > 0;
       try {
         this.rules.start();
       } catch (err) {

@@ -97,6 +97,8 @@ export class MotionRulesRunner {
   private readonly panelLightAddress = new Map<string, number>();
   private readonly panelLightInfo = new Map<number, PanelLightInfo>();
   private panelLightSignature = '';
+  /** The platform made the motion input switches (it does so only when the rules are on at start). */
+  inputsExist = false;
 
   constructor(private readonly o: RunnerOptions) {
     this.settings = o.settings;
@@ -186,7 +188,10 @@ export class MotionRulesRunner {
   /** A motion input's switch was turned on (`name` as in the settings): motion at that sensor. */
   onInput(name: string): void {
     const address = this.panelAddress.get(inputKey(name));
-    if (address === undefined || !this.engine) return;
+    if (address === undefined || !this.engine) {
+      this.o.log.warn(`Motion inputs: "${name}" was turned on, but the rules aren't running (or don't know this input yet), so nothing happens.`);
+      return;
+    }
     this.safely(() => this.engine?.onMotion(address));
   }
 
@@ -219,6 +224,9 @@ export class MotionRulesRunner {
     } catch (err) {
       this.settings = previous; // so the same settings are tried again, not taken as already applied
       throw err;
+    }
+    if (settings.enabled && !previous.enabled && this.o.settings.inputs.length && !this.inputsExist) {
+      this.o.log.warn('Motion inputs: the rules were switched on while the plugin runs, so the input switches do not exist in Home yet. Restart the child bridge.');
     }
     const removed = [...before].filter(([light]) => !this.ruleLights.has(light)).map(([, name]) => name);
     if (removed.length) {

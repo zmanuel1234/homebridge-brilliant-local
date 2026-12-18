@@ -46,8 +46,8 @@ A sensor the plugin can't read itself (a Ring motion detector, an Aqara or Eve s
 
 - The switch falls back to off about a second and a half after it is turned on, so every motion is a fresh "on". Turning it off does nothing.
 - It counts as motion at that moment, nothing more: the quiet time is counted from the last time it was turned on, like any sensor.
-- Delay: the sensor's own path to Home, plus about a second. Away from home, a Home automation needs a home hub (Apple TV or HomePod). If the sensor's own service is down (Ring's cloud, say), no motion arrives.
-- Changing the list needs a restart of the child bridge; renaming an input makes a new switch in Home (the old one is removed). The switches exist only while the motion rules are turned on and the mesh is on.
+- Delay: the sensor's own path to Home; the plugin acts the moment the switch is turned on (the second and a half is only how long it stays on). Away from home, a Home automation needs a home hub (Apple TV or HomePod). If the sensor's own service is down (Ring's cloud, say), no motion arrives.
+- Changing the list, or turning the motion rules on after the plugin started, needs a restart of the child bridge (the log says so); renaming an input makes a new switch in Home (the old one is removed). The switches exist only while the motion rules are on and the mesh is on. A name must be its own: not the name of another tile in Home or of another sensor (the log warns), or a rule can't tell them apart.
 - It reads nothing from the other sensor and signs in to nothing, so it can't disturb an alarm that uses the same sensor.
 
 ## Sensors a rule can use

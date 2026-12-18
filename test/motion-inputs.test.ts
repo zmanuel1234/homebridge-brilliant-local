@@ -75,3 +75,15 @@ test('inputs: the switch tells the rules once per turn-on and falls back to off 
   assert.equal(motions, 2);
   input.stop();
 });
+
+test('inputs: an input turned on while the rules don\'t know it says so; switching the rules on live says a restart is needed', () => {
+  const lg = logger();
+  const off = parseMotionRules({ enabled: false, inputs: ['Hall'], rules: [] }, []);
+  const runner = new MotionRulesRunner({ link: link(), settings: off, log: lg.log, tickMs: 1000 });
+  runner.start();
+  runner.onInput('Hall');
+  assert.ok(lg.lines.some((x) => /turned on, but the rules aren't running/.test(x)), lg.lines.join(' / '));
+  runner.update(parseMotionRules({ enabled: true, inputs: ['Hall'], rules: [] }, []));
+  assert.ok(lg.lines.some((x) => /Restart the child bridge/.test(x)), lg.lines.join(' / '));
+  runner.stop();
+});
