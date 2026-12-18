@@ -391,8 +391,26 @@
     have.push(n);
     cfg.inputs = have;
   }
-  function removeInput(config, name) {
+  /** The lines that listen to a sensor name, as "Light: line" (the rule's light and the line's name). */
+  function linesUsing(config, name) {
+    var out = [];
+    list(rulesCfg(config).rules).forEach(function (r) {
+      list(r && r.profiles).forEach(function (p, j) {
+        if (list(p && p.sensors).some(function (s) { return sameName(s, name); })) out.push(String((r && r.light) || '?') + ': ' + String((p && p.name) || 'line ' + (j + 1)));
+      });
+    });
+    return out;
+  }
+  /** Takes an input away; with `fromLines` also off every line that listens to it (otherwise those lines quietly stop matching). */
+  function removeInput(config, name, fromLines) {
     var cfg = rulesCfg(config);
+    if (fromLines) {
+      list(cfg.rules).forEach(function (r) {
+        list(r && r.profiles).forEach(function (p) {
+          if (p && Array.isArray(p.sensors)) p.sensors = p.sensors.filter(function (s) { return !sameName(s, name); });
+        });
+      });
+    }
     var left = list(cfg.inputs).filter(function (x) { return !sameName(x, name); });
     if (left.length) cfg.inputs = left;
     else delete cfg.inputs;
@@ -461,6 +479,7 @@
     removeProfile: removeProfile,
     addInput: addInput,
     removeInput: removeInput,
+    linesUsing: linesUsing,
     setLocation: setLocation,
     setProfileDay: setProfileDay,
     setProfileDays: setProfileDays,

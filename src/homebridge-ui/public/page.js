@@ -1651,9 +1651,27 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
       inputsBox.replaceChildren();
       const names = Array.isArray(cfg.inputs) ? cfg.inputs.filter((n) => typeof n === 'string' && n.trim()) : [];
       const problem = el('div', { class: 'mt-1', style: 'display: none' });
+      if (names.length && cfg.enabled !== true) inputsBox.append(el('div', { class: 'alert alert-warning small', role: 'alert', text: 'The motion rules are off, so these switches do not exist in Home yet. Turn the motion rules on (top of this tab), Save, and restart the child bridge.' }));
       if (!names.length) inputsBox.append(el('div', { class: 'bl-muted mb-1', text: 'None yet.' }));
       for (const n of names) {
-        inputsBox.append(el('div', { class: 'd-flex align-items-center gap-2 mb-1' }, el('span', { text: n }), el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', 'aria-label': 'Remove the input ' + n, text: 'Remove', onclick: () => mutate((c) => edits.removeInput(c, n)) })));
+        const users = edits.linesUsing(config, n);
+        const row = el('div', { class: 'mb-1' });
+        const buttons = el('span', { class: 'd-inline-flex flex-wrap align-items-center gap-2' });
+        const ask = el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', 'aria-label': 'Remove the input ' + n, text: 'Remove' });
+        buttons.append(ask);
+        row.append(el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, el('span', { text: n }), buttons));
+        if (users.length) row.append(el('div', { class: 'small bl-muted ms-1', text: 'Used by: ' + users.join('; ') + '.' }));
+        ask.addEventListener('click', () => {
+          if (!users.length) { mutate((c) => edits.removeInput(c, n)); return; }
+          // A rule still listens to this name: say so, and let the person choose what happens to those lines.
+          buttons.replaceChildren(
+            el('span', { class: 'small text-warning-emphasis', text: 'Rules still use it: without the input those lines never fire.' }),
+            el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'Remove it from those lines too', onclick: () => mutate((c) => edits.removeInput(c, n, true)) }),
+            el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'Remove only the input', onclick: () => mutate((c) => edits.removeInput(c, n, false)) }),
+            el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Keep it', onclick: () => renderInputsAndPlace() }),
+          );
+        });
+        inputsBox.append(row);
       }
       const name = el('input', { type: 'text', class: 'form-control form-control-sm', style: 'max-width: 20rem', maxlength: '100', placeholder: 'Name of the input switch', 'aria-label': 'Name of a new motion input' });
       const add = () => { if (tryEdit(problem, (c) => edits.addInput(c, name.value))) { const v = name.value; name.value = ''; mutate((c) => edits.addInput(c, v)); } };

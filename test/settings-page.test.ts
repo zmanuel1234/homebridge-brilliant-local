@@ -282,7 +282,8 @@ interface Edits {
   setProfileDays(c: Config, i: number, j: number, days: number[]): void;
   addAlsoLight(c: Config, i: number, light: string): void;
   addInput(c: Config, name: string): void;
-  removeInput(c: Config, name: string): void;
+  removeInput(c: Config, name: string, fromLines?: boolean): void;
+  linesUsing(c: Config, name: string): string[];
   setLocation(c: Config, latitude: string, longitude: string): void;
   removeAlsoLight(c: Config, i: number, light: string): void;
   removeProfile(c: Config, i: number, j: number): void;
@@ -993,4 +994,23 @@ test('rules tab: motion inputs and the place for sunset are edited there (not in
   assert.match(script, /function renderInputsAndPlace/);
   const schema = JSON.parse(readFileSync(join(root, 'config.schema.json'), 'utf8')) as { layout: unknown[] };
   assert.doesNotMatch(JSON.stringify(schema.layout), /"motionRules\./, 'the Settings form does not repeat the motion rules');
+});
+
+test('rules tab: removing a motion input says which lines use it, and can take it off those lines', () => {
+  const c = { motionRules: { inputs: ['Ring Hall', 'Other'], rules: [
+    { light: 'Stairs', profiles: [{ name: 'Night', sensors: ['37', 'ring hall'] }, { sensors: ['Other'] }] },
+    { light: 'Hall', profiles: [{ name: 'Day', sensors: ['Ring Hall'] }] },
+  ] } };
+  assert.equal(JSON.stringify(edits.linesUsing(c as unknown as Config, 'Ring Hall')), '["Stairs: Night","Hall: Day"]');
+  assert.equal(JSON.stringify(edits.linesUsing(c as unknown as Config, 'Other')), '["Stairs: line 2"]');
+  assert.equal(edits.linesUsing(c as unknown as Config, 'nobody').length, 0);
+  edits.removeInput(c as unknown as Config, 'Ring Hall', false);
+  assert.equal(JSON.stringify(c.motionRules.inputs), '["Other"]');
+  assert.equal(edits.linesUsing(c as unknown as Config, 'Ring Hall').length, 2, 'only the input went');
+  edits.removeInput(c as unknown as Config, 'Other', true);
+  assert.equal(c.motionRules.inputs, undefined);
+  assert.equal(JSON.stringify(c.motionRules.rules.map((r) => r.profiles.map((p) => p.sensors))), '[[["37","ring hall"],[]],[["Ring Hall"]]]', 'the lines lose that name and keep the rest');
+  const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
+  assert.match(script, /Remove it from those lines too/);
+  assert.match(script, /The motion rules are off, so these switches do not exist/);
 });
