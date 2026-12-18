@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.9 - 2026-12-18
+
+- A panel's own wired lights can now be the light of a motion rule (or one of its *Also these lights*), picked by their name in Home. Motion switches them on at the profile's brightness, the quiet time switches them off, and a hand switch-off waits for quiet, as for mesh lights. Commands go through the panel agent (no radio needed); the panel's own reports keep the rules in step. *When I switch it on myself* works for them too, from the level the panel reports with the switch-on. No setting to turn on: a panel light just appears as a choice in the rule's light list.
+
 ## 0.2.8 - 2026-12-18
 
 - New rule setting, in **More options**: *When I switch it on myself* (`handOnFollowsProfile`, `handOnPercent`). A light switched on by hand (wall switch, panel, Home on/off) comes on at the level it last had, such as a dim night level the rules set. The plugin now reads that level and, if it differs, sets the brightness of the profile that fits the time, or a fixed percent when none fits. A level chosen with Home's brightness slider is left alone, and so are vacancy and Test-mode rules. Empty (the default): nothing changes. The Rules tab's card and the rule's "Last:" line say what was set.

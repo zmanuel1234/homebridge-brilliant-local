@@ -46,6 +46,19 @@ export interface RunnerOptions {
   brilliantRecords?: () => readonly LightMotionEntry[];
   /** The panels' own motion sensors a rule may listen to (the panels whose motion sensor is on), by the name the settings use. */
   panelSensors?: () => ReadonlyArray<{ id: string; name: string }>;
+  /** The panels' own lights a rule may switch, by the name the settings use (`id` is the panel's id and the light's). */
+  panelLights?: () => ReadonlyArray<{ id: string; name: string; dimmable: boolean; max: number; level: number | null }>;
+  /** Switches or dims one of those lights (`on` and a level 1 to its max, in the panel's own units). */
+  panelSet?: (id: string, change: { on?: boolean; level?: number }) => Promise<void>;
+}
+
+/** A panel light as the runner knows it: a negative number stands in for its address. */
+interface PanelLightInfo {
+  id: string;
+  name: string;
+  dimmable: boolean;
+  max: number;
+  level: number | null;
 }
 
 const readTabFile = (file: string): string | null => {
@@ -77,6 +90,10 @@ export class MotionRulesRunner {
   private ruleLights = new Map<number, string>();
   /** A panel's motion sensor has no mesh address: it gets a negative number here (never a real address), kept for as long as the plugin runs. */
   private readonly panelAddress = new Map<string, number>();
+  /** The same for the panels' own lights, from the same run of negative numbers. */
+  private readonly panelLightAddress = new Map<string, number>();
+  private readonly panelLightInfo = new Map<number, PanelLightInfo>();
+  private panelLightSignature = '';
 
   constructor(private readonly o: RunnerOptions) {
     this.settings = o.settings;
@@ -98,6 +115,48 @@ export class MotionRulesRunner {
       }
       return { address, name: p.name, brilliant: null };
     });
+  }
+
+  /** The panels' own lights as lights a rule can switch; also keeps what is known of each (name, range, last level). */
+  private panelLightEntries(): Array<{ address: number; name: string }> {
+    let list: ReturnType<NonNullable<RunnerOptions['panelLights']>> = [];
+    try {
+      list = this.o.panelLights?.() ?? [];
+    } catch {
+      // none
+    }
+    return list.map((p) => {
+      let address = this.panelLightAddress.get(p.id);
+      if (address === undefined) {
+        address = -(this.panelAddress.size + this.panelLightAddress.size + 1);
+        this.panelLightAddress.set(p.id, address);
+      }
+      this.panelLightInfo.set(address, { id: p.id, name: p.name, dimmable: p.dimmable, max: p.max, level: p.level });
+      return { address, name: p.name };
+    });
+  }
+
+  /** The panels' lights changed (one appeared, was renamed or went): work out the rules again, so a rule for one starts to work. */
+  refreshPanelLights(): void {
+    if (this.stopped) return;
+    if (JSON.stringify(this.panelLightEntries().map((e) => [e.address, e.name])) === this.panelLightSignature) return;
+    this.safely(() => this.apply());
+  }
+
+  /** Home's brightness slider asked for a level on a panel light: a level chosen on purpose. */
+  noteHomeLevelPanel(id: string): void {
+    const address = this.panelLightAddress.get(id);
+    if (address !== undefined) this.engine?.noteHomeLevel(address);
+  }
+
+  /** A panel light's state arrives (every report of the panel's lights): feeds the rules like a mesh light's. */
+  onPanelLight(id: string, on: boolean | null, level: number | null): void {
+    const address = this.panelLightAddress.get(id);
+    if (address === undefined) return;
+    const info = this.panelLightInfo.get(address);
+    if (info && level !== null) info.level = level; // before the state, so a hand switch-on's level can be read at once
+    if (on === null || !this.engine) return;
+    this.safely(() => this.engine?.onLightState(address, on));
   }
 
   /** A panel's own motion sensor reports motion (`id` is the panel's id in the settings). */
@@ -149,8 +208,10 @@ export class MotionRulesRunner {
       this.publish();
       return;
     }
+    const panelLights = this.panelLightEntries();
+    this.panelLightSignature = JSON.stringify(panelLights.map((e) => [e.address, e.name]));
     const { rules, problems } = resolveRules(settings, {
-      lights: link.resolved.lights,
+      lights: [...link.resolved.lights, ...panelLights],
       sensors: [...link.sensors, ...this.panelEntries()],
       extraNames: link.resolved.motionSensors,
     });
@@ -192,6 +253,14 @@ export class MotionRulesRunner {
     for (const s of link.sensors) names.set(s.address, s.name);
     for (const a of [...link.resolved.motionSensors, ...link.resolved.lights, ...this.panelEntries()]) names.set(a.address, a.name);
     const lightNames = new Map(link.resolved.lights.map((l) => [l.address, l.name]));
+    const panelOf = (light: number): PanelLightInfo | undefined => (light < 0 ? this.panelLightInfo.get(light) : undefined);
+    const panelSet = async (light: number, change: { on?: boolean; level?: number }) => {
+      if (this.stopped) throw new Error('the plugin is stopping');
+      const info = panelOf(light);
+      if (!info || !this.o.panelSet) throw new Error('the panel light is not known');
+      await this.o.panelSet(info.id, change);
+    };
+    const panelLevel = (info: PanelLightInfo, percent: number) => Math.max(1, Math.min(info.max, Math.round((percent / 100) * info.max)));
 
     const host: RulesEnv = {
       now,
@@ -201,6 +270,8 @@ export class MotionRulesRunner {
       },
       isDark: (ms) => (this.place ? isDark(ms, this.place) : null),
       turnOn: async (light, brightness) => {
+        const panel = panelOf(light);
+        if (panel) return panelSet(light, panel.dimmable ? { on: true, level: panelLevel(panel, brightness) } : { on: true });
         this.ready();
         // The same command Home's brightness slider sends: a light set to a level comes on at it.
         const level = await link.client.setLevel(light, percentToLevel(brightness));
@@ -209,20 +280,29 @@ export class MotionRulesRunner {
         await link.client.getOnOff(light).catch(() => undefined);
       },
       turnOff: async (light) => {
+        if (panelOf(light)) return panelSet(light, { on: false });
         this.ready();
         await link.client.setOnOff(light, false);
         link.onHomeChange?.(lightNames.get(light) ?? String(light), { on: false }, light);
       },
       readLight: async (light) => {
+        if (panelOf(light)) return; // a panel reports every change by itself
         this.ready();
         await link.client.getOnOff(light);
       },
       readLevel: async (light) => {
+        const panel = panelOf(light);
+        if (panel) {
+          if (panel.level === null) throw new Error('the panel has not reported a level');
+          return Math.round((panel.level / panel.max) * 100);
+        }
         this.ready();
         if (!link.client.getLevel) throw new Error('levels cannot be read');
         return levelToPercent(await link.client.getLevel(light));
       },
       setLevel: async (light, percent) => {
+        const panel = panelOf(light);
+        if (panel) return panelSet(light, { on: true, level: panelLevel(panel, percent) });
         this.ready();
         const level = await link.client.setLevel(light, percentToLevel(percent));
         link.onHomeChange?.(lightNames.get(light) ?? String(light), { on: true, level }, light);
@@ -309,7 +389,7 @@ export class MotionRulesRunner {
     for (const l of link.resolved.lights) add(sensorNames, l.address, l.name);
     for (const m of link.resolved.motionSensors) add(sensorNames, m.address, m.name);
     const entry = (map: Map<number, string[]>, address: number, name: string) => ({ address, name, names: [name, ...(map.get(address) ?? []).filter((n) => n !== name)] });
-    const lights = link.resolved.lights.map((l) => entry(lightNames, l.address, l.name));
+    const lights = [...link.resolved.lights, ...this.panelLightEntries()].map((l) => entry(lightNames, l.address, l.name));
     const panels = this.panelEntries();
     for (const x of panels) add(sensorNames, x.address, x.name);
     const sensors = [...link.sensors.map((x) => ({ address: x.address, name: x.name })), ...link.resolved.motionSensors.map((x) => ({ address: x.address, name: x.name })), ...panels.map((x) => ({ address: x.address, name: x.name }))]

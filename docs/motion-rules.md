@@ -26,7 +26,7 @@ For each light:
 - **When I switch it on myself** (More options; not in vacancy mode): a light switched on by hand (wall switch, a panel, the Home app's on/off) comes on at the level it last had, which may be one these rules gave it (a dim night level, say). With *use the brightness of the line that fits the time*, the plugin sets the brightness of the first profile whose time and days fit now (a hand switch-on has no sensor, so only time and days count; when several profiles fit, the first in the list wins). With a percent, that is used when no profile fits (or always, when the box is off). Neither: nothing changes.
   - A hand switch-on reports only "on", so the plugin reads the level the light came on at (as soon as it reports "on") and sets the wanted one if it differs by more than 2 %. The light is therefore at its old level briefly before it steps; it can't be avoided, because a level can't be set on a light that is off without switching it on.
   - Promises: a level chosen with Home's brightness slider (chosen in the 15 seconds before it came on, or while the plugin reads its level) is left alone; so is dimming done afterwards; a light first found on (a restart) keeps its level; Test mode and vacancy rules never do it; if the level can't be read or set, nothing else happens (a debug line says so). It does not change whether the rules consider the light switched on by hand.
-  - Applies to every light of the rule. Mesh lights only for now; a panel's own wired lights are not in rules yet.
+  - Applies to every light of the rule, mesh lights and a panel's own lights. A panel light's report already carries the level it came on at, so nothing is read; it is set right after, the same way.
 
 **Changing rules while the plugin runs.** When the settings are saved, the plugin notices the change in
 `config.json` within a few seconds and uses the new rules at once, with no restart. A light that keeps
@@ -35,6 +35,10 @@ switch-off), so a new quiet time applies to a light that is already on. A light 
 left exactly as it is now: if the rules had switched it on, it stays on until you switch it off, and the
 log says so. If the rule is added again later, it starts from what the light reports then. Only the rules are picked up this way: any other setting, and
 rules on a plugin that started with the mesh switched off, need a restart of the child bridge.
+
+## A panel's own lights
+
+A panel's own wired lights (the ones the plugin shows in Home through the panel agent) can be the light of a rule, picked by the name they have in Home, and a rule can list them with *Also these lights*. They work like mesh lights: motion switches them on at the profile's brightness (the level is in the panel's own 0 to its maximum units; a light that can't dim is only switched on), the quiet time switches them off, a switch-off by hand (at the panel or in Home) waits for quiet, and *When I switch it on myself* applies. The panel reports every change itself, so the rules always know a panel light's state without asking. Rules for panel lights start once the plugin knows the lights (from the last run, at once), and a panel light that is renamed or hidden in the settings needs its rule's name changed. Commands go through the panel agent, so they need it connected, not the Bluetooth radio.
 
 ## Sensors a rule can use
 

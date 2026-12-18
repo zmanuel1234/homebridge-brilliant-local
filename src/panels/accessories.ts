@@ -27,6 +27,8 @@ function information(api: API, accessory: PlatformAccessory, model: string, seri
 export class PanelLight {
   private readonly service: Service;
   private load: PanelLoad;
+  /** Told the moment Home's brightness slider asks for a level (the motion rules leave a level chosen on purpose alone). */
+  onHomeLevel: (() => void) | null = null;
   private brightnessTimer: NodeJS.Timeout | null = null;
   private pending: { value: number; done: Array<(err?: Error) => void>; asked: number } | null = null;
   /** What the panel reports goes to Home: only changes, and dimming at most 4 times a second. */
@@ -68,6 +70,17 @@ export class PanelLight {
 
   get id(): string {
     return this.load.id;
+  }
+
+  /** What the motion rules need to know of this light (its key is the panel's id and the light's). */
+  get ruleInfo(): { key: string; name: string; dimmable: boolean; max: number; level: number | null; on: boolean | null } {
+    const l = this.load;
+    return { key: `${String(this.accessory.context.panel)}/${l.id}`, name: l.name, dimmable: l.dimmable, max: l.max || 1000, level: l.level, on: l.on };
+  }
+
+  /** The motion rules switch or dim this light (the same command Home's on/off and slider send). */
+  command(change: { on?: boolean; level?: number }): Promise<void> {
+    return this.client.set(this.load.id, change);
   }
 
   /** The panel's latest state doesn't have this light: "No Response" until it's back. */
@@ -136,6 +149,7 @@ export class PanelLight {
         this.pending = { value: percent, done: [done], asked: Date.now() };
       }
       this.log.debug(`[${this.load.name}] Home asked: ${percent} %.`);
+      this.onHomeLevel?.();
       if (this.brightnessTimer) clearTimeout(this.brightnessTimer);
       this.brightnessTimer = setTimeout(() => void this.sendBrightness(), this.brightnessDelayMs);
     });
