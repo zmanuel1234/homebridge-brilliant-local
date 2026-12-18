@@ -169,8 +169,8 @@ interface LightState {
   testReal: boolean;
   /** When Home's brightness slider last asked for a level on this light: a level chosen on purpose, not to be corrected. */
   homeLevelAt: number;
-  /** A hand switch-on's level is being read or set. */
-  fixingLevel: boolean;
+  /** The switch-on (its gen) whose level is being read or set. */
+  fixingLevel: number | null;
 }
 
 /** How many decisions a light remembers for the page. */
@@ -270,7 +270,7 @@ export class MotionRules {
           dimmedAt: null,
           testReal: false,
           homeLevelAt: 0,
-          fixingLevel: false,
+          fixingLevel: null,
         };
         this.states.set(rule.light, state);
         if (old && wasPreview !== isPreview) this.note(state, `${this.clock(this.host.now())} ${isPreview ? 'now a preview: nothing is switched' : 'now live: it switches the light'}`);
@@ -437,7 +437,7 @@ export class MotionRules {
    * when Home's slider chose a level, when the light changes again meanwhile, or when it can't be read.
    */
   private async fixHandOnLevel(rule: LightRule, state: LightState, now: number, gen: number): Promise<void> {
-    if (rule.preview === true || rule.mode === 'vacancy' || !rule.handOn || state.fixingLevel) return;
+    if (rule.preview === true || rule.mode === 'vacancy' || !rule.handOn) return;
     const read = this.host.readLevel;
     const set = this.host.setLevel;
     if (!read || !set) return;
@@ -445,20 +445,22 @@ export class MotionRules {
     if (!target) return;
     const chosen = () => this.host.now() - state.homeLevelAt < HOME_LEVEL_MS;
     if (chosen()) return;
-    state.fixingLevel = true;
+    state.fixingLevel = gen; // the newest switch-on is the one that counts: an older, slower read gives way to it
+    const current = () => state.fixingLevel === gen && state.gen === gen;
     try {
       const came = await read.call(this.host, rule.light);
       // Changed again meanwhile (switched off, a level chosen in Home, the rules acted): not this switch-on any more.
-      if (this.stopped || state.gen !== gen || state.on !== true || chosen() || state.busy || this.states.get(rule.light) !== state) return;
+      if (this.stopped || !current() || state.on !== true || chosen() || state.busy || this.states.get(rule.light) !== state) return;
       if (Math.abs(came - target.percent) <= LEVEL_CLOSE) return;
       await set.call(this.host, rule.light, target.percent);
+      if (!current()) return;
       const at = this.host.now();
       this.note(state, `${this.clock(at)} switched on by hand at ${came} %: set to ${target.percent} % (${target.why})`);
       this.host.log.debug(`Motion rules: "${rule.name}" came on by hand at ${came} %; set to ${target.percent} % (${target.why}).`);
     } catch (err) {
       this.host.log.debug(`Motion rules: "${rule.name}" came on by hand, but its level could not be corrected: ${err instanceof Error ? err.message : 'no answer'}.`);
     } finally {
-      state.fixingLevel = false;
+      if (state.fixingLevel === gen) state.fixingLevel = null;
     }
   }
 

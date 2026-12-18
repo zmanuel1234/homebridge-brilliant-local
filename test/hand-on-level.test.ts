@@ -109,3 +109,51 @@ test('hand on settings: validated', () => {
   assert.ok(errors.some((e) => /handOnPercent/.test(e)));
   assert.equal(s.rules[1]?.handOnFollowsProfile, true);
 });
+
+test('hand on: off and on again while the level is read corrects the newer switch-on once', async () => {
+  const link = fakeLink(25);
+  let reads = 0;
+  (link.client as { getLevel: () => Promise<number> }).getLevel = async () => {
+    reads++;
+    await new Promise((r) => setTimeout(r, reads === 1 ? 30 : 5));
+    return 250;
+  };
+  const runner = new MotionRulesRunner({ link, settings: make({ handOnFollowsProfile: true }), log: logger().log, tickMs: 1000 });
+  runner.start();
+  link.client.emit('onoff', 5, false);
+  link.client.emit('onoff', 5, true);
+  link.client.emit('onoff', 5, false);
+  link.client.emit('onoff', 5, true);
+  await settle(120);
+  assert.deepEqual(link.client.calls, ['level 5 800']);
+  runner.stop();
+});
+
+test('hand on: switched off while the level is read, nothing is sent; a failing set is swallowed', async () => {
+  const link = fakeLink(25);
+  (link.client as { getLevel: () => Promise<number> }).getLevel = async () => {
+    await new Promise((r) => setTimeout(r, 20));
+    return 250;
+  };
+  const runner = new MotionRulesRunner({ link, settings: make({ handOnFollowsProfile: true }), log: logger().log, tickMs: 1000 });
+  runner.start();
+  link.client.emit('onoff', 5, false);
+  link.client.emit('onoff', 5, true);
+  link.client.emit('onoff', 5, false);
+  await settle(80);
+  assert.deepEqual(link.client.calls, []);
+  runner.stop();
+  const l2 = fakeLink(25);
+  l2.client.setLevel = async () => {
+    throw new Error('lost');
+  };
+  const lg = logger();
+  const r2 = new MotionRulesRunner({ link: l2, settings: make({ handOnFollowsProfile: true }), log: lg.log, tickMs: 1000 });
+  r2.start();
+  l2.client.emit('onoff', 5, false);
+  l2.client.emit('onoff', 5, true);
+  await settle(60);
+  assert.ok(lg.lines.some((x) => /could not be corrected/.test(x)));
+  r2.stop();
+  assert.equal(l2.homeLevelListeners?.size, 0);
+});

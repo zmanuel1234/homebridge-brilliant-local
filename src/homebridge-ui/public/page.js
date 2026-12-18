@@ -1732,6 +1732,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
   }
   // What happens to the level when the light is switched on by hand ('' when nothing does).
   const handOnWords = (r) => {
+    if (r.preview === true) return '';
     const fixed = r.handOnPercent !== undefined && r.handOnPercent !== '';
     if (r.handOnFollowsProfile === true) return 'If you switch it on yourself, it is set to the brightness of the line that fits the time' + (fixed ? ', or ' + r.handOnPercent + ' % when no line fits.' : '; when no line fits, it stays as it comes.');
     return fixed ? 'If you switch it on yourself, it is set to ' + r.handOnPercent + ' %.' : '';
@@ -1917,7 +1918,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
         el('div', { class: 'small fw-bold', text: 'When I switch it on myself' }),
         el('div', { class: 'form-check mt-1' }, handFollow, el('label', { class: 'form-check-label small', for: 'bl-rule-handfollow-' + i, text: 'Use the brightness of the line that fits the time' })),
         el('div', { class: 'd-flex flex-wrap align-items-start gap-2 mt-1' }, el('span', { class: 'pt-1 small', text: 'Otherwise set it to' }), checkedField('', handPct, 'handOnPercent', (v) => mutate((c) => edits.setRuleField(c, i, 'handOnPercent', v))), el('span', { class: 'pt-1 small', text: '%' })),
-        el('div', { class: 'small bl-muted', text: 'Wall switch, panel or the Home app\'s on/off: the light comes on at the level it last had, which may be one these rules gave it (such as a dim night level). This sets the level you want right after it comes on, so it steps there after about a second. Empty and unticked: nothing is changed. A level you pick with Home\'s brightness slider is left alone. Works only for a live rule, not in Test mode. With the box ticked, a line is picked by its time and days only (no sensor is involved), the first that fits.' })),
+        el('div', { class: 'small bl-muted', text: 'Wall switch, panel or the Home app\'s on/off: the light comes on at the level it last had, which may be one these rules gave it (such as a dim night level). This sets the level you want right after it comes on, so it steps there shortly after. Empty and unticked: nothing is changed. A level you pick with Home\'s brightness slider is left alone. Works only for a live rule, not in Test mode. With the box ticked, a line is picked by its time and days only (no sensor is involved), the first that fits.' })),
       brilliant,
       el('div', { class: 'd-flex flex-wrap gap-2 mt-2' },
         el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'Copy this light\'s rules to another light', onclick: () => mutate((c) => edits.duplicateRule(c, i)) }),
