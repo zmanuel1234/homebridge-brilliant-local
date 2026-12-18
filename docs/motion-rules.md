@@ -52,15 +52,15 @@ A sensor the plugin can't read itself (a Ring motion detector, an Aqara or Eve s
 
 ### Without a Home automation: the socket
 
-Another program on the same computer can say "motion" at an input directly, with no Home automation and no home hub:
+Another program on the same computer, running as the same user as Homebridge (`homebridge` under hb-service), can say "motion" at an input directly, with no Home automation and no home hub:
 
 ```
 node /var/lib/homebridge/node_modules/homebridge-brilliant-local/dist/sendMotionCli.js "Ring kitchen"
 ```
 
-It exits 0 when the motion was sent, 1 when the name isn't one of the motion inputs, and 2 when the plugin can't be reached (Homebridge stopped, or no inputs listed). A plugin or script can also write one line, `{"input":"Ring kitchen"}`, to the socket file `motion-input.sock` in the plugin's folder in Homebridge's storage (`brilliant-local`) and read one line back (`ok`, `unknown input`, `bad request` or `busy`).
+It exits 0 when the motion was delivered, 1 when the name isn't one of the motion inputs, and 2 for anything else: the plugin can't be reached (Homebridge stopped, no inputs listed, or the command runs as another user than Homebridge), the rules aren't running yet (`not ready`), or too many messages (`busy`). In Docker, add `--folder /homebridge/brilliant-local` (or set `UIX_STORAGE_PATH`) if the default folder isn't found. A plugin or script can also write one line, `{"input":"Ring kitchen"}`, to the socket file `motion-input.sock` in the plugin's folder in Homebridge's storage (`brilliant-local`) and read one line back (`ok`, `unknown input`, `not ready`, `bad request` or `busy`).
 
-- Only the names under Motion inputs count, and all a message can do is what turning that input's switch on does. The socket file is private to the user Homebridge runs as (mode 0600, in a folder only that user can open); there is no network port and no password to keep.
+- Only the names under Motion inputs count, and all a message can do is what turning that input's switch on does. The socket file is private to the user Homebridge runs as (mode 0600; the plugin also closes its folder to other users); there is no network port and no password to keep.
 - Both programs have to run on the same computer (or share Homebridge's storage folder, as in a container). More than 50 messages in a second are answered `busy`.
 - If the socket can't be opened, the log says so; the switches in Home keep working.
 

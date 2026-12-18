@@ -58,7 +58,7 @@ async function main(): Promise<void> {
   try {
     const answer = await send(inputSocketPath(folder), names[0] as string);
     if (answer === 'ok') return;
-    complain(answer === 'unknown input' ? `"${names[0]}" is not one of the motion inputs in the plugin's settings` : `the plugin answered: ${answer || 'nothing'}`);
+    complain(answer === 'unknown input' ? `"${names[0]}" is not one of the motion inputs in the plugin's settings` : `the plugin answered: ${answer.replace(/[^\x20-\x7e]/g, '?').slice(0, 40) || 'nothing'}`);
     process.exit(answer === 'unknown input' ? 1 : 2);
   } catch (err) {
     complain(`the plugin could not be reached (${(err as Error).message}); is Homebridge running with the motion inputs set up?`);

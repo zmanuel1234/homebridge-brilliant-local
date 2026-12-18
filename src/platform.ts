@@ -194,9 +194,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
             log: this.log,
             onInput: (asked) => {
               const name = this.settings.motionRules.inputs.find((n) => n.toLowerCase() === asked.toLowerCase());
-              if (name === undefined) return false;
-              this.rules?.onInput(name);
-              return true;
+              if (name === undefined) return 'unknown input';
+              return this.rules?.onInput(name) ? 'ok' : 'not ready';
             },
           });
           void this.inputSocket.start();

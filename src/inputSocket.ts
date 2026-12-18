@@ -4,6 +4,7 @@
 // and all a message can do is the same as turning that input's switch on. The socket file is private to the user that
 // runs Homebridge (mode 0600 in a 0700 folder); there is no network port.
 import { chmodSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs';
+import { getuid } from 'node:process';
 import { connect, createServer, type Server, type Socket } from 'node:net';
 import { join } from 'node:path';
 
@@ -13,14 +14,16 @@ const MAX_CONNECTIONS = 16;
 const IDLE_MS = 5000;
 /** Messages answered per second, all together: more is answered "busy" (a sensor stuck on can't flood the rules). */
 const MAX_PER_SECOND = 50;
+/** The longest socket path that works everywhere (macOS allows 103 bytes, Linux 107): a longer one is cut by the system, silently. */
+const MAX_PATH_BYTES = 100;
 
 export const inputSocketPath = (folder: string): string => join(folder, INPUT_SOCKET_FILE);
 
 export interface InputSocketOptions {
   /** The folder the socket file lives in (the plugin's own folder in Homebridge's storage). */
   folder: string;
-  /** Motion at an input: true when the name is a configured input. */
-  onInput: (name: string) => boolean;
+  /** Motion at an input: 'ok' when delivered, 'unknown input' when the name isn't a configured input, 'not ready' when the rules aren't running yet. */
+  onInput: (name: string) => 'ok' | 'unknown input' | 'not ready';
   log: { debug: (m: string) => void; warn: (m: string) => void };
   now?: () => number;
 }
@@ -42,29 +45,45 @@ export class InputSocket {
   private readonly sockets = new Set<Socket>();
   private windowStart = 0;
   private windowCount = 0;
+  private stopped = false;
 
   constructor(private readonly o: InputSocketOptions) {}
 
   /** Starts listening; resolves false (and says why in the log) when it can't: the rest of the plugin never depends on it. */
   async start(): Promise<boolean> {
     const path = inputSocketPath(this.o.folder);
+    let server: Server | null = null;
     try {
+      if (Buffer.byteLength(path) > MAX_PATH_BYTES) throw new Error(`the path is too long for a socket (${Buffer.byteLength(path)} bytes, at most ${MAX_PATH_BYTES})`);
       mkdirSync(this.o.folder, { recursive: true, mode: 0o700 });
+      // A folder that already exists keeps its mode when made: close it to others, when it is ours to close.
+      if (getuid && lstatSync(this.o.folder).uid === getuid()) chmodSync(this.o.folder, 0o700);
       if (!(await this.clearStale(path))) return false;
-      const server = createServer((socket) => this.accept(socket));
+      if (this.stopped) return false;
+      server = createServer((socket) => this.accept(socket));
       server.maxConnections = MAX_CONNECTIONS;
+      const listening = server;
       await new Promise<void>((resolve, reject) => {
-        server.once('error', reject);
-        server.listen(path, () => {
-          server.off('error', reject);
+        listening.once('error', reject);
+        listening.listen(path, () => {
+          listening.off('error', reject);
           resolve();
         });
       });
       chmodSync(path, 0o600);
       server.on('error', (err) => this.o.log.debug(`Motion inputs: socket: ${err.message}`));
+      if (this.stopped) throw new Error('stopped while starting');
       this.server = server;
       return true;
     } catch (err) {
+      if (server) {
+        server.close(); // never leave a listener nobody can stop
+        try {
+          if (lstatSync(path).isSocket()) unlinkSync(path);
+        } catch {
+          // nothing there
+        }
+      }
       this.o.log.warn(`Motion inputs: the socket other programs use couldn't be opened (${(err as Error).message}). The input switches in Home still work.`);
       return false;
     }
@@ -79,13 +98,14 @@ export class InputSocket {
       return true; // nothing there
     }
     if (!stat.isSocket()) throw new Error(`${path} exists and is not a socket`);
+    // Only a refused connection says nobody listens: any other answer (a full backlog, a slow volume) leaves the file alone.
     const alive = await new Promise<boolean>((resolve) => {
       const probe = connect(path);
       probe.once('connect', () => {
         probe.destroy();
         resolve(true);
       });
-      probe.once('error', () => resolve(false));
+      probe.once('error', (err: NodeJS.ErrnoException) => resolve(err.code !== 'ECONNREFUSED' && err.code !== 'ENOENT'));
     });
     if (alive) {
       this.o.log.warn('Motion inputs: another running plugin already holds the socket, so this one does not open it.');
@@ -105,6 +125,7 @@ export class InputSocket {
       if (done) return;
       done = true;
       socket.end(`${text}\n`);
+      socket.destroySoon?.(); // whatever more the client sends is not read
     };
     socket.on('data', (chunk: string) => {
       if (done) return;
@@ -126,20 +147,21 @@ export class InputSocket {
       this.windowStart = now;
       this.windowCount = 0;
     }
-    if (++this.windowCount > MAX_PER_SECOND) return 'busy';
     const read = readInputLine(line);
     if ('error' in read) return read.error;
-    let known = false;
+    if (++this.windowCount > MAX_PER_SECOND) return 'busy';
+    let result: ReturnType<InputSocketOptions['onInput']> = 'not ready';
     try {
-      known = this.o.onInput(read.name);
+      result = this.o.onInput(read.name);
     } catch (err) {
       this.o.log.debug(`Motion inputs: ${(err as Error).message}`);
     }
-    this.o.log.debug(`Motion inputs: "${read.name}" over the socket: ${known ? 'motion' : 'not an input'}.`);
-    return known ? 'ok' : 'unknown input';
+    this.o.log.debug(`Motion inputs: "${read.name.replace(/[^\x20-\x7e]/g, '?')}" over the socket: ${result}.`);
+    return result;
   }
 
   stop(): void {
+    this.stopped = true;
     for (const s of this.sockets) s.destroy();
     this.sockets.clear();
     this.server?.close();
