@@ -267,6 +267,18 @@
                   "minimum": 0.5,
                   "maximum": 720
                 },
+                "handOnFollowsProfile": {
+                  "title": "When I switch it on myself: use the brightness of the profile that fits the time",
+                  "description": "By hand means anything but these rules (the wall switch, a panel, the Home app's on/off). A hand switch-on has no sensor, so the first profile whose time and days fit decides. Leave this off, and the level below empty, to change nothing. A level chosen with Home's brightness slider is left alone. Not in Test mode or vacancy mode.",
+                  "type": "boolean"
+                },
+                "handOnPercent": {
+                  "title": "When I switch it on myself: otherwise set it to (%)",
+                  "description": "1 to 100. Used when no profile fits (or always, if the box above is off). Empty: leave the level as the light comes on.",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
                 "preview": {
                   "title": "Test mode: say what this rule would do, switch nothing",
                   "description": "The log and the Rules tab show what it would have done and when. Brilliant's own motion lighting can stay on for this light meanwhile.",
@@ -554,6 +566,8 @@
             "motionRules.rules[].holdMinutes",
             "motionRules.rules[].offAfterManual",
             "motionRules.rules[].stayOffMinutes",
+            "motionRules.rules[].handOnFollowsProfile",
+            "motionRules.rules[].handOnPercent",
             "motionRules.rules[].preview",
             {
               "key": "motionRules.rules[].profiles",

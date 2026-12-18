@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8 - 2026-12-18
+
+- New rule setting, in **More options**: *When I switch it on myself* (`handOnFollowsProfile`, `handOnPercent`). A light switched on by hand (wall switch, panel, Home on/off) comes on at the level it last had, such as a dim night level the rules set. The plugin now reads that level and, if it differs, sets the brightness of the profile that fits the time, or a fixed percent when none fits. A level chosen with Home's brightness slider is left alone, and so are vacancy and Test-mode rules. Empty (the default): nothing changes. The Rules tab's card and the rule's "Last:" line say what was set.
+
 ## 0.2.7 - 2026-12-11
 
 - A light the rules think is on is now asked for its state when motion is seen (at most every 30 seconds per light) and just before the quiet time switches it off. If it turns out to be off, its switch-off was missed on the mesh: the rules treat it as switched off by hand (so the stay-off time applies), note it on the Rules tab and log one line, instead of ignoring motion until the next full re-read. No setting; test-mode rules never ask.

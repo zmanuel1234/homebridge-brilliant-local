@@ -63,6 +63,13 @@ export interface LightRule {
    * (every motion restarts that wait).
    */
   stayOffSeconds?: number;
+  /**
+   * When someone switches the light on by hand (the wall switch, the panel, Home's on/off) and it comes on at some
+   * level, set it to this instead: with `follow`, the brightness of the profile whose time and days fit now (a hand
+   * switch-on has no sensor, so only the time counts); otherwise, or when no profile fits, `percent`. Neither: nothing
+   * is changed. Never for a level chosen with Home's brightness slider, and never in vacancy mode or in a preview.
+   */
+  handOn?: { follow: boolean; percent?: number };
   /** Preview only: decides and says what it would do, but switches nothing. */
   preview?: boolean;
   /** Dim before off: when the quiet time is up, go to `percent` for `seconds` first (motion then brings the light back). Only for a light the rules switched on. */
@@ -82,6 +89,10 @@ export interface RulesEnv {
   turnOff(light: number): Promise<void>;
   /** Asks the light for its state; the answer arrives as an ordinary report (`onLightState`). Optional: without it nothing is re-read. */
   readLight?(light: number): Promise<void>;
+  /** The light's brightness in percent, as it reports it. Optional: without it a hand switch-on's level can't be corrected. */
+  readLevel?(light: number): Promise<number>;
+  /** Sets the brightness of a light that is on (percent). Optional, as above. */
+  setLevel?(light: number, percent: number): Promise<void>;
   sleep(ms: number): Promise<void>;
   /** A sensor's name for the log and the status, when known. */
   sensorName?(address: number): string | null;
@@ -156,10 +167,19 @@ interface LightState {
   dimmedAt: number | null;
   /** The "Test this rule" button switched a light of a preview rule for real: what follows (the switch off) is real too, until it is off. */
   testReal: boolean;
+  /** When Home's brightness slider last asked for a level on this light: a level chosen on purpose, not to be corrected. */
+  homeLevelAt: number;
+  /** A hand switch-on's level is being read or set. */
+  fixingLevel: boolean;
 }
 
 /** How many decisions a light remembers for the page. */
 const ACTIVITY_MAX = 8;
+
+/** A level Home's slider asked for this recently (ms) is the person's choice: a hand switch-on's level is then left alone. */
+const HOME_LEVEL_MS = 15_000;
+/** A light within this many percent of the wanted level is left as it is. */
+const LEVEL_CLOSE = 2;
 
 const DEFAULTS: Required<RulesOptions> = {
   retryPausesMs: [3000, 6000],
@@ -249,6 +269,8 @@ export class MotionRules {
           level: null,
           dimmedAt: null,
           testReal: false,
+          homeLevelAt: 0,
+          fixingLevel: false,
         };
         this.states.set(rule.light, state);
         if (old && wasPreview !== isPreview) this.note(state, `${this.clock(this.host.now())} ${isPreview ? 'now a preview: nothing is switched' : 'now live: it switches the light'}`);
@@ -261,6 +283,12 @@ export class MotionRules {
     state.lastDecision = text;
     state.activity.unshift(text);
     if (state.activity.length > ACTIVITY_MAX) state.activity.length = ACTIVITY_MAX;
+  }
+
+  /** Home's brightness slider asked for a level on this light: whoever moves it chose that level. */
+  noteHomeLevel(light: number): void {
+    const state = this.states.get(light);
+    if (state) state.homeLevelAt = this.host.now();
   }
 
   /** A sensor saw motion (a "motion started" message, or any other sign of it). */
@@ -366,6 +394,8 @@ export class MotionRules {
       const r = this.rules.get(light);
       const timesOut = r !== undefined && (r.offAfterManual || r.mode === 'vacancy');
       this.note(state, `${this.clock(now)} on, not switched on by the rules: ${timesOut ? 'goes off after the quiet time' : 'left alone'}`);
+      // Only a light known to be off that came on: a light first found on (a restart, a poll) keeps the level it has.
+      if (before === false && r !== undefined) this.fire(this.fixHandOnLevel(r, state, now, state.gen));
     } else if (!on) {
       if (before === true) {
         if (state.reading) {
@@ -386,6 +416,49 @@ export class MotionRules {
         );
       }
       state.origin = null;
+    }
+  }
+
+  /** The level a hand switch-on should get now: the fitting profile's brightness (when asked for), else the fallback; null: leave it. */
+  private handOnTarget(rule: LightRule, now: number): { percent: number; why: string } | null {
+    const h = rule.handOn;
+    if (!h) return null;
+    if (h.follow) {
+      const profile = rule.profiles.find((p) => this.profileActive(p, now));
+      if (profile) return { percent: profile.brightness, why: `the brightness of profile "${profile.name}"` };
+    }
+    if (h.percent !== undefined) return { percent: h.percent, why: h.follow ? 'the level for when no profile fits' : 'the level set for this' };
+    return null;
+  }
+
+  /**
+   * A light that was off came on and the rules didn't do it: if the rule says what level that should be, read the
+   * level it came on at (a hand switch-on reports only "on") and set the wanted one when it differs. Nothing is done
+   * when Home's slider chose a level, when the light changes again meanwhile, or when it can't be read.
+   */
+  private async fixHandOnLevel(rule: LightRule, state: LightState, now: number, gen: number): Promise<void> {
+    if (rule.preview === true || rule.mode === 'vacancy' || !rule.handOn || state.fixingLevel) return;
+    const read = this.host.readLevel;
+    const set = this.host.setLevel;
+    if (!read || !set) return;
+    const target = this.handOnTarget(rule, now);
+    if (!target) return;
+    const chosen = () => this.host.now() - state.homeLevelAt < HOME_LEVEL_MS;
+    if (chosen()) return;
+    state.fixingLevel = true;
+    try {
+      const came = await read.call(this.host, rule.light);
+      // Changed again meanwhile (switched off, a level chosen in Home, the rules acted): not this switch-on any more.
+      if (this.stopped || state.gen !== gen || state.on !== true || chosen() || state.busy || this.states.get(rule.light) !== state) return;
+      if (Math.abs(came - target.percent) <= LEVEL_CLOSE) return;
+      await set.call(this.host, rule.light, target.percent);
+      const at = this.host.now();
+      this.note(state, `${this.clock(at)} switched on by hand at ${came} %: set to ${target.percent} % (${target.why})`);
+      this.host.log.debug(`Motion rules: "${rule.name}" came on by hand at ${came} %; set to ${target.percent} % (${target.why}).`);
+    } catch (err) {
+      this.host.log.debug(`Motion rules: "${rule.name}" came on by hand, but its level could not be corrected: ${err instanceof Error ? err.message : 'no answer'}.`);
+    } finally {
+      state.fixingLevel = false;
     }
   }
 

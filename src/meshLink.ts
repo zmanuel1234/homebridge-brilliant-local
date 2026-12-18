@@ -51,6 +51,8 @@ export class MeshLink {
   private readonly upListeners: Array<() => void> = [];
   /** Called after the plugin changed a light for Home and the switch confirmed it (the panels may want to know). */
   onHomeChange: ((name: string, state: { on: boolean; level?: number }, address: number) => void) | null = null;
+  /** Told the moment Home's brightness slider asks for a level on a light: a level chosen on purpose (the motion rules leave it alone). */
+  readonly homeLevelListeners = new Set<(address: number) => void>();
   /** Set by the platform when the panels' copies are kept in step: a motion threshold change on a switch also goes to the panels. */
   copyThresholds: ((address: number, low: number, high: number) => Promise<{ ok: boolean; message: string }>) | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
