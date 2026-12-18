@@ -54,9 +54,15 @@ export interface MotionRulesSettings {
   latitude: number | null;
   longitude: number | null;
   rules: LightRuleSetting[];
+  /**
+   * Names of motion inputs: each is a switch in Home that something else (a Home automation on another HomeKit sensor)
+   * turns on to say "motion". A rule uses it as a sensor by its name. Read when the plugin starts.
+   */
+  inputs: string[];
 }
 
-export const NO_RULES: MotionRulesSettings = { enabled: false, latitude: null, longitude: null, rules: [] };
+export const MAX_INPUTS = 16;
+export const NO_RULES: MotionRulesSettings = { enabled: false, latitude: null, longitude: null, rules: [], inputs: [] };
 
 /** Not filled in: the form may save a cleared field as nothing, null or an empty string. */
 const blank = (v: unknown): boolean => v === undefined || v === null || v === '';
@@ -226,7 +232,17 @@ export function parseMotionRules(raw: unknown, errors: string[]): MotionRulesSet
     const parsed = rule(r, `motionRules.rules[${i}]`, errors);
     if (parsed) rules.push(parsed);
   });
-  return { enabled: raw.enabled === true, latitude, longitude, rules };
+  const inputs: string[] = [];
+  if (raw.inputs !== undefined && !Array.isArray(raw.inputs)) errors.push('motionRules.inputs must be a list of names');
+  for (const entry of Array.isArray(raw.inputs) ? raw.inputs : []) {
+    if (blank(entry)) continue;
+    const name = text(isObject(entry) ? entry.name : entry);
+    if (name === undefined) errors.push(`motionRules.inputs: ${JSON.stringify(entry)} is not a name`);
+    else if (inputs.some((n) => n.toLowerCase() === name.toLowerCase())) errors.push(`motionRules.inputs: "${name}" is listed twice; once is enough`);
+    else if (inputs.length >= MAX_INPUTS) errors.push(`motionRules.inputs: at most ${MAX_INPUTS} inputs; "${name}" is left out`);
+    else inputs.push(name);
+  }
+  return { enabled: raw.enabled === true, latitude, longitude, rules, inputs };
 }
 
 /** What the rules can be matched against: the plugin's lights and the switches that report motion. */

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.10 - 2026-12-18
+
+- New setting, **Motion rules → Motion inputs**: names that become switches in Home. Turn one on (from a Home automation on any other HomeKit sensor, a Ring motion detector for example) and the rules see motion at a sensor of that name, usable in any profile next to the Brilliant and panel sensors. The switch falls back to off by itself. Read at start (restart the child bridge after changing the list). Nothing changes unless names are listed.
+
 ## 0.2.9 - 2026-12-18
 
 - A panel's own wired lights can now be the light of a motion rule (or one of its *Also these lights*), picked by their name in Home. Motion switches them on at the profile's brightness, the quiet time switches them off, and a hand switch-off waits for quiet, as for mesh lights. Commands go through the panel agent (no radio needed); the panel's own reports keep the rules in step. *When I switch it on myself* works for them too, from the level the panel reports with the switch-on. No setting to turn on: a panel light just appears as a choice in the rule's light list.

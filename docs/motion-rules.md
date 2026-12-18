@@ -40,6 +40,16 @@ rules on a plugin that started with the mesh switched off, need a restart of the
 
 A panel's own wired lights (the ones the plugin shows in Home through the panel agent) can be the light of a rule, picked by the name the panel gives them (as Home shows it unless you renamed it there), and a rule can list them with *Also these lights*. They work like mesh lights: motion switches them on at the profile's brightness (the level is in the panel's own 0 to its maximum units; a light that can't dim is only switched on), the quiet time switches them off, a switch-off by hand (at the panel or in Home) waits for quiet, and *When I switch it on myself* applies. The panel reports every change itself, so the rules always know a panel light's state without asking. Rules for panel lights start once the plugin knows the lights (from the last run, at once), and a panel light that is hidden in the settings drops out of its rule (a line in the log says so; the light is left as it is). Commands go through the panel agent, so they need it connected, not the Bluetooth radio; the mesh must still be switched on in the settings, because the rules run with it. If the agent is disconnected, commands fail and are retried like any failed command, and the report after it reconnects corrects what the rules believe.
 
+## Motion inputs: any other HomeKit sensor
+
+A sensor the plugin can't read itself (a Ring motion detector, an Aqara or Eve sensor, anything in Home) can still drive a rule through a *motion input*. List a name under **Motion rules → Motion inputs** in the plugin's settings and restart the child bridge: the plugin adds a switch with that name to Home. Then make a Home automation, "when that sensor detects motion, turn on the switch", and use the name as a sensor in a profile, mixed with Brilliant sensors if you like.
+
+- The switch falls back to off about a second and a half after it is turned on, so every motion is a fresh "on". Turning it off does nothing.
+- It counts as motion at that moment, nothing more: the quiet time is counted from the last time it was turned on, like any sensor.
+- Delay: the sensor's own path to Home, plus about a second. Away from home, a Home automation needs a home hub (Apple TV or HomePod). If the sensor's own service is down (Ring's cloud, say), no motion arrives.
+- Changing the list needs a restart of the child bridge; renaming an input makes a new switch in Home (the old one is removed). The switches exist only while the motion rules are turned on and the mesh is on.
+- It reads nothing from the other sensor and signs in to nothing, so it can't disturb an alarm that uses the same sensor.
+
 ## Sensors a rule can use
 
 Any switch that sends motion, and each panel's own motion sensor (a panel with its `motion` option on, named "<panel name> Motion" as in Home). A panel's sensor is read from the panel's agent, so it needs the panel connected; a profile that lists it still works from its other sensors when the panel is down.

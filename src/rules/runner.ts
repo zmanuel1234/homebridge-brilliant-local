@@ -61,6 +61,9 @@ interface PanelLightInfo {
   level: number | null;
 }
 
+/** The key of a motion input among the panels' sensors (a panel's id never starts like this). */
+export const inputKey = (name: string): string => `input:${name.trim().toLowerCase()}`;
+
 const readTabFile = (file: string): string | null => {
   try {
     return readFileSync(file, 'utf8');
@@ -107,6 +110,8 @@ export class MotionRulesRunner {
     } catch {
       // none
     }
+    // The motion inputs (switches that something else turns on) are sensors too, from the settings the plugin started with.
+    list = [...list, ...this.o.settings.inputs.map((name) => ({ id: inputKey(name), name }))];
     return list.map((p) => {
       let address = this.panelAddress.get(p.id);
       if (address === undefined) {
@@ -176,6 +181,13 @@ export class MotionRulesRunner {
     if (info && level !== null) info.level = level; // before the state, so a hand switch-on's level can be read at once
     if (on === null || !this.engine) return;
     this.safely(() => this.engine?.onLightState(address, on));
+  }
+
+  /** A motion input's switch was turned on (`name` as in the settings): motion at that sensor. */
+  onInput(name: string): void {
+    const address = this.panelAddress.get(inputKey(name));
+    if (address === undefined || !this.engine) return;
+    this.safely(() => this.engine?.onMotion(address));
   }
 
   /** A panel's own motion sensor reports motion (`id` is the panel's id in the settings). */
