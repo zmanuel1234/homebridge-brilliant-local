@@ -542,86 +542,8 @@
       ]
     },
     {
-      "type": "fieldset",
-      "title": "Motion rules",
-      "items": [
-        "motionRules.enabled",
-        {
-          "type": "fieldset",
-          "title": "Where you are (only for sunset to sunrise)",
-          "expandable": true,
-          "condition": { "functionBody": "return !!(model.motionRules && model.motionRules.enabled);" },
-          "items": ["motionRules.latitude", "motionRules.longitude"]
-        },
-        {
-          "key": "motionRules.inputs",
-          "type": "array",
-          "listItems": 0,
-          "buttonText": "Add input",
-          "condition": { "functionBody": "return !!(model.motionRules && model.motionRules.enabled);" },
-          "items": [{ "key": "motionRules.inputs[]", "title": "Name of the input switch" }]
-        },
-        {
-          "key": "motionRules.rules",
-          "type": "array",
-          "listItems": 0,
-          "buttonText": "Add rule",
-          "condition": { "functionBody": "return !!(model.motionRules && model.motionRules.enabled);" },
-          "items": [
-            "motionRules.rules[].light",
-            {
-              "key": "motionRules.rules[].alsoLights",
-              "type": "array",
-              "listItems": 0,
-              "buttonText": "Add light",
-              "items": [{ "key": "motionRules.rules[].alsoLights[]", "title": "Light" }]
-            },
-            "motionRules.rules[].dimPercent",
-            "motionRules.rules[].dimSeconds",
-            "motionRules.rules[].mode",
-            "motionRules.rules[].holdMinutes",
-            "motionRules.rules[].offAfterManual",
-            "motionRules.rules[].stayOffMinutes",
-            "motionRules.rules[].handOnFollowsProfile",
-            "motionRules.rules[].handOnPercent",
-            "motionRules.rules[].preview",
-            {
-              "key": "motionRules.rules[].profiles",
-              "type": "array",
-              "listItems": 0,
-              "buttonText": "Add profile",
-              "items": [
-                "motionRules.rules[].profiles[].name",
-                {
-                  "key": "motionRules.rules[].profiles[].sensors",
-                  "type": "array",
-                  "listItems": 0,
-                  "buttonText": "Add sensor",
-                  "items": [{ "key": "motionRules.rules[].profiles[].sensors[]", "title": "Sensor" }]
-                },
-                "motionRules.rules[].profiles[].when",
-                {
-                  "key": "motionRules.rules[].profiles[].from",
-                  "condition": { "functionBody": "return model.motionRules.rules[arrayIndices[0]].profiles[arrayIndices[1]].when === 'clock';" }
-                },
-                {
-                  "key": "motionRules.rules[].profiles[].to",
-                  "condition": { "functionBody": "return model.motionRules.rules[arrayIndices[0]].profiles[arrayIndices[1]].when === 'clock';" }
-                },
-                {
-                  "key": "motionRules.rules[].profiles[].days",
-                  "type": "array",
-                  "listItems": 0,
-                  "buttonText": "Add day",
-                  "items": [{ "key": "motionRules.rules[].profiles[].days[]", "title": "Day (0 Sunday to 6 Saturday)" }]
-                },
-                "motionRules.rules[].profiles[].brightness",
-                "motionRules.rules[].profiles[].holdMinutes"
-              ]
-            }
-          ]
-        }
-      ]
+      "type": "help",
+      "helpvalue": "<p><strong>Motion rules</strong> (rules, motion inputs and the place for sunset and sunrise) are set on the plugin's <strong>Rules</strong> tab, and only there.</p>"
     },
     {
       "type": "fieldset",

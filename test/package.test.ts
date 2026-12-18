@@ -59,7 +59,28 @@ test('settings form: every setting the plugin reads can be changed in the form (
   const shown = (key: string) => inLayout.has(key) || [...inLayout].some((k) => key.startsWith(`${k}[].`) && !schema.layout.some((l) => JSON.stringify(l).includes(`"${k}[].`)));
   // The name word is changed on the Setup tab (step 3), not in this form.
   const onSetupTab = ['nameSuffixOn', 'nameSuffix'];
-  assert.deepEqual(keys.filter((k) => !shown(k) && !onSetupTab.includes(k)), []);
+  // The motion rules are changed on the Rules tab only (not repeated in this form): every one of their settings must have an editor there.
+  const onRulesTab = keys.filter((k) => k.startsWith('motionRules.'));
+  assert.ok(onRulesTab.length > 20);
+  const rulesPage = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
+  const viaPage: Record<string, RegExp> = {
+    'motionRules.enabled': /setRulesEnabled/,
+    'motionRules.latitude': /setLocation/,
+    'motionRules.longitude': /setLocation/,
+    'motionRules.inputs': /addInput/,
+    'motionRules.rules': /addRule/,
+    'motionRules.rules[].alsoLights': /addAlsoLight/,
+    'motionRules.rules[].profiles': /addProfile/,
+    'motionRules.rules[].profiles[].sensors': /setProfileSensor/,
+    'motionRules.rules[].profiles[].days': /setProfileDays/,
+  };
+  for (const k of onRulesTab) {
+    const field = k.split('.').pop()?.replace('[]', '') ?? k;
+    const found = viaPage[k] ?? new RegExp(`set${k.includes('.profiles[]') ? 'Profile' : 'Rule'}Field\\([^)]*'${field}'`);
+    assert.match(rulesPage, found, `${k} has an editor on the Rules tab`);
+  }
+  for (const k of onRulesTab) assert.ok(!shown(k), `${k} is not repeated in the Settings form`);
+  assert.deepEqual(keys.filter((k) => !shown(k) && !onSetupTab.includes(k) && !onRulesTab.includes(k)), []);
   const pageScript = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
   for (const k of onSetupTab) assert.ok(pageScript.includes(`c.${k} =`) || pageScript.includes(`c.${k};`) || pageScript.includes(`config.${k}`), `${k} is changed on the Setup tab`);
   // And every setting src/config.ts reads is in the schema.
@@ -104,5 +125,6 @@ test('settings form: every list starts empty (a blank row with required fields s
     (o.items ?? []).forEach(collect);
   };
   schema.layout.forEach(collect);
-  for (const key of arrays) assert.equal(listItems.get(key), 0, `${key} shows no blank row`);
+  // (The motion rules' lists are on the Rules tab, not in this form.)
+  for (const key of arrays.filter((k) => !k.startsWith('motionRules.'))) assert.equal(listItems.get(key), 0, `${key} shows no blank row`);
 });

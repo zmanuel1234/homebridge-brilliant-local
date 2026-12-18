@@ -264,7 +264,7 @@
   }
 
 
-  // ---- motion rules (the Rules tab edits the same settings as the Settings tab's form)
+  // ---- motion rules (the Rules tab is the one place for them)
 
   function rulesCfg(config) {
     if (!config.motionRules || typeof config.motionRules !== 'object') config.motionRules = {};
@@ -379,6 +379,42 @@
     if (left.length) r.alsoLights = left;
     else delete r.alsoLights;
   }
+  /** A motion input: a switch in Home that something else can turn on. Names are unique (case aside), at most 16. */
+  function addInput(config, name) {
+    var n = String(name || '').trim();
+    if (!n) throw new Error('type a name for the input');
+    if (n.length > 100) throw new Error('that name is too long (at most 100 characters)');
+    var cfg = rulesCfg(config);
+    var have = list(cfg.inputs);
+    if (have.some(function (x) { return sameName(x, n); })) throw new Error('"' + n + '" is an input already');
+    if (have.length >= 16) throw new Error('at most 16 inputs');
+    have.push(n);
+    cfg.inputs = have;
+  }
+  function removeInput(config, name) {
+    var cfg = rulesCfg(config);
+    var left = list(cfg.inputs).filter(function (x) { return !sameName(x, name); });
+    if (left.length) cfg.inputs = left;
+    else delete cfg.inputs;
+  }
+  /** The place for sunset and sunrise: both numbers or neither (empty boxes take the setting out). */
+  function setLocation(config, latitude, longitude) {
+    var cfg = rulesCfg(config);
+    var a = String(latitude === undefined || latitude === null ? '' : latitude).trim();
+    var b = String(longitude === undefined || longitude === null ? '' : longitude).trim();
+    if (!a && !b) {
+      delete cfg.latitude;
+      delete cfg.longitude;
+      return;
+    }
+    if (!a || !b) throw new Error('give both latitude and longitude, or neither');
+    var lat = Number(a);
+    var lon = Number(b);
+    if (!isFinite(lat) || lat < -90 || lat > 90) throw new Error('latitude is a number from -90 to 90');
+    if (!isFinite(lon) || lon < -180 || lon > 180) throw new Error('longitude is a number from -180 to 180');
+    cfg.latitude = lat;
+    cfg.longitude = lon;
+  }
   function removeProfile(config, i, j) {
     profileAt(config, i, j);
     ruleAt(config, i).profiles.splice(j, 1);
@@ -423,6 +459,9 @@
     checkField: checkField,
     shadowedBy: shadowedBy,
     removeProfile: removeProfile,
+    addInput: addInput,
+    removeInput: removeInput,
+    setLocation: setLocation,
     setProfileDay: setProfileDay,
     setProfileDays: setProfileDays,
     addAlsoLight: addAlsoLight,

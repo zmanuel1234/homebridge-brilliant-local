@@ -461,7 +461,7 @@ as someone walks past). Turn the setting off when you're done.
 
 ## Motion rules
 
-Settings: `motionRules.enabled` (off by default), `motionRules.latitude` / `longitude` (optional, for sunset and sunrise) and `motionRules.rules`, one rule per light, all edited on the Rules tab.
+Settings: `motionRules.enabled` (off by default), `motionRules.latitude` / `longitude` (optional, for sunset and sunrise), `motionRules.inputs` (names of switches another sensor can turn on) and `motionRules.rules`, one rule per light, all edited on the Rules tab (the Settings tab doesn't repeat them).
 
 Switch a light on when a motion sensor sees someone, and off after a quiet time, all inside the
 plugin. In the settings, turn on **Motion rules** and add a rule per light: its

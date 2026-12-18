@@ -1631,7 +1631,52 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     const unknownHosts = [...new Set(records.map((r) => (r.host || '').trim()).filter((h) => h && !known.has(norm(h))))].sort((x, y) => x.localeCompare(y));
     if (devices.length && unknownHosts.length) box.append(el('div', { class: 'bl-muted mt-1', text: 'The panels call these switches: ' + unknownHosts.join(', ') + ". If you renamed switches in the Brilliant app, read the panels again on the Setup tab so the plugin learns the new names; until then it can't match their records." }));
   }
+  // Motion inputs and the place for sunset and sunrise: the rest of the motion settings, kept on this tab.
+  // A change is tried on a copy first, so a mistake shows as a message here and nothing is saved.
+  const tryEdit = (box, change) => {
+    try {
+      change(JSON.parse(JSON.stringify(config)));
+    } catch (err) {
+      message(box, false, err instanceof Error ? err.message : 'not possible', 'warning');
+      return false;
+    }
+    message(box, true, '');
+    return true;
+  };
+  function renderInputsAndPlace() {
+    const cfg = edits.rulesCfg(config);
+    const inputsBox = $('bl-rules-inputs');
+    const typing = (box) => { const a = document.activeElement; return !!a && box.contains(a) && a.tagName === 'INPUT' && a.value !== ''; };
+    if (inputsBox && !typing(inputsBox)) {
+      inputsBox.replaceChildren();
+      const names = Array.isArray(cfg.inputs) ? cfg.inputs.filter((n) => typeof n === 'string' && n.trim()) : [];
+      const problem = el('div', { class: 'mt-1', style: 'display: none' });
+      if (!names.length) inputsBox.append(el('div', { class: 'bl-muted mb-1', text: 'None yet.' }));
+      for (const n of names) {
+        inputsBox.append(el('div', { class: 'd-flex align-items-center gap-2 mb-1' }, el('span', { text: n }), el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', 'aria-label': 'Remove the input ' + n, text: 'Remove', onclick: () => mutate((c) => edits.removeInput(c, n)) })));
+      }
+      const name = el('input', { type: 'text', class: 'form-control form-control-sm', style: 'max-width: 20rem', maxlength: '100', placeholder: 'Name of the input switch', 'aria-label': 'Name of a new motion input' });
+      const add = () => { if (tryEdit(problem, (c) => edits.addInput(c, name.value))) { const v = name.value; name.value = ''; mutate((c) => edits.addInput(c, v)); } };
+      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+      inputsBox.append(el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mt-1' }, name, el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Add input', onclick: add })), problem);
+    }
+    const placeBox = $('bl-rules-place');
+    if (placeBox && !typing(placeBox)) {
+      placeBox.replaceChildren();
+      const problem = el('div', { class: 'mt-1', style: 'display: none' });
+      const field = (label, value, aria) => el('input', { type: 'text', inputmode: 'decimal', class: 'form-control form-control-sm', style: 'width: 9rem', 'aria-label': aria, placeholder: label, value: value === undefined || value === null ? '' : String(value) });
+      const lat = field('Latitude', cfg.latitude, 'Latitude');
+      const lon = field('Longitude', cfg.longitude, 'Longitude');
+      const apply = () => {
+        const half = (lat.value.trim() === '') !== (lon.value.trim() === '');
+        if (half) { message(problem, true, 'Now the other one: latitude and longitude go together.', 'info'); return; }
+        if (tryEdit(problem, (c) => edits.setLocation(c, lat.value, lon.value))) { const a = lat.value; const b = lon.value; mutate((c) => edits.setLocation(c, a, b)); } };
+      for (const f of [lat, lon]) f.addEventListener('change', apply);
+      placeBox.append(el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, lat, lon), problem);
+    }
+  }
   function renderRules() {
+    renderInputsAndPlace();
     renderBrilliantList();
     renderMotionList();
     const cfg = edits.rulesCfg(config);
@@ -1850,7 +1895,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
       }); });
       lightChips.append(add);
     }
-    if (!sensors.length) lightChips.append(el('span', { class: 'small bl-muted', text: 'No sensors known yet: use the Settings tab to type their names.' }));
+    if (!sensors.length) lightChips.append(el('span', { class: 'small bl-muted', text: 'No sensors known yet: type their names in the rule, or add a motion input below.' }));
     card.append(lightChips);
     card.append(el('div', { class: 'fw-semibold mt-2', text: vacancy ? 'Keep it on while motion is seen' : 'Turn on when motion is seen' }));
     profiles.forEach((p, j) => card.append(lineBox(r, p, i, j, key, sensors, profiles.length, union)));
@@ -1960,6 +2005,10 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
   }
   function lineForm(r, p, i, j, id, sensors, count, union) {
     const form = el('div', { class: 'border-top mt-2 pt-2' });
+    // The line's name: shown in the log and in the Recent motion list ("line \"Night\"").
+    const lineName = el('input', { type: 'text', class: 'form-control form-control-sm', style: 'max-width: 16rem', maxlength: '60', 'aria-label': 'Name of this line', value: typeof p.name === 'string' ? p.name : '' });
+    lineName.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'name', lineName.value.trim())));
+    form.append(field('Name of this line (for the log and Recent motion)', lineName));
     // Which of the light's sensors this line listens to.
     const lineKeys = profileKeys(p, sensors);
     const allKeys = new Set(union.map((u) => u.key));

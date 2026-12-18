@@ -278,14 +278,14 @@ export class MotionRulesRunner {
     if (usesSun) {
       if (this.place) {
         const { sunrise, sunset } = sunEvents(now(), this.place);
-        this.sun = override ? 'the latitude and longitude in the settings' : `the time zone ${zone}`;
+        this.sun = override ? 'the latitude and longitude from the Rules tab' : `the time zone ${zone}`;
         log.info(
-          `Motion rules: sunset to sunrise follows ${override ? 'the latitude and longitude in the settings' : `the time zone ${zone}`}; ` +
+          `Motion rules: sunset to sunrise follows ${override ? 'the latitude and longitude from the Rules tab' : `the time zone ${zone}`}; ` +
             `next sunset ${sunset ? clock(sunset) : 'none'}, next sunrise ${sunrise ? clock(sunrise) : 'none'}.`,
         );
       } else {
         this.sun = 'unknown: sunset to sunrise and sunrise to sunset count as always';
-        log.warn(`Motion rules: where this computer is isn't known (time zone ${zone ?? 'unknown'}), so "sunset to sunrise" and "sunrise to sunset" count as always. Set the latitude and longitude in the settings.`);
+        log.warn(`Motion rules: where this computer is isn't known (time zone ${zone ?? 'unknown'}), so "sunset to sunrise" and "sunrise to sunset" count as always. Set the latitude and longitude on the Rules tab.`);
       }
     }
 
