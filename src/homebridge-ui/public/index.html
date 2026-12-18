@@ -238,6 +238,9 @@
     <div id="bl-rules-list" class="mt-2"></div>
     <button id="bl-rules-add" type="button" class="btn btn-primary btn-sm m-0 mt-2">Add a light</button>
     <button id="bl-rules-undo" type="button" class="btn btn-secondary btn-sm m-0 mt-2" style="display: none">Undo the last change</button>
+    <h6 class="mt-4">Recent motion</h6>
+    <p class="small bl-muted mb-1">The last motion the rules heard, newest first: the sensor or input, the light whose rule listens to it, and what the rules did about it. The same thing repeating within a minute is one line with a count. Only sensors and inputs that a rule uses are listed, and the list starts again when the plugin restarts.</p>
+    <div id="bl-rules-motion" class="small"></div>
     <h6 class="mt-4">Brilliant's own motion lighting</h6>
     <p class="small bl-muted mb-1">What the panels say they have stored, to compare with the Brilliant app. Each switch is listed by its name in the app, with the lights its motion sensor controls in Brilliant. "Can't tell" is never "off".</p>
     <div id="bl-rules-brilliant" class="small"></div>

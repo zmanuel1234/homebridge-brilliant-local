@@ -829,11 +829,20 @@ test('rules tab: the page reads what the plugin published (and only a file that 
   assert.equal((routes.rules() as unknown as { state: unknown }).state, null);
   const state = { updated: 'x', enabled: true, lights: [{ address: 5, name: 'Hallway', names: ['Hallway'] }], sensors: [], rules: [], problems: [], sun: null };
   writeFileSync(join(storagePath, 'brilliant-local', 'motion-rules.json'), JSON.stringify(state));
-  assert.equal(JSON.stringify((routes.rules() as unknown as { state: unknown }).state), JSON.stringify({ ...state, brilliant: [], records: [] }), 'an older state file: nothing known about Brilliant');
+  assert.equal(JSON.stringify((routes.rules() as unknown as { state: unknown }).state), JSON.stringify({ ...state, motion: [], brilliant: [], records: [] }), 'an older state file: nothing known about Brilliant or recent motion');
+  const good = { at: 1796425231000, source: 'Hallway', light: 'Hall', outcome: 'switching on', count: 2 };
+  writeFileSync(join(storagePath, 'brilliant-local', 'motion-rules.json'), JSON.stringify({ ...state, motion: [good, { at: 'x', source: 1 }, null, 'no', { ...good, count: '2' }] }));
+  assert.deepEqual((routes.rules() as unknown as { state: { motion: unknown[] } }).state.motion, [good], 'only well-formed motion lines reach the page');
+  writeFileSync(join(storagePath, 'brilliant-local', 'motion-rules.json'), JSON.stringify({ ...state, motion: 'nope' }));
+  assert.deepEqual((routes.rules() as unknown as { state: { motion: unknown[] } }).state.motion, []);
+  writeFileSync(join(storagePath, 'brilliant-local', 'motion-rules.json'), JSON.stringify(state));
   const html = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8');
   const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
   assert.match(html, /id="tabRules"[^>]*aria-controls="bl-rules"/);
   assert.match(script, /ask\('\/rules'\)/);
+  assert.match(html, /id="bl-rules-motion"/);
+  assert.match(script, /function renderMotionList/);
+  assert.doesNotMatch(script, /bl-rules-motion'\)\.innerHTML/);
   assert.match(readFileSync(join(root, 'src', 'homebridge-ui', 'server.ts'), 'utf8'), /onRequest\('\/rules'/);
 });
 

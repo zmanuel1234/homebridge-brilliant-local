@@ -89,6 +89,7 @@ export class MotionRulesRunner {
   private readonly warnedBrilliant = new Set<number>();
   private lastPublished = '';
   private lastPublishedAt = 0;
+  private lastPublishedMotionAt = 0;
   private settings: MotionRulesSettings;
   private ruleLights = new Map<number, string>();
   /** A panel's motion sensor has no mesh address: it gets a negative number here (never a real address), kept for as long as the plugin runs. */
@@ -462,17 +463,22 @@ export class MotionRulesRunner {
       lights,
       sensors,
       rules: this.status().map((r) => ({ light: r.light, name: r.name, on: r.on, waiting: r.waitingForQuiet, lastDecision: r.lastDecision, preview: r.preview, activity: r.activity, warning: r.warning })),
+      motion: this.engine?.recentMotion() ?? [],
       records: [...records],
       brilliant: [...brilliantNow].map(([light, b]) => ({ light, ...b })),
       problems: this.problems,
       sun: this.sun,
     };
-    const content = JSON.stringify({ ...state, updated: '' });
-    if (content === this.lastPublished && nowMs - this.lastPublishedAt < 10 * 60 * 1000) return; // nothing new: don't wear the SD card
+    // The motion list without its times and counts: a sensor that reports again and again must not make a write every few seconds.
+    const content = JSON.stringify({ ...state, updated: '', motion: state.motion.map((m) => [m.source, m.light, m.outcome].join('|')).sort() });
+    const motionAt = this.engine?.motionChangedAt() ?? 0;
+    const motionMoved = motionAt !== this.lastPublishedMotionAt && nowMs - this.lastPublishedAt >= 30 * 1000;
+    if (content === this.lastPublished && !motionMoved && nowMs - this.lastPublishedAt < 10 * 60 * 1000) return; // nothing new: don't wear the SD card
     try {
       writePrivate(join(dir, RULES_FILE), JSON.stringify(state, null, 2) + '\n');
       this.lastPublished = content;
       this.lastPublishedAt = nowMs;
+      this.lastPublishedMotionAt = motionAt;
     } catch (err) {
       this.o.log.debug(`Motion rules: couldn't write the page's state file: ${(err as Error).message}`);
     }

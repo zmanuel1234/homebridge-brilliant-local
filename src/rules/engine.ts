@@ -131,6 +131,23 @@ export interface LightStatus {
   warning: boolean;
 }
 
+/** One motion event, for the page's "Recent motion" list. */
+export interface MotionEvent {
+  /** When it was last seen (repeats of the same thing within a minute are one entry with a count). */
+  at: number;
+  /** The sensor or input, by the name the plugin gives it. */
+  source: string;
+  /** The light of the rule that listens to it. */
+  light: string;
+  /** What the rules did about it, in words. */
+  outcome: string;
+  /** How many times in a row (within a minute of each other). */
+  count: number;
+}
+
+const MOTION_EVENTS_KEPT = 40;
+const MOTION_REPEAT_MS = 60_000;
+
 interface LightState {
   on: boolean | null;
   origin: 'rule' | 'manual' | null;
@@ -216,6 +233,8 @@ export class MotionRules {
   private warnedNoPlace = false;
   private readonly warnedClocks = new Set<string>();
   private stopped = false;
+  private motionEvents: MotionEvent[] = [];
+  private motionStamp = 0;
 
   constructor(
     private readonly host: RulesEnv,
@@ -305,7 +324,30 @@ export class MotionRules {
       const matched = rule.profiles.find((p) => p.sensors.includes(sensor) && this.profileActive(p, now));
       if (matched) state.hold = profileHoldMs(matched);
       this.recheck(rule, state, now);
-      this.maybeSwitchOn(rule, state, sensor, now);
+      const outcome = this.maybeSwitchOn(rule, state, sensor, now);
+      this.noteMotion(this.sensorLabel(sensor), rule.name, outcome, now);
+    }
+  }
+
+  /** The last motion events, newest first, for the page. */
+  recentMotion(): MotionEvent[] {
+    return this.motionEvents.map((e) => ({ ...e }));
+  }
+
+  /** When the list last changed (for deciding when it is worth writing again). */
+  motionChangedAt(): number {
+    return this.motionStamp;
+  }
+
+  private noteMotion(source: string, light: string, outcome: string, now: number): void {
+    this.motionStamp = now;
+    const same = this.motionEvents.findIndex((e) => e.source === source && e.light === light && e.outcome === outcome && now - e.at <= MOTION_REPEAT_MS);
+    if (same >= 0) {
+      const [event] = this.motionEvents.splice(same, 1);
+      this.motionEvents.unshift({ ...event, at: now, count: event.count + 1 });
+    } else {
+      this.motionEvents.unshift({ at: now, source, light, outcome, count: 1 });
+      if (this.motionEvents.length > MOTION_EVENTS_KEPT) this.motionEvents.length = MOTION_EVENTS_KEPT;
     }
   }
 
@@ -326,11 +368,18 @@ export class MotionRules {
     return true;
   }
 
-  private maybeSwitchOn(rule: LightRule, state: LightState, sensor: number, now: number): void {
-    if (rule.mode === 'vacancy' || state.on !== false || state.blocked || state.busy || now < state.retryAt) return;
+  /** Switches the light on if motion at this sensor should; returns what happened, in words (for the Recent motion list). */
+  private maybeSwitchOn(rule: LightRule, state: LightState, sensor: number, now: number): string {
+    if (rule.mode === 'vacancy') return state.on === true ? 'counted: the quiet time starts again' : 'a vacancy rule never switches the light on';
+    if (state.on === true) return rule.preview === true ? 'preview: the rule counts the light as on, the quiet time starts again' : 'the light is already on: the quiet time starts again';
+    if (state.on !== false) return "the light's state isn't known yet: nothing done";
+    if (state.blocked) return 'waiting for quiet after the light was switched off by someone else';
+    if (state.busy) return 'the light is being switched right now';
+    if (now < state.retryAt) return "waiting to try again after the light didn't answer";
     const profile = rule.profiles.find((p) => p.sensors.includes(sensor) && this.profileActive(p, now));
-    if (!profile) return;
+    if (!profile) return 'no line of the rule fits this sensor at this time and day';
     this.fire(this.command(rule, state, true, profile.brightness, `motion at ${this.sensorLabel(sensor)}, profile "${profile.name}"`));
+    return rule.preview === true ? `preview: would switch on at ${profile.brightness} % (line "${profile.name}")` : `switching on at ${profile.brightness} % (line "${profile.name}")`;
   }
 
   /**
