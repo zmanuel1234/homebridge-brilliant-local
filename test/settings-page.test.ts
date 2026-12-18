@@ -944,6 +944,6 @@ test('rules test: a panel light (a negative stand-in address) can be tested', ()
   const answer = routes.rulesTest({ lights: [-2, 31] });
   assert.equal(answer.ok, true);
   const posted = readFileSync(join(storagePath, LIMITS_FOLDER, RULES_TEST_FILE), 'utf8');
-  assert.deepEqual(JSON.parse(posted).lights, [-2, 31]);
+  assert.deepEqual((JSON.parse(posted) as { lights: number[] }).lights, [-2, 31]);
   assert.equal(routes.rulesTest({ lights: ['x', 1.5] }).ok, false);
 });

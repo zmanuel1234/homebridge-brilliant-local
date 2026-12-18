@@ -124,7 +124,7 @@ export class MotionRulesRunner {
 
   /** What each panel light is reported to be now, given to the rules that have just been (re)made: a rule made after the report would not know it. */
   private seedPanelLights(): void {
-    let list: ReturnType<NonNullable<RunnerOptions['panelLights']>> = [];
+    let list: ReturnType<NonNullable<RunnerOptions['panelLights']>>;
     try {
       list = this.o.panelLights?.() ?? [];
     } catch {
