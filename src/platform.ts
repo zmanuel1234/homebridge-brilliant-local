@@ -8,6 +8,7 @@ import { MeshLink, type MeshLinkOptions } from './meshLink.js';
 import { brilliantMotionFor, brilliantRecordsOf } from './rules/brilliant.js';
 import { MotionRulesRunner } from './rules/runner.js';
 import { LiveRules } from './liveRules.js';
+import { MotionInput, type InputAccessoryContext } from './inputs.js';
 import { PanelLight, PanelMotion, type PanelAccessoryContext } from './panels/accessories.js';
 import { PanelClient, type PanelLoad, type PanelState } from './panels/client.js';
 import { DeviceDetails } from './details.js';
@@ -76,6 +77,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private namesTimer: NodeJS.Timeout | undefined;
   private copies: PanelCopies | null = null;
   private readonly panelLights = new Map<string, PanelLight>();
+  private readonly inputs: MotionInput[] = [];
   private readonly panelMotion = new Map<string, PanelMotion>();
   /** What each panel's motion sensor showed last (a rule is told only when it goes from false to true; null: not known since it connected). */
   private readonly panelMotionLast = new Map<string, boolean | null>();
@@ -143,6 +145,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
           if (kind === 'light' || kind === 'motion') {
             wanted.add(accessory.UUID);
             this.markUnavailable(accessory);
+          } else if ((accessory.context as Partial<InputAccessoryContext>).kind === 'motion-input') {
+            wanted.add(accessory.UUID); // a Home automation may use it
           }
         }
       }
@@ -165,6 +169,25 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         this.motionSensors.push(new MeshMotionSensor(this.api, link, accessory, sensor));
       }
       // Registered once their services are set up, as Homebridge expects.
+      if (this.settings.motionRules.enabled) {
+        for (const name of this.settings.motionRules.inputs) {
+          const uuid = this.api.hap.uuid.generate(`${PLUGIN_NAME}:motion-input:${name.toLowerCase()}`);
+          wanted.add(uuid);
+          let accessory = this.accessories.get(uuid) as PlatformAccessory<InputAccessoryContext> | undefined;
+          if (!accessory) {
+            accessory = new this.api.platformAccessory<InputAccessoryContext>(name, uuid);
+            this.accessories.set(uuid, accessory);
+            added.push(accessory);
+          }
+          accessory.context = { kind: 'motion-input', name };
+          if (accessory.displayName !== name) accessory.updateDisplayName(name);
+          if (!added.includes(accessory)) this.api.updatePlatformAccessories([accessory]);
+          const clash = [...this.accessories.values()].some((a) => a.UUID !== uuid && a.displayName.toLowerCase() === name.toLowerCase());
+          if (clash) this.log.warn(`Motion inputs: another tile in Home is also called "${name}". Rename the input in the settings (and restart), or a rule can't tell them apart.`);
+          this.inputs.push(new MotionInput(this.api, this.log, accessory, name, () => this.rules?.onInput(name)));
+        }
+        if (this.inputs.length) this.log.info(`Motion inputs: ${this.settings.motionRules.inputs.join(', ')} (a switch in Home each; turn it on to tell the rules about motion).`);
+      }
       if (added.length) this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, added);
       this.log.info(`Mesh: ${lights.length} light(s) and ${motionSensors.length} motion sensor(s), plugin address ${mesh.address}.`);
       link.start();
@@ -176,6 +199,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
           const light = [...this.panelLights.values()].find((l) => l.ruleInfo.key === id);
           return light ? light.command(change) : Promise.reject(new Error('the panel light is gone'));
         } });
+      this.rules.inputsExist = this.inputs.length > 0;
       try {
         this.rules.start();
       } catch (err) {
@@ -540,6 +564,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   }
 
   private stop(): void {
+    for (const input of this.inputs) input.stop();
     for (const p of this.meshTell.values()) clearTimeout(p.timer);
     this.meshTell.clear();
     this.stopped = true;

@@ -207,6 +207,14 @@
             "minimum": -180,
             "maximum": 180
           },
+          "inputs": {
+            "title": "Motion inputs (switches another sensor can turn on)",
+            "description": "Each name becomes a switch in Home. Make a Home automation \"when this other sensor (a Ring sensor, say) detects motion, turn on this switch\", and a rule can use the name as a sensor like any other. The switch falls back to off by itself. Read when the plugin starts (restart the child bridge after changing the list); needs the motion rules turned on. Up to 16.",
+            "type": "array",
+            "default": [],
+            "maxItems": 16,
+            "items": { "type": "string", "title": "Name" }
+          },
           "rules": {
             "title": "Rules",
             "description": "One rule per light.",
@@ -544,6 +552,14 @@
           "expandable": true,
           "condition": { "functionBody": "return !!(model.motionRules && model.motionRules.enabled);" },
           "items": ["motionRules.latitude", "motionRules.longitude"]
+        },
+        {
+          "key": "motionRules.inputs",
+          "type": "array",
+          "listItems": 0,
+          "buttonText": "Add input",
+          "condition": { "functionBody": "return !!(model.motionRules && model.motionRules.enabled);" },
+          "items": [{ "key": "motionRules.inputs[]", "title": "Name of the input switch" }]
         },
         {
           "key": "motionRules.rules",
