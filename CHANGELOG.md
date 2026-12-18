@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.13 - 2026-12-18
+
+- All motion-rule settings are now on the **Rules** tab and only there. New on that tab: **Motion inputs** (add and remove the input names) and **Where you are** (latitude and longitude for sunset and sunrise). The Settings form no longer repeats the motion rules; it points to the Rules tab. Each motion input shows which lines use it, and removing one that is still used asks whether to take it off those lines too. A note appears when inputs are listed but the motion rules are off (the switches only exist while they are on). Existing settings in `config.json` are read exactly as before, and the config.json editor still works.
+
 ## 0.2.12 - 2026-12-18
 
 - The **Rules** tab has a new **Recent motion** list: the last motion the rules heard from the sensors and inputs they use (a Brilliant switch, a panel, a Ring sensor passed in through a motion input), newest first, with the light it concerns and what the rules did about it (switched on at N %, light already on, waiting for quiet after a hand switch-off, no line fits at this time, preview, and so on). The same thing within a minute is one line with a count. The list lives in memory and starts again when the plugin restarts. Nothing is switched differently.

@@ -1,7 +1,7 @@
 # Motion rules: how they work, and what they promise
 
-It is off until you turn on **Motion rules** in the plugin's settings and add
-a rule. Rules are written on the plugin's **Rules** tab (one card per light, each profile read as a plain sentence); the Settings tab form has the same fields. This
+It is off until you turn on **Motion rules** on the plugin's Rules tab and add
+a rule. Rules are written on the plugin's **Rules** tab (one card per light, each profile read as a plain sentence); the Settings tab form does not repeat them: everything about the motion rules, including the motion inputs and the place for sunset and sunrise, is on the Rules tab only. This
 page is the design the code has to keep.
 
 Motion rules switch a light on when one of its sensors sees someone, and off again after a quiet
@@ -42,7 +42,7 @@ A panel's own wired lights (the ones the plugin shows in Home through the panel 
 
 ## Motion inputs: any other HomeKit sensor
 
-A sensor the plugin can't read itself (a Ring motion detector, an Aqara or Eve sensor, anything in Home) can still drive a rule through a *motion input*. List a name under **Motion rules → Motion inputs** in the plugin's settings and restart the child bridge: the plugin adds a switch with that name to Home. Then make a Home automation, "when that sensor detects motion, turn on the switch", and use the name as a sensor in a profile, mixed with Brilliant sensors if you like.
+A sensor the plugin can't read itself (a Ring motion detector, an Aqara or Eve sensor, anything in Home) can still drive a rule through a *motion input*. Add a name under **Motion inputs** on the plugin's Rules tab, press **Save**, and restart the child bridge: the plugin adds a switch with that name to Home. Then make a Home automation, "when that sensor detects motion, turn on the switch", and use the name as a sensor in a profile, mixed with Brilliant sensors if you like.
 
 - The switch falls back to off about a second and a half after it is turned on, so every motion is a fresh "on". Turning it off does nothing.
 - It counts as motion at that moment, nothing more: the quiet time is counted from the last time it was turned on, like any sensor.

@@ -225,8 +225,8 @@
         <li>The light goes off when none of its sensors has seen motion for the <strong>quiet time</strong>. Every new motion starts the time again.</li>
         <li>A light someone switched on (wall switch, Home, a scene) is left alone, unless you tick the box for it. After you switch a light off, motion doesn't switch it back on until the area has been quiet for the quiet time.</li>
         <li>Of a light's profiles the first one that fits (the sensor that saw motion, and the time of day) is used, so an evening profile at 40 % can come before an all-day one at 100 %.</li>
-        <li><strong>Sunset to sunrise</strong> and <strong>sunrise to sunset</strong> (the daylight hours) are worked out on your computer from its time zone, or from the latitude and longitude on the Settings tab. Nothing is sent anywhere.</li>
-        <li>Everything here is also on the Settings tab. Rule changes apply within seconds after <strong>Save</strong> at the bottom. Other settings also need the plugin's child bridge restarted.</li>
+        <li><strong>Sunset to sunrise</strong> and <strong>sunrise to sunset</strong> (the daylight hours) are worked out on your computer from its time zone, or from the latitude and longitude under "Where you are" below. Nothing is sent anywhere.</li>
+        <li>Everything about the motion rules is on this tab (the Settings tab doesn't repeat it). Rule changes apply within seconds after <strong>Save</strong> at the bottom. Changes to the motion inputs need the plugin's child bridge restarted.</li>
       </ul>
     </details>
     <div class="form-check mb-2">
@@ -238,6 +238,12 @@
     <div id="bl-rules-list" class="mt-2"></div>
     <button id="bl-rules-add" type="button" class="btn btn-primary btn-sm m-0 mt-2">Add a light</button>
     <button id="bl-rules-undo" type="button" class="btn btn-secondary btn-sm m-0 mt-2" style="display: none">Undo the last change</button>
+    <h6 class="mt-4">Motion inputs</h6>
+    <p class="small bl-muted mb-1">Each name becomes a switch in Home. Make a Home automation "when this other sensor (a Ring sensor, say) detects motion, turn on this switch", and a rule can use the name as a sensor like any other. The Ring Secure Video plugin can also pass motion in by itself. The switch falls back to off by itself. Up to 16. The switches exist only while the motion rules are on. A change is read when the plugin starts: restart the child bridge after <strong>Save</strong>. A rule that names an input uses it as a sensor, so give the same name there.</p>
+    <div id="bl-rules-inputs" class="small"></div>
+    <h6 class="mt-4">Where you are</h6>
+    <p class="small bl-muted mb-1">Only for sunset to sunrise. Leave both empty to use this computer's time zone (good to about a quarter of an hour for most of the world). Give both latitude and longitude, or neither. They are never logged or sent anywhere.</p>
+    <div id="bl-rules-place" class="small"></div>
     <h6 class="mt-4">Recent motion</h6>
     <p class="small bl-muted mb-1">The last motion the rules heard, newest first: the sensor or input, the light whose rule listens to it, and what the rules did about it. The same thing repeating within a minute is one line with a count. Only sensors and inputs that a rule uses are listed, and the list starts again when the plugin restarts.</p>
     <div id="bl-rules-motion" class="small"></div>

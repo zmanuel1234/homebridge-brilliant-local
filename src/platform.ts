@@ -185,7 +185,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
           if (accessory.displayName !== name) accessory.updateDisplayName(name);
           if (!added.includes(accessory)) this.api.updatePlatformAccessories([accessory]);
           const clash = [...this.accessories.values()].some((a) => a.UUID !== uuid && a.displayName.toLowerCase() === name.toLowerCase());
-          if (clash) this.log.warn(`Motion inputs: another tile in Home is also called "${name}". Rename the input in the settings (and restart), or a rule can't tell them apart.`);
+          if (clash) this.log.warn(`Motion inputs: another tile in Home is also called "${name}". Rename the input on the Rules tab (and restart), or a rule can't tell them apart.`);
           this.inputs.push(new MotionInput(this.api, this.log, accessory, name, () => this.rules?.onInput(name)));
         }
         if (this.inputs.length) {

@@ -610,7 +610,7 @@ export class MotionRules {
       if (dark === null) {
         if (!this.warnedNoPlace) {
           this.warnedNoPlace = true;
-          this.host.log.warn("Motion rules: where the Pi is isn't known, so \"sunset to sunrise\" and \"sunrise to sunset\" count as always. Set the latitude and longitude in the settings.");
+          this.host.log.warn("Motion rules: where the Pi is isn't known, so \"sunset to sunrise\" and \"sunrise to sunset\" count as always. Set the latitude and longitude on the Rules tab.");
         }
         return true;
       }

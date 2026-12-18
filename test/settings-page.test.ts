@@ -281,6 +281,10 @@ interface Edits {
   setProfileDay(c: Config, i: number, j: number, day: number, on: boolean): void;
   setProfileDays(c: Config, i: number, j: number, days: number[]): void;
   addAlsoLight(c: Config, i: number, light: string): void;
+  addInput(c: Config, name: string): void;
+  removeInput(c: Config, name: string, fromLines?: boolean): void;
+  linesUsing(c: Config, name: string): string[];
+  setLocation(c: Config, latitude: string, longitude: string): void;
   removeAlsoLight(c: Config, i: number, light: string): void;
   removeProfile(c: Config, i: number, j: number): void;
   setProfileField(c: Config, i: number, j: number, key: string, value: unknown): void;
@@ -955,4 +959,58 @@ test('rules test: a panel light (a negative stand-in address) can be tested', ()
   const posted = readFileSync(join(storagePath, LIMITS_FOLDER, RULES_TEST_FILE), 'utf8');
   assert.deepEqual((JSON.parse(posted) as { lights: number[] }).lights, [-2, 31]);
   assert.equal(routes.rulesTest({ lights: ['x', 1.5] }).ok, false);
+});
+
+test('rules tab: motion inputs and the place for sunset are edited there (not in the Settings form)', () => {
+  const c: Record<string, unknown> = {};
+  edits.addInput(c as unknown as Config, '  Ring Hall  ');
+  edits.addInput(c as unknown as Config, 'Other');
+  assert.equal(JSON.stringify((c.motionRules as { inputs: string[] }).inputs), '["Ring Hall","Other"]');
+  assert.throws(() => edits.addInput(c as unknown as Config, 'ring hall'), /already/);
+  assert.throws(() => edits.addInput(c as unknown as Config, '   '), /type a name/);
+  assert.throws(() => edits.addInput(c as unknown as Config, 'x'.repeat(101)), /too long/);
+  for (let i = 0; i < 14; i++) edits.addInput(c as unknown as Config, `n${i}`);
+  assert.throws(() => edits.addInput(c as unknown as Config, 'one more'), /at most 16/);
+  edits.removeInput(c as unknown as Config, 'OTHER');
+  assert.equal((c.motionRules as { inputs: string[] }).inputs.includes('Other'), false);
+  const d: Record<string, unknown> = {};
+  edits.addInput(d as unknown as Config, 'Only');
+  edits.removeInput(d as unknown as Config, 'only');
+  assert.equal((d.motionRules as { inputs?: unknown }).inputs, undefined);
+
+  const m = (d.motionRules ?? {}) as { latitude?: number; longitude?: number };
+  edits.setLocation(d as unknown as Config, '40.7', ' -74 ');
+  assert.equal(JSON.stringify([m.latitude, m.longitude]), '[40.7,-74]');
+  assert.throws(() => edits.setLocation(d as unknown as Config, '40', ''), /both/);
+  assert.throws(() => edits.setLocation(d as unknown as Config, '91', '0'), /latitude/);
+  assert.throws(() => edits.setLocation(d as unknown as Config, '0', 'abc'), /longitude/);
+  assert.equal(JSON.stringify([m.latitude, m.longitude]), '[40.7,-74]', 'a refused change leaves the place as it was');
+  edits.setLocation(d as unknown as Config, '', '');
+  assert.equal(m.latitude === undefined && m.longitude === undefined, true);
+  const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
+  const html = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8');
+  assert.match(html, /id="bl-rules-inputs"/);
+  assert.match(html, /id="bl-rules-place"/);
+  assert.match(script, /function renderInputsAndPlace/);
+  const schema = JSON.parse(readFileSync(join(root, 'config.schema.json'), 'utf8')) as { layout: unknown[] };
+  assert.doesNotMatch(JSON.stringify(schema.layout), /"motionRules\./, 'the Settings form does not repeat the motion rules');
+});
+
+test('rules tab: removing a motion input says which lines use it, and can take it off those lines', () => {
+  const c = { motionRules: { inputs: ['Ring Hall', 'Other'], rules: [
+    { light: 'Stairs', profiles: [{ name: 'Night', sensors: ['37', 'ring hall'] }, { sensors: ['Other'] }] },
+    { light: 'Hall', profiles: [{ name: 'Day', sensors: ['Ring Hall'] }] },
+  ] } };
+  assert.equal(JSON.stringify(edits.linesUsing(c as unknown as Config, 'Ring Hall')), '["Stairs: Night","Hall: Day"]');
+  assert.equal(JSON.stringify(edits.linesUsing(c as unknown as Config, 'Other')), '["Stairs: line 2"]');
+  assert.equal(edits.linesUsing(c as unknown as Config, 'nobody').length, 0);
+  edits.removeInput(c as unknown as Config, 'Ring Hall', false);
+  assert.equal(JSON.stringify(c.motionRules.inputs), '["Other"]');
+  assert.equal(edits.linesUsing(c as unknown as Config, 'Ring Hall').length, 2, 'only the input went');
+  edits.removeInput(c as unknown as Config, 'Other', true);
+  assert.equal(c.motionRules.inputs, undefined);
+  assert.equal(JSON.stringify(c.motionRules.rules.map((r) => r.profiles.map((p) => p.sensors))), '[[["37","ring hall"],[]],[["Ring Hall"]]]', 'the lines lose that name and keep the rest');
+  const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
+  assert.match(script, /Remove it from those lines too/);
+  assert.match(script, /The motion rules are off, so these switches do not exist/);
 });
