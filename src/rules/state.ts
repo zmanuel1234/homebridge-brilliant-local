@@ -16,6 +16,8 @@ export interface RulesState {
   sensors: Array<{ address: number; name: string; names: string[] }>;
   /** What each running rule has done lately, in words. */
   rules: Array<{ light: number; name: string; on: boolean | null; waiting: boolean; lastDecision: string | null; /** Preview only: `on` is then what the light would be, not what it is. */ preview: boolean; /** The last few decisions, newest first. */ activity: string[]; warning: boolean }>;
+  /** The last motion events seen by the sensors and inputs the rules use, newest first (`at` in ms since 1970). */
+  motion: Array<{ at: number; source: string; light: string; outcome: string; count: number }>;
   /** Every record the panels hold, as read (where each is stored, and what it says). */
   records: LightMotionEntry[];
   /** What the panels say about Brilliant's own motion lighting, per light (by mesh address). A light that isn't listed: unknown. */

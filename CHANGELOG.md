@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.12 - 2026-12-18
+
+- The **Rules** tab has a new **Recent motion** list: the last motion the rules heard from the sensors and inputs they use (a Brilliant switch, a panel, a Ring sensor passed in through a motion input), newest first, with the light it concerns and what the rules did about it (switched on at N %, light already on, waiting for quiet after a hand switch-off, no line fits at this time, preview, and so on). The same thing within a minute is one line with a count. The list lives in memory and starts again when the plugin restarts. Nothing is switched differently.
+
 ## 0.2.11 - 2026-12-18
 
 - Motion inputs can now also be triggered without a Home automation: another program on the same computer (a script, another Homebridge plugin) can say "motion" at an input through a private socket in the plugin's folder, or with the new `dist/sendMotionCli.js "Input name"` (exit 0 sent, 1 not an input, 2 plugin not reached). Only names listed under Motion inputs count; there is no network port. Nothing changes unless inputs are listed.

@@ -68,6 +68,10 @@ It exits 0 when the motion was delivered, 1 when the name isn't one of the motio
 
 Any switch that sends motion, and each panel's own motion sensor (a panel with its `motion` option on, named "<panel name> Motion" as in Home). A panel's sensor is read from the panel's agent, so it needs the panel connected; a profile that lists it still works from its other sensors when the panel is down.
 
+## Recent motion
+
+The Rules tab lists the last motion the rules heard, newest first: the sensor or input, the light of the rule that listens to it, and what the rules did about it. Use it to confirm what goes where, for example that a Ring sensor passed in through a motion input reaches the right light. Only sensors and inputs a rule uses are listed. Repeats of the same thing within a minute are one line with a count, 40 lines are kept, and the list starts again when the plugin restarts.
+
 ## Trying a rule first: test mode
 
 Choose "Test mode" on a rule (instead of "Live") to see what it would do before it does it. It reads the sensors, picks the profile and counts the quiet time like a live rule, but switches nothing. Each decision is logged as `Motion rules (preview): ... would switch on at 100 % ...` and shown on the rule's card ("would have switched on at 100 %: motion at ..."), with the last few under "Recent". A rule in test mode keeps its own pretend on/off state, so it can say when it would switch off; it ignores what the real light does. Brilliant's own motion lighting can stay on meanwhile, which makes it easy to compare. Test mode can't show a vacancy rule, or "also switch it off when switched on by hand": both start from someone switching the light on, and test mode ignores the real light. Choosing "Live" makes the rule live within a few seconds (see below), starting from what the light then reports.

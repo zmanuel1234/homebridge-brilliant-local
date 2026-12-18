@@ -1577,6 +1577,23 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     for (const [i, node] of ruleActivityEls) if (rs[i]) showActivity(node, rs[i]);
     showClashes();
   }
+  // The last motion the rules heard (the plugin keeps the list and publishes it): time, sensor or input, light, what the rules did.
+  function renderMotionList() {
+    const box = $('bl-rules-motion');
+    if (!box) return;
+    box.replaceChildren();
+    if (!rulesState) return void box.append(el('div', { class: 'bl-muted', text: 'No answer from the plugin yet.' }));
+    if (!Array.isArray(rulesState.motion)) return void box.append(el('div', { class: 'bl-muted', text: "This plugin version doesn't report recent motion; restart it after updating." }));
+    if (!rulesState.motion.length) return void box.append(el('div', { class: 'bl-muted', text: 'Nothing yet. A line appears when a sensor or input that a rule uses sees motion.' }));
+    const today = new Date().toDateString();
+    const when = (ms) => {
+      const d = new Date(ms);
+      const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+      return d.toDateString() === today ? time : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + time;
+    };
+    const rows = rulesState.motion.map((m) => el('tr', {}, el('td', { class: 'text-nowrap', text: when(m.at) }), el('td', { text: m.source }), el('td', { text: m.light }), el('td', { text: m.outcome + (m.count > 1 ? ' (' + m.count + ' times)' : '') })));
+    box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm mb-0' }, el('thead', {}, el('tr', {}, el('th', { text: 'Last seen' }), el('th', { text: 'Sensor or input' }), el('th', { text: 'Light' }), el('th', { text: 'What the rules did' }))), el('tbody', {}, ...rows))));
+  }
   // Every switch the panels hold motion records for (by the switch's name in the Brilliant app), with the light each record is for
   // and what it says, then the plugin's devices no panel says anything about. Nothing is changed here.
   function renderBrilliantList() {
@@ -1616,6 +1633,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
   }
   function renderRules() {
     renderBrilliantList();
+    renderMotionList();
     const cfg = edits.rulesCfg(config);
     $('bl-rules-on').checked = cfg.enabled === true;
     const notes = [];
@@ -2024,6 +2042,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     if (before !== after && !$('bl-rules-list').contains(document.activeElement)) renderRules();
     else updateRuleStatuses();
     renderBrilliantList();
+    renderMotionList();
   }
   $('bl-rules-on').addEventListener('change', () => mutate((c) => edits.setRulesEnabled(c, $('bl-rules-on').checked)));
   $('bl-rules-add').addEventListener('click', () => mutate((c) => edits.addRule(c, '')));

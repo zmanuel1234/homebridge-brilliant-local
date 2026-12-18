@@ -318,3 +318,35 @@ test('runner: a "Test this rule" request file switches the named light on at onc
   assert.ok(b.lines.some((l) => /Test this rule/.test(l)));
   runner.stop();
 });
+
+test('runner: recent motion is published for the Rules tab, and a repeating sensor does not rewrite the file every few seconds', async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'hb-rules-'));
+  const link = fakeLink();
+  let t = Date.parse('2026-12-04T23:00:00Z');
+  const settings = parseMotionRules({ enabled: true, rules: [{ light: 'Hallway', preview: true, profiles: [{ sensors: [5], when: 'always' }] }] }, []);
+  const runner = new MotionRulesRunner({ link, settings, log: logger().log, stateDir, tickMs: 1000, now: () => t });
+  runner.start();
+  link.client.emit('onoff', 5, false);
+  const file = join(stateDir, 'motion-rules.json');
+  const read = () => JSON.parse(readFileSync(file, 'utf8')) as { motion: Array<{ source: string; light: string; outcome: string; count: number }> };
+  assert.deepEqual(read().motion, []);
+  link.client.emit('motion', 5, true);
+  t += 31_000;
+  (runner as unknown as { publish(): void }).publish();
+  assert.equal(read().motion.length, 1);
+  assert.equal(read().motion[0].light, 'Hallway');
+  assert.match(read().motion[0].outcome, /^preview: would switch on at 100 %/);
+  link.client.emit('motion', 5, true); // the preview now pretends the light is on: a new kind of line
+  t += 31_000;
+  (runner as unknown as { publish(): void }).publish();
+  assert.match(read().motion[0].outcome, /counts the light as on/);
+  const text = readFileSync(file, 'utf8');
+  link.client.emit('motion', 5, true);
+  t += 5_000;
+  (runner as unknown as { publish(): void }).publish();
+  assert.equal(readFileSync(file, 'utf8'), text, 'a repeat within seconds: not rewritten yet');
+  t += 31_000;
+  (runner as unknown as { publish(): void }).publish();
+  assert.equal(read().motion[0].count, 2, 'but it is, once a little time has passed');
+  runner.stop();
+});
