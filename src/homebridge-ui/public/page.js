@@ -1730,6 +1730,13 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     if (r.mode === 'vacancy') return [whenWords(p, j === 0), (names.length ? ': motion from ' + joinOr(names) + ' keeps the light on.' : ': no sensor chosen yet (pick at least one).') + own];
     return [whenWords(p, j === 0), (names.length ? ': when ' + joinOr(names) + ' sees motion, turn on at ' : ': no sensor chosen yet (pick at least one); it would turn on at ') + (p.brightness === undefined ? 100 : p.brightness) + ' % brightness.' + own];
   }
+  // What happens to the level when the light is switched on by hand ('' when nothing does).
+  const handOnWords = (r) => {
+    if (r.preview === true) return '';
+    const fixed = r.handOnPercent !== undefined && r.handOnPercent !== '';
+    if (r.handOnFollowsProfile === true) return 'If you switch it on yourself, it is set to the brightness of the line that fits the time' + (fixed ? ', or ' + r.handOnPercent + ' % when no line fits.' : '; when no line fits, it stays as it comes.');
+    return fixed ? 'If you switch it on yourself, it is set to ' + r.handOnPercent + ' %.' : '';
+  };
   // Every rule about switching the light off, in plain words (the card's last line).
   const offWords = (r) => {
     const parts = [];
@@ -1738,6 +1745,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
       parts.push('Turn it off after ' + minutesText(ruleHold(r)) + ' with no motion.' + (r.dimPercent !== undefined && r.dimPercent !== '' ? ' It dims to ' + r.dimPercent + ' % for ' + (r.dimSeconds === undefined || r.dimSeconds === '' ? 30 : r.dimSeconds) + ' seconds first.' : ''));
       if (r.mode !== 'vacancy') parts.push(r.offAfterManual === true ? 'A light you switched on yourself is turned off the same way.' : 'A light you switched on yourself stays on.');
     }
+    if (r.mode !== 'vacancy' && handOnWords(r)) parts.push(handOnWords(r));
     if (r.mode !== 'vacancy') parts.push('If you switch it off yourself, it stays off ' + (r.stayOffMinutes !== undefined && r.stayOffMinutes !== '' ? 'for ' + minutesText(Number(r.stayOffMinutes)) + ', whatever the motion.' : 'until nobody has moved for ' + minutesText(ruleHold(r)) + ' (each motion starts that again).'));
     return parts.join(' ');
   };
@@ -1891,6 +1899,11 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     manual.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'offAfterManual', manual.checked)));
     const stay = el('input', { class: 'form-control form-control-sm bl-narrow', type: 'number', min: '0.5', max: '720', step: '0.5', 'aria-label': 'Minutes it stays off after I switch it off myself' });
     stay.value = r.stayOffMinutes === undefined ? '' : String(r.stayOffMinutes);
+    const handFollow = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-rule-handfollow-' + i });
+    handFollow.checked = r.handOnFollowsProfile === true;
+    handFollow.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'handOnFollowsProfile', handFollow.checked)));
+    const handPct = el('input', { class: 'form-control form-control-sm bl-narrow', type: 'number', min: '1', max: '100', step: '1', 'aria-label': 'Brightness in percent when I switch it on myself' });
+    handPct.value = r.handOnPercent === undefined ? '' : String(r.handOnPercent);
     const brilliant = el('div');
     showBrilliant(brilliant, r);
     ruleBrilliantEls.set(i, brilliant);
@@ -1901,6 +1914,11 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
       vacancy ? null : el('div', { class: 'mb-2' },
         el('div', { class: 'd-flex flex-wrap align-items-start gap-2' }, el('span', { class: 'pt-1 small', text: 'After I switch it off myself, keep it off for' }), checkedField('', stay, 'stayOffMinutes', (v) => mutate((c) => edits.setRuleField(c, i, 'stayOffMinutes', v))), el('span', { class: 'pt-1 small', text: 'minutes, whatever the motion.' })),
         el('div', { class: 'small bl-muted', text: 'Counted from the moment you switch it off. Empty: it stays off until nobody has moved for the quiet time, and every motion starts that wait again.' })),
+      vacancy ? null : el('div', { class: 'mb-2' },
+        el('div', { class: 'small fw-bold', text: 'When I switch it on myself' }),
+        el('div', { class: 'form-check mt-1' }, handFollow, el('label', { class: 'form-check-label small', for: 'bl-rule-handfollow-' + i, text: 'Use the brightness of the line that fits the time' })),
+        el('div', { class: 'd-flex flex-wrap align-items-start gap-2 mt-1' }, el('span', { class: 'pt-1 small', text: 'Otherwise set it to' }), checkedField('', handPct, 'handOnPercent', (v) => mutate((c) => edits.setRuleField(c, i, 'handOnPercent', v))), el('span', { class: 'pt-1 small', text: '%' })),
+        el('div', { class: 'small bl-muted', text: 'Wall switch, panel or the Home app\'s on/off: the light comes on at the level it last had, which may be one these rules gave it (such as a dim night level). This sets the level you want right after it comes on, so it steps there shortly after. Empty and unticked: nothing is changed. A level you pick with Home\'s brightness slider is left alone. Works only for a live rule, not in Test mode. With the box ticked, a line is picked by its time and days only (no sensor is involved), the first that fits.' })),
       brilliant,
       el('div', { class: 'd-flex flex-wrap gap-2 mt-2' },
         el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'Copy this light\'s rules to another light', onclick: () => mutate((c) => edits.duplicateRule(c, i)) }),

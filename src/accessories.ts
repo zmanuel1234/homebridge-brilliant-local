@@ -131,6 +131,7 @@ export class MeshLight {
         this.pendingBrightness = { value: percent, done: [done], asked: Date.now() };
       }
       this.log.debug(`[${this.light.name}] Home asked: ${percent} %.`);
+      for (const tell of this.link.homeLevelListeners ?? []) tell(this.light.address);
       if (this.brightnessTimer) clearTimeout(this.brightnessTimer);
       this.brightnessTimer = setTimeout(() => void this.sendBrightness(), this.brightnessDelayMs);
     });

@@ -7,7 +7,7 @@ import type { Logging } from 'homebridge';
 
 import type { NamedAddress } from '../config.js';
 import type { MeshClient } from '../mesh/client.js';
-import { percentToLevel } from '../mesh/messages.js';
+import { levelToPercent, percentToLevel } from '../mesh/messages.js';
 import type { MeshLink } from '../meshLink.js';
 import { MotionRules, type LightStatus, type RulesEnv } from './engine.js';
 import { resolveRules, type MotionRulesSettings } from './settings.js';
@@ -19,9 +19,11 @@ import { isDark, placeFor, sunEvents, systemZone, type Place } from './sun.js';
 
 /** What the runner needs from the mesh link (a fake one does for the tests). */
 export interface RulesLink {
-  readonly client: Pick<MeshClient, 'on' | 'off' | 'setLevel' | 'setOnOff' | 'getOnOff'>;
+  readonly client: Pick<MeshClient, 'on' | 'off' | 'setLevel' | 'setOnOff' | 'getOnOff'> & Partial<Pick<MeshClient, 'getLevel'>>;
   readonly isUp: boolean;
   onHomeChange: MeshLink['onHomeChange'];
+  /** Told when Home's brightness slider asks for a level on a light (a level chosen on purpose). */
+  readonly homeLevelListeners?: MeshLink['homeLevelListeners'];
   readonly resolved: { lights: NamedAddress[]; motionSensors: NamedAddress[] };
   readonly sensors: MeshLink['sensors'];
 }
@@ -215,6 +217,16 @@ export class MotionRulesRunner {
         this.ready();
         await link.client.getOnOff(light);
       },
+      readLevel: async (light) => {
+        this.ready();
+        if (!link.client.getLevel) throw new Error('levels cannot be read');
+        return levelToPercent(await link.client.getLevel(light));
+      },
+      setLevel: async (light, percent) => {
+        this.ready();
+        const level = await link.client.setLevel(light, percentToLevel(percent));
+        link.onHomeChange?.(lightNames.get(light) ?? String(light), { on: true, level }, light);
+      },
       sleep: (ms) =>
         new Promise((resolve) => {
           const t = setTimeout(resolve, ms);
@@ -230,11 +242,14 @@ export class MotionRulesRunner {
       if (detected) this.safely(() => engine.onMotion(address));
     };
     const onOnOff = (address: number, on: boolean) => this.safely(() => engine.onLightState(address, on));
+    const onHomeLevel = (address: number) => engine.noteHomeLevel(address);
     link.client.on('motion', onMotion);
     link.client.on('onoff', onOnOff);
+    link.homeLevelListeners?.add(onHomeLevel);
     this.listeners.push(
       () => link.client.off('motion', onMotion),
       () => link.client.off('onoff', onOnOff),
+      () => link.homeLevelListeners?.delete(onHomeLevel),
     );
     this.timer = setInterval(() => this.safely(() => { engine.tick(); this.takeTest(engine); }), this.o.tickMs ?? 1000);
     this.timer.unref?.();

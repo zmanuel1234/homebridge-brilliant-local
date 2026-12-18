@@ -37,6 +37,12 @@ export interface LightRuleSetting {
   offAfterManual: boolean;
   /** Minutes the light stays off after it was switched off by hand, whatever the motion; undefined: until the area has been quiet for the quiet time. */
   stayOffMinutes?: number;
+  /**
+   * When the light is switched on by hand: set it to the brightness of the profile that fits the time (`handOnFollowsProfile`),
+   * else to `handOnPercent` (1 to 100); neither: leave it as it comes.
+   */
+  handOnPercent?: number;
+  handOnFollowsProfile?: boolean;
   /** Preview only: the rule says what it would do and switches nothing. */
   preview: boolean;
   profiles: ProfileSetting[];
@@ -152,6 +158,13 @@ function rule(raw: unknown, at: string, errors: string[]): LightRuleSetting | nu
     if (typeof s === 'number' && Number.isFinite(s) && s >= MIN_HOLD_MINUTES && s <= MAX_HOLD_MINUTES) stayOffMinutes = s;
     else errors.push(`${at}.stayOffMinutes must be from ${MIN_HOLD_MINUTES} to ${MAX_HOLD_MINUTES}; waiting for the quiet time instead`);
   }
+  let handOnPercent: number | undefined;
+  if (!blank(raw.handOnPercent)) {
+    const h = raw.handOnPercent;
+    if (typeof h === 'number' && Number.isInteger(h) && h >= 1 && h <= 100) handOnPercent = h;
+    else errors.push(`${at}.handOnPercent must be a whole number from 1 to 100; the level of a hand switch-on is left alone`);
+  }
+  const handOnFollowsProfile = raw.handOnFollowsProfile === true;
   if (raw.profiles !== undefined && !Array.isArray(raw.profiles)) {
     errors.push(`${at}.profiles must be a list`);
     return null;
@@ -188,7 +201,7 @@ function rule(raw: unknown, at: string, errors: string[]): LightRuleSetting | nu
       errors.push(`${at}.dimSeconds must be from 5 to 300; using 30`);
     }
   }
-  return { light, ...(alsoLights.length ? { alsoLights } : {}), ...(dimPercent !== undefined ? { dimPercent, dimSeconds } : {}), mode, holdMinutes, offAfterManual: raw.offAfterManual === true, ...(stayOffMinutes !== undefined ? { stayOffMinutes } : {}), preview: raw.preview === true, profiles };
+  return { light, ...(alsoLights.length ? { alsoLights } : {}), ...(dimPercent !== undefined ? { dimPercent, dimSeconds } : {}), mode, holdMinutes, offAfterManual: raw.offAfterManual === true, ...(stayOffMinutes !== undefined ? { stayOffMinutes } : {}), ...(handOnPercent !== undefined ? { handOnPercent } : {}), ...(handOnFollowsProfile ? { handOnFollowsProfile } : {}), preview: raw.preview === true, profiles };
 }
 
 export function parseMotionRules(raw: unknown, errors: string[]): MotionRulesSettings {
@@ -310,7 +323,7 @@ export function resolveRules(settings: MotionRulesSettings, dir: Directory): Res
       }
       seen.add(light.address);
       const name = dir.lights.find((l) => l.address === light.address)?.name ?? String(ref);
-      rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, ...(r.stayOffMinutes !== undefined ? { stayOffSeconds: Math.round(r.stayOffMinutes * 60) } : {}), preview: r.preview, ...(r.dimPercent !== undefined ? { dim: { percent: r.dimPercent, seconds: r.dimSeconds ?? 30 } } : {}), profiles: profiles.map((p) => ({ ...p, sensors: [...p.sensors] })) });
+      rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, ...(r.stayOffMinutes !== undefined ? { stayOffSeconds: Math.round(r.stayOffMinutes * 60) } : {}), ...(r.mode !== 'vacancy' && (r.handOnFollowsProfile === true || r.handOnPercent !== undefined) ? { handOn: { follow: r.handOnFollowsProfile === true, ...(r.handOnPercent !== undefined ? { percent: r.handOnPercent } : {}) } } : {}), preview: r.preview, ...(r.dimPercent !== undefined ? { dim: { percent: r.dimPercent, seconds: r.dimSeconds ?? 30 } } : {}), profiles: profiles.map((p) => ({ ...p, sensors: [...p.sensors] })) });
     }
   });
   return { rules, problems };
