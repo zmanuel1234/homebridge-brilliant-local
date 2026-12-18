@@ -170,7 +170,12 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       link.start();
       this.rules = new MotionRulesRunner({ link, settings: this.settings.motionRules, log: this.log, stateDir: join(this.api.user.storagePath(), LIMITS_FOLDER), brilliantRecords: () => brilliantRecordsOf(this.details?.panelsNow() ?? []),
         brilliantMotion: () => brilliantMotionFor(this.details?.panelsNow() ?? [], link.deviceNames),
-        panelSensors: () => this.settings.panels.devices.filter((p) => p.motion).map((p) => ({ id: p.id, name: `${p.name} Motion${this.suffix()}` })) });
+        panelSensors: () => this.settings.panels.devices.filter((p) => p.motion).map((p) => ({ id: p.id, name: `${p.name} Motion${this.suffix()}` })),
+        panelLights: () => [...this.panelLights.values()].map((l) => l.ruleInfo).map((i) => ({ id: i.key, name: i.name, dimmable: i.dimmable, max: i.max, level: i.level, on: i.on })),
+        panelSet: (id, change) => {
+          const light = [...this.panelLights.values()].find((l) => l.ruleInfo.key === id);
+          return light ? light.command(change) : Promise.reject(new Error('the panel light is gone'));
+        } });
       try {
         this.rules.start();
       } catch (err) {
@@ -190,6 +195,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
           this.log.error(`[${panel.name}] couldn't start (${(err as Error).message}).`);
         }
       }
+      this.rules?.refreshPanelLights(); // the lights the panels had at the last run are known now: rules for them can start
     } else {
       this.log.info('Panels: off.');
     }
@@ -427,7 +433,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         wanted.add(accessory.UUID);
         const dimmable = !!accessory.getService(this.api.hap.Service.Lightbulb)?.testCharacteristic(this.api.hap.Characteristic.Brightness);
         const placeholder: PanelLoad = { id: ctx.load, name: ctx.name ?? accessory.displayName, kind: 'light', on: null, level: null, max: 1000, dimmable, online: false };
-        this.panelLights.set(accessory.UUID, new PanelLight(this.api, this.log, client, accessory, placeholder));
+        this.panelLights.set(accessory.UUID, this.wired(new PanelLight(this.api, this.log, client, accessory, placeholder)));
       } else if (ctx.kind === 'panel-motion' && panel.motion) {
         wanted.add(accessory.UUID);
         // Named after the panel as it is called now (a rename follows, unless the name was changed in Home)
@@ -450,6 +456,12 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     client.start();
   }
 
+  /** A panel light tells the motion rules when Home's slider chooses a level. */
+  private wired(light: PanelLight): PanelLight {
+    light.onHomeLevel = () => this.rules?.noteHomeLevelPanel(light.ruleInfo.key);
+    return light;
+  }
+
   private panelState(panel: PanelSettings, client: PanelClient, state: PanelState): void {
     const present = new Set<string>();
     const added: PlatformAccessory[] = [];
@@ -469,12 +481,13 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         const context: PanelAccessoryContext = { kind: 'panel-light', panel: panel.id, load: load.id, name: load.name };
         const accessory = new this.api.platformAccessory<PanelAccessoryContext>(load.name, uuid);
         accessory.context = context;
-        light = new PanelLight(this.api, this.log, client, accessory, load);
+        light = this.wired(new PanelLight(this.api, this.log, client, accessory, load));
         this.panelLights.set(uuid, light);
         this.accessories.set(uuid, accessory);
         added.push(accessory);
       }
       light.update(load);
+      this.rules?.onPanelLight(light.ruleInfo.key, load.on, load.level);
       // Keep the cached name current, so the start-up hide check uses the panel's name of today.
       const accessory = this.accessories.get(uuid);
       const ctx = accessory?.context as PanelAccessoryContext | undefined;
@@ -523,6 +536,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       const ctx = this.accessories.get(uuid)?.context as Partial<PanelAccessoryContext> | undefined;
       if (ctx?.panel === panel.id && !present.has(uuid)) light.markMissing();
     }
+    this.rules?.refreshPanelLights(); // a light that appeared or was renamed can now be named in a rule
   }
 
   private stop(): void {

@@ -258,11 +258,11 @@ function lookup(entries: Array<{ address: number; names: string[] }>, what: { al
     }
   }
   return (ref) => {
-    if (typeof ref === 'number' && ref < 0) return { problem: `${ref} isn't an address: use the panel's sensor by its name` };
+    if (typeof ref === 'number' && ref < 0) return { problem: `${ref} isn't an address: use the panel's light or sensor by its name` };
     if (typeof ref === 'number') return known.has(ref) ? { address: ref } : { problem: `address ${ref} isn't one of ${what.all}` };
     const found = byName.get(key(ref));
     if (!found) return { problem: `"${ref}" isn't the name of ${what.one}` };
-    if (found.size > 1) return { problem: `"${ref}" is the name of more than one of ${what.all}; use its address` };
+    if (found.size > 1) return { problem: `"${ref}" is the name of more than one of ${what.all}; use its address, or rename one of them` };
     return { address: [...found][0] };
   };
 }

@@ -43,6 +43,6 @@ export function parseRulesTestRequest(text: string, now: number): { id: string; 
   if (typeof o.id !== 'string' || !TEST_ID.test(o.id)) return null;
   if (typeof o.at !== 'number' || !Number.isFinite(o.at) || now - o.at > REQUEST_MAX_AGE_MS || o.at - now > 5000) return null;
   if (!Array.isArray(o.lights) || o.lights.length === 0 || o.lights.length > 32) return null;
-  if (!o.lights.every((l) => typeof l === 'number' && Number.isInteger(l) && l >= 0 && l <= 0xffff)) return null;
+  if (!o.lights.every((l) => typeof l === 'number' && Number.isInteger(l) && l >= -0xffff && l <= 0xffff)) return null;
   return { id: o.id, lights: [...new Set(o.lights as number[])] };
 }
