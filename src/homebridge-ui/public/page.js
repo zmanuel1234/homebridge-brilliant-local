@@ -1592,7 +1592,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
       return d.toDateString() === today ? time : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + time;
     };
     const rows = rulesState.motion.map((m) => el('tr', {}, el('td', { class: 'text-nowrap', text: when(m.at) }), el('td', { text: m.source }), el('td', { text: m.light }), el('td', { text: m.outcome + (m.count > 1 ? ' (' + m.count + ' times)' : '') })));
-    box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm mb-0' }, el('thead', {}, el('tr', {}, el('th', { text: 'Last seen' }), el('th', { text: 'Sensor or input' }), el('th', { text: 'Light' }), el('th', { text: 'What the rules did' }))), el('tbody', {}, ...rows))));
+    box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm mb-0', style: 'min-width: 34rem' }, el('thead', {}, el('tr', {}, el('th', { text: 'Last seen' }), el('th', { text: 'Sensor or input' }), el('th', { text: 'Light' }), el('th', { text: 'What the rules did' }))), el('tbody', {}, ...rows))));
   }
   // Every switch the panels hold motion records for (by the switch's name in the Brilliant app), with the light each record is for
   // and what it says, then the plugin's devices no panel says anything about. Nothing is changed here.
@@ -1637,12 +1637,16 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     try {
       change(JSON.parse(JSON.stringify(config)));
     } catch (err) {
-      message(box, false, err instanceof Error ? err.message : 'not possible', 'warning');
+      message(box, false, err instanceof Error ? err.message : 'Not possible.', 'warning');
+      box.setAttribute('role', 'alert');
       return false;
     }
     message(box, true, '');
     return true;
   };
+  // The input list is drawn again after every change: say what happened (for a screen reader) and put the cursor back in the name box.
+  let focusNewInput = false;
+  const inputsStatus = (text) => { focusNewInput = true; const live = $('bl-rules-inputs-status'); if (live) live.textContent = text; };
   function renderInputsAndPlace() {
     const cfg = edits.rulesCfg(config);
     const inputsBox = $('bl-rules-inputs');
@@ -1660,37 +1664,51 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
         const ask = el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', 'aria-label': 'Remove the input ' + n, text: 'Remove' });
         buttons.append(ask);
         row.append(el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, el('span', { text: n }), buttons));
-        if (users.length) row.append(el('div', { class: 'small bl-muted ms-1', text: 'Used by: ' + users.join('; ') + '.' }));
+        if (users.length) row.append(el('div', { class: 'small bl-muted ms-1', text: 'Used by ' + users.join(', ') + '.' }));
+        const warn = el('div', { class: 'small text-warning-emphasis ms-1', style: 'display: none' });
+        row.append(warn);
         ask.addEventListener('click', () => {
-          if (!users.length) { mutate((c) => edits.removeInput(c, n)); return; }
+          if (!users.length) { inputsStatus('Removed ' + n + '.'); mutate((c) => edits.removeInput(c, n)); return; }
           // A rule still listens to this name: say so, and let the person choose what happens to those lines.
+          const yes = el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Yes, take it off those lines too', onclick: () => { inputsStatus('Removed ' + n + ' and took it off those lines.'); mutate((c) => edits.removeInput(c, n, true)); } });
           buttons.replaceChildren(
-            el('span', { class: 'small text-warning-emphasis', text: 'Rules still use it: without the input those lines never fire.' }),
-            el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'Remove it from those lines too', onclick: () => mutate((c) => edits.removeInput(c, n, true)) }),
-            el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'Remove only the input', onclick: () => mutate((c) => edits.removeInput(c, n, false)) }),
-            el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Keep it', onclick: () => renderInputsAndPlace() }),
+            yes,
+            el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'No, remove only the input', onclick: () => { inputsStatus('Removed ' + n + '.'); mutate((c) => edits.removeInput(c, n, false)); } }),
+            el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Cancel', onclick: () => renderInputsAndPlace() }),
           );
+          warn.textContent = '\u201c' + n + '\u201d is used by ' + users.join(', ') + '. Take it off those lines as well? If you only remove the input, those lines stop working until you pick another sensor.';
+          warn.style.display = '';
+          warn.setAttribute('role', 'alert');
+          yes.focus();
         });
         inputsBox.append(row);
       }
       const name = el('input', { type: 'text', class: 'form-control form-control-sm', style: 'max-width: 20rem', maxlength: '100', placeholder: 'Name of the input switch', 'aria-label': 'Name of a new motion input' });
-      const add = () => { if (tryEdit(problem, (c) => edits.addInput(c, name.value))) { const v = name.value; name.value = ''; mutate((c) => edits.addInput(c, v)); } };
+      const add = () => { if (tryEdit(problem, (c) => edits.addInput(c, name.value))) { const v = name.value; name.value = ''; inputsStatus('Added ' + v.trim() + '.'); mutate((c) => edits.addInput(c, v)); } };
       name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
       inputsBox.append(el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mt-1' }, name, el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Add input', onclick: add })), problem);
+      if (focusNewInput) { focusNewInput = false; name.focus(); }
     }
     const placeBox = $('bl-rules-place');
     if (placeBox && !typing(placeBox)) {
       placeBox.replaceChildren();
       const problem = el('div', { class: 'mt-1', style: 'display: none' });
-      const field = (label, value, aria) => el('input', { type: 'text', inputmode: 'decimal', class: 'form-control form-control-sm', style: 'width: 9rem', 'aria-label': aria, placeholder: label, value: value === undefined || value === null ? '' : String(value) });
-      const lat = field('Latitude', cfg.latitude, 'Latitude');
-      const lon = field('Longitude', cfg.longitude, 'Longitude');
+      const field = (label, value) => el('input', { type: 'text', inputmode: 'decimal', class: 'form-control form-control-sm', style: 'width: 9rem', id: 'bl-place-' + label.toLowerCase(), 'aria-label': label, placeholder: label === 'Latitude' ? 'for example 40.71' : 'for example -74.01', value: value === undefined || value === null ? '' : String(value) });
+      const lat = field('Latitude', cfg.latitude);
+      const lon = field('Longitude', cfg.longitude);
       const apply = () => {
-        const half = (lat.value.trim() === '') !== (lon.value.trim() === '');
-        if (half) { message(problem, true, 'Now the other one: latitude and longitude go together.', 'info'); return; }
-        if (tryEdit(problem, (c) => edits.setLocation(c, lat.value, lon.value))) { const a = lat.value; const b = lon.value; mutate((c) => edits.setLocation(c, a, b)); } };
+        const noLat = lat.value.trim() === '';
+        const noLon = lon.value.trim() === '';
+        if (noLat !== noLon) {
+          const saved = cfg.latitude !== undefined && cfg.longitude !== undefined;
+          message(problem, true, saved ? 'Not changed yet: clear both boxes to go back to this computer\'s time zone, or fill both.' : 'Now the other one: latitude and longitude go together.', 'info');
+          return;
+        }
+        if (tryEdit(problem, (c) => edits.setLocation(c, lat.value, lon.value))) { const a = lat.value; const b = lon.value; mutate((c) => edits.setLocation(c, a, b)); }
+      };
       for (const f of [lat, lon]) f.addEventListener('change', apply);
-      placeBox.append(el('div', { class: 'd-flex flex-wrap align-items-center gap-2' }, lat, lon), problem);
+      const labelled = (text, input) => el('div', {}, el('label', { class: 'small bl-muted d-block mb-0', for: input.id, text }), input);
+      placeBox.append(el('div', { class: 'd-flex flex-wrap align-items-end gap-2' }, labelled('Latitude', lat), labelled('Longitude', lon)), problem);
     }
   }
   function renderRules() {
@@ -1702,7 +1720,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     const notes = [];
     if (rulesState && rulesState.problems.length) notes.push(...rulesState.problems.map((p) => 'Not used: ' + p + '.'));
     if (rulesState && rulesState.sun) notes.push('Sunset and sunrise follow ' + rulesState.sun + '.');
-    if (!rulesState || (!rulesState.lights.length && !rulesState.sensors.length)) notes.push('The plugin has not told this page which lights and sensors it has yet. Start the plugin with the switches on (Setup tab), then reload; until then type their names.');
+    if (!rulesState || (!rulesState.lights.length && !rulesState.sensors.length)) notes.push('The plugin has not told this page which lights and sensors it has yet. Restart the plugin\'s child bridge with the switches turned on (Setup tab), then reopen this page; until then type their names.');
     message($('bl-rules-note'), true, notes.join(' '), 'info');
     const box = $('bl-rules-list');
     ruleStatusEls.clear();
@@ -2014,7 +2032,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     const [a, b] = lineWords(r, p, j, sensors);
     const change = el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: editing ? 'Done' : 'Edit', 'aria-expanded': editing ? 'true' : 'false', onclick: () => { if (editing) editingLines.delete(id); else editingLines.add(id); renderRules(); } });
     const move = (by, label, text) => el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', 'aria-label': label + ': ' + a, text, onclick: () => mutate((c) => edits.moveProfile(c, i, j, by)) });
-    box.append(el('div', {}, el('span', { class: 'badge bg-secondary me-1', text: j === 0 ? 'First' : 'Then' }), el('strong', { text: a }), b),
+    box.append(el('div', {}, el('span', { class: 'badge bg-secondary me-1', text: j === 0 ? 'First' : 'Then' }), typeof p.name === 'string' && p.name.trim() ? el('span', { class: 'me-1', text: '\u201c' + p.name.trim() + '\u201d' }) : null, el('strong', { text: a }), b),
       el('div', { class: 'd-flex flex-wrap gap-1 mt-2' }, change, j > 0 ? move(-1, 'Move this line up', '↑ Move up') : null, j < count - 1 ? move(1, 'Move this line down', '↓ Move down') : null));
     const cover = edits.shadowedBy(config, i, j);
     if (cover >= 0) box.append(el('div', { class: 'small text-warning-emphasis mt-1', text: 'This line is never used: the line above it already covers these sensors at these times.' }));
@@ -2026,7 +2044,9 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     // The line's name: shown in the log and in the Recent motion list ("line \"Night\"").
     const lineName = el('input', { type: 'text', class: 'form-control form-control-sm', style: 'max-width: 16rem', maxlength: '60', 'aria-label': 'Name of this line', value: typeof p.name === 'string' ? p.name : '' });
     lineName.addEventListener('change', () => mutate((c) => edits.setProfileField(c, i, j, 'name', lineName.value.trim())));
-    form.append(field('Name of this line (for the log and Recent motion)', lineName));
+    lineName.setAttribute('placeholder', 'for example Evening');
+    form.append(field('Name of this line (optional)', lineName));
+    form.append(el('div', { class: 'small bl-muted mb-2', text: 'Shown on the card, in Recent motion and in the log. Empty: the line is shown by its time.' }));
     // Which of the light's sensors this line listens to.
     const lineKeys = profileKeys(p, sensors);
     const allKeys = new Set(union.map((u) => u.key));

@@ -382,12 +382,12 @@
   /** A motion input: a switch in Home that something else can turn on. Names are unique (case aside), at most 16. */
   function addInput(config, name) {
     var n = String(name || '').trim();
-    if (!n) throw new Error('type a name for the input');
-    if (n.length > 100) throw new Error('that name is too long (at most 100 characters)');
+    if (!n) throw new Error('Type a name first.');
+    if (n.length > 100) throw new Error('That name is too long (at most 100 characters).');
     var cfg = rulesCfg(config);
     var have = list(cfg.inputs);
-    if (have.some(function (x) { return sameName(x, n); })) throw new Error('"' + n + '" is an input already');
-    if (have.length >= 16) throw new Error('at most 16 inputs');
+    if (have.some(function (x) { return sameName(x, n); })) throw new Error(n + ' is already in the list (names are not case-sensitive).');
+    if (have.length >= 16) throw new Error('At most 16 inputs.');
     have.push(n);
     cfg.inputs = have;
   }
@@ -396,7 +396,7 @@
     var out = [];
     list(rulesCfg(config).rules).forEach(function (r) {
       list(r && r.profiles).forEach(function (p, j) {
-        if (list(p && p.sensors).some(function (s) { return sameName(s, name); })) out.push(String((r && r.light) || '?') + ': ' + String((p && p.name) || 'line ' + (j + 1)));
+        if (list(p && p.sensors).some(function (s) { return sameName(s, name); })) out.push(String((r && r.light) || '?') + ' (' + (p && p.name ? 'line "' + p.name + '"' : 'line ' + (j + 1)) + ')');
       });
     });
     return out;

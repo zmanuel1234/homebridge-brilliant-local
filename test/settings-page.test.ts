@@ -966,11 +966,11 @@ test('rules tab: motion inputs and the place for sunset are edited there (not in
   edits.addInput(c as unknown as Config, '  Ring Hall  ');
   edits.addInput(c as unknown as Config, 'Other');
   assert.equal(JSON.stringify((c.motionRules as { inputs: string[] }).inputs), '["Ring Hall","Other"]');
-  assert.throws(() => edits.addInput(c as unknown as Config, 'ring hall'), /already/);
-  assert.throws(() => edits.addInput(c as unknown as Config, '   '), /type a name/);
+  assert.throws(() => edits.addInput(c as unknown as Config, 'ring hall'), /already in the list/);
+  assert.throws(() => edits.addInput(c as unknown as Config, '   '), /Type a name first/);
   assert.throws(() => edits.addInput(c as unknown as Config, 'x'.repeat(101)), /too long/);
   for (let i = 0; i < 14; i++) edits.addInput(c as unknown as Config, `n${i}`);
-  assert.throws(() => edits.addInput(c as unknown as Config, 'one more'), /at most 16/);
+  assert.throws(() => edits.addInput(c as unknown as Config, 'one more'), /At most 16/);
   edits.removeInput(c as unknown as Config, 'OTHER');
   assert.equal((c.motionRules as { inputs: string[] }).inputs.includes('Other'), false);
   const d: Record<string, unknown> = {};
@@ -1001,8 +1001,8 @@ test('rules tab: removing a motion input says which lines use it, and can take i
     { light: 'Stairs', profiles: [{ name: 'Night', sensors: ['37', 'ring hall'] }, { sensors: ['Other'] }] },
     { light: 'Hall', profiles: [{ name: 'Day', sensors: ['Ring Hall'] }] },
   ] } };
-  assert.equal(JSON.stringify(edits.linesUsing(c as unknown as Config, 'Ring Hall')), '["Stairs: Night","Hall: Day"]');
-  assert.equal(JSON.stringify(edits.linesUsing(c as unknown as Config, 'Other')), '["Stairs: line 2"]');
+  assert.equal(JSON.stringify(edits.linesUsing(c as unknown as Config, 'Ring Hall')), JSON.stringify(['Stairs (line "Night")', 'Hall (line "Day")']));
+  assert.equal(JSON.stringify(edits.linesUsing(c as unknown as Config, 'Other')), '["Stairs (line 2)"]');
   assert.equal(edits.linesUsing(c as unknown as Config, 'nobody').length, 0);
   edits.removeInput(c as unknown as Config, 'Ring Hall', false);
   assert.equal(JSON.stringify(c.motionRules.inputs), '["Other"]');
@@ -1011,6 +1011,6 @@ test('rules tab: removing a motion input says which lines use it, and can take i
   assert.equal(c.motionRules.inputs, undefined);
   assert.equal(JSON.stringify(c.motionRules.rules.map((r) => r.profiles.map((p) => p.sensors))), '[[["37","ring hall"],[]],[["Ring Hall"]]]', 'the lines lose that name and keep the rest');
   const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
-  assert.match(script, /Remove it from those lines too/);
+  assert.match(script, /Yes, take it off those lines too/);
   assert.match(script, /The motion rules are off, so these switches do not exist/);
 });
