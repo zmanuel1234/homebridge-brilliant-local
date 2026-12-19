@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0-beta.2 - 2026-12-19
+
+Second beta of the gradual change, after trying it on a real light.
+
+- The change is now smooth instead of stepped: a step about every 5 seconds, each about 1 % of the level, along a curve that changes the level by the same percentage each time (that is how the eye sees brightness), so it can be followed with the eye only as a slow change. It still ends exactly on the new level when the change ends. The light's level is read about every 15 seconds to notice someone else's change; the steps between are only sent.
+- A light that was switched on outside the rules (by hand, in Home, from the wall) now follows the change too, when it is at the brightness of the line that is ending. A light at another level was chosen by someone and stays.
+- The light's card now always says when a light came on or went off without the rules (also when that report was missed while the rules were waiting), and the Homebridge log says so at info level.
+
 ## 0.3.0-beta.1 - 2026-12-19
 
 A beta: try it on one light first (choose the beta in Homebridge's plugin version list). The steps of several lights that change at the same moment are spread over the half minute, so the mesh isn't hit by a burst (the last step of a change is never held back).

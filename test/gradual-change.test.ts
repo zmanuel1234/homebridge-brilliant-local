@@ -128,7 +128,7 @@ test('on and off during the change, by sensor and by hand: the change follows th
   f.clock.ms = Date.parse('2026-12-04T18:05:00Z');
   rules.onMotion(10);
   await flush();
-  assert.equal(f.commands[f.commands.length - 1], 'on 1 60');
+  assert.equal(f.commands[f.commands.length - 1], 'on 1 59');
   await upTo(18, 6, 0, true);
   // Switched off by hand: the change stops, and motion alone doesn't bring it back at once.
   rules.onLightState(1, false);
@@ -187,7 +187,7 @@ test('a light switched on part-way through the change starts at the level the ch
   rules.onLightState(1, false);
   rules.onMotion(10);
   await flush();
-  assert.deepEqual(f.commands, ['on 1 60']); // halfway between 50 and 70
+  assert.deepEqual(f.commands, ['on 1 59']); // halfway between 50 and 70
   const g = fake('2026-12-04T18:20:00Z');
   const later = new MotionRules(g.env, [rule()]);
   later.onLightState(1, false);
@@ -203,7 +203,7 @@ test('the change never outlasts the new line: a short line gets a shorter, faste
   rules.onLightState(1, false);
   rules.onMotion(10);
   await flush();
-  assert.deepEqual(f.commands, ['on 1 65'], 'three quarters of the way through a 4-minute change, not 30');
+  assert.deepEqual(f.commands, ['on 1 64'], 'three quarters of the way through a 4-minute change, not 30');
 });
 
 test('a light switched off meanwhile stops the change', async () => {
@@ -365,4 +365,59 @@ test('lights that change at the same moment send their steps at different second
   assert.ok(perSecond.size > 0);
   assert.ok(Math.max(...perSecond.values()) <= 3, `no burst: most steps in one second ${Math.max(...perSecond.values())}`);
   for (const l of lights) assert.equal(levels.get(l), 70, `light ${l} ends at 70`);
+});
+
+test('the change is smooth: small steps every few seconds, each a similar percentage, ending exactly on the new level', async () => {
+  const f = fake('2026-12-04T17:59:00Z');
+  const rules = new MotionRules(f.env, [rule({ profiles: [line('Night', '18:00', '23:00', 20), line('Day', '06:00', '18:00', 100)] })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.lightState.level, 100);
+  const times: number[] = [];
+  const before = f.steps.length;
+  while (f.clock.ms < Date.parse('2026-12-04T18:11:00Z')) {
+    f.clock.ms += SEC;
+    if (f.clock.ms % (20 * SEC) === 0) rules.onMotion(10);
+    rules.tick();
+    const n = f.steps.length;
+    await flush();
+    if (f.steps.length > n) times.push(f.clock.ms);
+  }
+  const steps = f.steps.slice(before);
+  assert.equal(steps[steps.length - 1], 20);
+  assert.ok(steps.length >= 60, `many small steps, got ${steps.length}`);
+  const ratios = steps.map((s, i) => (i === 0 ? 100 : steps[i - 1]) / s);
+  assert.ok(Math.max(...ratios) <= 1.12, `no step bigger than about 12 % of the level, got ${Math.max(...ratios)}`);
+  const gaps = times.slice(1).map((t, i) => t - times[i]);
+  assert.ok(Math.max(...gaps.slice(0, -1)) <= 30 * SEC, `a step every few seconds (more at the dim end, where one whole percent is a bigger share), longest gap ${Math.max(...gaps.slice(0, -1)) / SEC} s`);
+});
+
+test('a light switched on outside the rules at the old line\'s brightness follows the change; one at another level stays', async () => {
+  for (const [startLevel, follows] of [[50, true], [35, false]] as const) {
+    const f = fake('2026-12-04T17:55:00Z');
+    const rules = new MotionRules(f.env, [rule({ offAfterManual: true })]);
+    rules.onLightState(1, false);
+    f.lightState.level = startLevel;
+    rules.onLightState(1, true); // switched on by hand (or by Home)
+    await flush();
+    rules.onMotion(10); // someone is there, so the light stays on and the line is known
+    await run(f, rules, 17);
+    if (follows) assert.equal(f.lightState.level, 70, 'moved to the new line');
+    else {
+      assert.equal(f.lightState.level, 35, 'a level someone chose is left alone');
+      assert.equal(f.steps.length, 0);
+    }
+  }
+});
+
+test('a light that came on without a report is written down as switched on by something else', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, true);
+  rules.onLightState(1, false); // switched off by hand: waiting for quiet
+  rules.onLightState(1, true);
+  await flush();
+  const status = rules.status().find((s) => s.light === 1);
+  assert.match(String(status?.activity?.[0] ?? status?.lastDecision ?? ''), /on, not switched on by the rules/);
 });
