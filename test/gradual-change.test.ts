@@ -76,6 +76,29 @@ test('a light that is on when the line changes brightens over the rule\'s minute
   assert.equal(f.lightState.level, 70);
 });
 
+test('the new brightness is there by the moment the change ends (18:10), even with a tick every second', async () => {
+  const f = fake('2026-12-04T17:59:00Z');
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.lightState.level, 50);
+  const at = (m: number) => Date.parse('2026-12-04T18:00:00Z') + m * MIN;
+  const seen: Record<string, number> = {};
+  while (f.clock.ms < at(11)) {
+    f.clock.ms += SEC;
+    if (f.clock.ms % (20 * SEC) === 0) rules.onMotion(10);
+    rules.tick();
+    await flush();
+    const label = new Date(f.clock.ms).toISOString().slice(11, 19);
+    if (['18:00:00', '18:05:00', '18:09:59', '18:10:02', '18:10:30'].includes(label)) seen[label] = f.lightState.level;
+  }
+  assert.equal(seen['18:00:00'], 50);
+  assert.ok(seen['18:05:00'] >= 58 && seen['18:05:00'] <= 62, `about 60 at 18:05, got ${seen['18:05:00']}`);
+  assert.equal(seen['18:10:02'], 70, 'full 70 % by 18:10');
+  assert.equal(seen['18:10:30'], 70);
+});
+
 test('no gradual change without the setting, and none when both lines have the same brightness', async () => {
   const f = fake();
   const rules = new MotionRules(f.env, [rule({ rampMinutes: undefined })]);

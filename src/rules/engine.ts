@@ -199,6 +199,8 @@ interface LightState {
   rampAt: number;
   rampOffUntil: number;
   rampBusy: boolean;
+  /** When the change last worked out for this light ends (ms), until its last step has been sent: that step isn't held back by the pause between steps. */
+  rampEndAt: number;
 }
 
 /** How many decisions a light remembers for the page. */
@@ -307,6 +309,7 @@ export class MotionRules {
           rampAt: 0,
           rampOffUntil: 0,
           rampBusy: false,
+          rampEndAt: 0,
         };
         this.states.set(rule.light, state);
         if (old && wasPreview !== isPreview) this.note(state, `${this.clock(this.host.now())} ${isPreview ? 'now a preview: nothing is switched' : 'now live: it switches the light'}`);
@@ -621,13 +624,21 @@ export class MotionRules {
    */
   private rampStep(rule: LightRule, state: LightState, now: number): void {
     if (rule.rampMinutes === undefined || rule.preview === true || rule.mode === 'vacancy' || state.origin !== 'rule' || state.level === null) return;
-    if (state.busy || state.rampBusy || now < state.rampOffUntil || now - state.rampAt < RAMP_EVERY_MS) return;
+    if (state.busy || state.rampBusy || now < state.rampOffUntil) return;
+    if (now - state.rampAt < RAMP_EVERY_MS && !(state.rampEndAt > 0 && now >= state.rampEndAt)) return;
     const read = this.host.readLevel;
     const set = this.host.setLevel;
     if (!read || !set) return;
     const ramp = this.rampAt(rule, state.lastSensor, now);
-    if (!ramp) return;
-    if (state.level === ramp.level) return;
+    if (!ramp) {
+      state.rampEndAt = 0;
+      return;
+    }
+    state.rampEndAt = ramp.end;
+    if (state.level === ramp.level) {
+      if (ramp.level === ramp.to) state.rampEndAt = 0;
+      return;
+    }
     state.rampAt = now;
     state.rampBusy = true;
     const gen = state.gen;
@@ -651,6 +662,7 @@ export class MotionRules {
         await set.call(this.host, rule.light, want.level);
         if (state.gen !== gen || state.on !== true) return;
         state.level = want.level;
+        if (want.level === want.to) state.rampEndAt = 0;
         this.note(state, `${this.clock(this.host.now())} gradual change: now ${want.level} % on the way from ${want.from} % to ${want.to} %`);
         this.host.log.debug(`Motion rules: "${rule.name}" gradual change, now ${want.level} % (from ${want.from} % to ${want.to} %).`);
       } catch (err) {
