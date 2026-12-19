@@ -99,6 +99,62 @@ test('the new brightness is there by the moment the change ends (18:10), even wi
   assert.equal(seen['18:10:30'], 70);
 });
 
+test('on and off during the change, by sensor and by hand: the change follows the light, never the other way round', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  const rules = new MotionRules(f.env, [rule({ holdSeconds: 120 })]);
+  const upTo = async (h: number, m: number, s = 0, motion = false) => {
+    const until = Date.parse(`2026-12-04T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}Z`);
+    while (f.clock.ms < until) {
+      f.clock.ms += SEC;
+      if (motion && f.clock.ms % (20 * SEC) === 0) rules.onMotion(10);
+      rules.tick();
+      await flush();
+    }
+  };
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 50']);
+  await upTo(18, 1, 0, true); // change under way
+  const during = f.lightState.level;
+  assert.ok(during > 50 && during < 60, `rising, got ${during}`);
+  // Quiet: off by itself after the quiet time, and the change stops with it.
+  await upTo(18, 4, 0);
+  assert.equal(f.commands[f.commands.length - 1], 'off 1');
+  const stepsWhenOff = f.steps.length;
+  await upTo(18, 4, 50);
+  assert.equal(f.steps.length, stepsWhenOff, 'nothing sent to a light that is off');
+  // Motion at 18:05: back on, part-way.
+  f.clock.ms = Date.parse('2026-12-04T18:05:00Z');
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands[f.commands.length - 1], 'on 1 60');
+  await upTo(18, 6, 0, true);
+  // Switched off by hand: the change stops, and motion alone doesn't bring it back at once.
+  rules.onLightState(1, false);
+  const handOffCommands = f.commands.length;
+  const handOffSteps = f.steps.length;
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.length, handOffCommands, 'waiting for quiet after a hand switch-off');
+  await upTo(18, 9, 0); // quiet for longer than the quiet time
+  rules.tick();
+  f.clock.ms = Date.parse('2026-12-04T18:09:30Z');
+  rules.tick();
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.steps.length, handOffSteps, 'no steps while it was off');
+  assert.equal(f.commands[f.commands.length - 1], 'on 1 69', 'back on by sensor, nearly at the end of the change');
+  await upTo(18, 11, 0, true);
+  assert.equal(f.lightState.level, 70);
+  // Off, then on by hand: never changed gradually, whatever the time line does.
+  rules.onLightState(1, false);
+  rules.onLightState(1, true);
+  const handOnSteps = f.steps.length;
+  await upTo(19, 0, 0, true);
+  assert.equal(f.steps.length, handOnSteps);
+});
+
 test('no gradual change without the setting, and none when both lines have the same brightness', async () => {
   const f = fake();
   const rules = new MotionRules(f.env, [rule({ rampMinutes: undefined })]);
