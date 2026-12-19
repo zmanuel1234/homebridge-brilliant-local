@@ -896,6 +896,7 @@
   let details = null;
   let detailsBusy = false;
   const detailsOpen = new Map(); // panel name -> its section is open
+  const ruleOptionsOpen = new Set(); // rules (by place) whose "More options" is open: a save redraws the card, and it should stay open
   const innerOpen = new Map(); // 'panel name:own' / ':switches' -> that inner section is open (kept apart so no panel name can collide)
   const detailsSay = (ok, text, kind) => message($('bl-details-result'), ok, text, kind);
   const SWITCH_COLUMNS = [
@@ -1844,6 +1845,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
       parts.push('Turn it off after ' + minutesText(ruleHold(r)) + ' with no motion.' + (r.dimPercent !== undefined && r.dimPercent !== '' ? ' It dims to ' + r.dimPercent + ' % for ' + (r.dimSeconds === undefined || r.dimSeconds === '' ? 30 : r.dimSeconds) + ' seconds first.' : ''));
       if (r.mode !== 'vacancy') parts.push(r.offAfterManual === true ? 'A light you switched on yourself is turned off the same way.' : 'A light you switched on yourself stays on.');
     }
+    if (r.mode !== 'vacancy' && r.rampMinutes !== undefined && r.rampMinutes !== '') parts.push('When the time line that fits changes to one with another brightness, a light that is on moves to it over ' + minutesText(Number(r.rampMinutes)) + ' (less if that line ends sooner).');
     if (r.mode !== 'vacancy' && handOnWords(r)) parts.push(handOnWords(r));
     if (r.mode !== 'vacancy') parts.push('If you switch it off yourself, it stays off ' + (r.stayOffMinutes !== undefined && r.stayOffMinutes !== '' ? 'for ' + minutesText(Number(r.stayOffMinutes)) + ', whatever the motion.' : 'until nobody has moved for ' + minutesText(ruleHold(r)) + ' (each motion starts that again).'));
     return parts.join(' ');
@@ -1998,6 +2000,8 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     manual.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'offAfterManual', manual.checked)));
     const stay = el('input', { class: 'form-control form-control-sm bl-narrow', type: 'number', min: '0.5', max: '720', step: '0.5', 'aria-label': 'Minutes it stays off after I switch it off myself' });
     stay.value = r.stayOffMinutes === undefined ? '' : String(r.stayOffMinutes);
+    const ramp = el('input', { class: 'form-control form-control-sm bl-narrow', type: 'number', min: '1', max: '60', step: '1', 'aria-label': 'Minutes to change gradually when the time line changes' });
+    ramp.value = r.rampMinutes === undefined ? '' : String(r.rampMinutes);
     const handFollow = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-rule-handfollow-' + i });
     handFollow.checked = r.handOnFollowsProfile === true;
     handFollow.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'handOnFollowsProfile', handFollow.checked)));
@@ -2006,13 +2010,16 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     const brilliant = el('div');
     showBrilliant(brilliant, r);
     ruleBrilliantEls.set(i, brilliant);
-    card.append(el('details', { class: 'mt-3 border-top pt-2' },
+    const moreOptions = el('details', { class: 'mt-3 border-top pt-2' },
       el('summary', { class: 'small', text: 'More options' }),
       vacancy ? null : el('div', { class: 'form-check mt-2 mb-2' }, never, el('label', { class: 'form-check-label small', for: 'bl-rule-never-' + i, text: 'Never turn this light off automatically' })),
       el('div', { class: 'form-check mb-2' }, manual, el('label', { class: 'form-check-label small', for: 'bl-rule-manual-' + i, text: 'Also turn it off after I switched it on myself (wall switch, Home app or Brilliant app). Otherwise a light you switched on yourself stays on.' })),
       vacancy ? null : el('div', { class: 'mb-2' },
         el('div', { class: 'd-flex flex-wrap align-items-start gap-2' }, el('span', { class: 'pt-1 small', text: 'After I switch it off myself, keep it off for' }), checkedField('', stay, 'stayOffMinutes', (v) => mutate((c) => edits.setRuleField(c, i, 'stayOffMinutes', v))), el('span', { class: 'pt-1 small', text: 'minutes, whatever the motion.' })),
         el('div', { class: 'small bl-muted', text: 'Counted from the moment you switch it off. Empty: it stays off until nobody has moved for the quiet time, and every motion starts that wait again.' })),
+      vacancy ? null : el('div', { class: 'mb-2' },
+        el('div', { class: 'd-flex flex-wrap align-items-start gap-2' }, el('span', { class: 'pt-1 small', text: 'When the time line changes, move a light that is on to the new brightness over' }), checkedField('', ramp, 'rampMinutes', (v) => mutate((c) => edits.setRuleField(c, i, 'rampMinutes', v))), el('span', { class: 'pt-1 small', text: 'minutes' })),
+        el('div', { class: 'small bl-muted', text: 'For example 50 % until 18:00 and 70 % after: a light that is on at 18:00 brightens slowly instead of keeping 50 % until it goes off. 1 to 60; empty: off. It stops where the new line ends, a light switched on during the change starts part-way through it, and a level you set yourself (Home, the wall) is left alone. It follows the line for the sensor that last saw motion.' })),
       vacancy ? null : el('div', { class: 'mb-2' },
         el('div', { class: 'small fw-bold', text: 'When I switch it on myself' }),
         el('div', { class: 'form-check mt-1' }, handFollow, el('label', { class: 'form-check-label small', for: 'bl-rule-handfollow-' + i, text: 'Use the brightness of the line that fits the time' })),
@@ -2021,7 +2028,10 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
       brilliant,
       el('div', { class: 'd-flex flex-wrap gap-2 mt-2' },
         el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', text: 'Copy this light\'s rules to another light', onclick: () => mutate((c) => edits.duplicateRule(c, i)) }),
-        el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Delete this rule', onclick: () => mutate((c) => edits.removeRule(c, i)) }))));
+        el('button', { type: 'button', class: 'btn btn-elegant btn-sm m-0', text: 'Delete this rule', onclick: () => mutate((c) => edits.removeRule(c, i)) })));
+    moreOptions.open = ruleOptionsOpen.has(i);
+    moreOptions.addEventListener('toggle', () => { if (moreOptions.open) ruleOptionsOpen.add(i); else ruleOptionsOpen.delete(i); });
+    card.append(moreOptions);
     return card;
   }
   // One line of a rule: the sentence with Change, up and down; Change opens the small form for that line.

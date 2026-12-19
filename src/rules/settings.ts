@@ -2,7 +2,7 @@
 // the real lights and sensors. Like the rest of the settings, they are checked again here because
 // config.json can be edited by hand: every problem is reported, and what it concerns is left out.
 import type { NamedAddress } from '../config.js';
-import { parseClock, type LightMode, type LightRule, type Profile, type TimeWindow } from './engine.js';
+import { MAX_RAMP_MINUTES, parseClock, type LightMode, type LightRule, type Profile, type TimeWindow } from './engine.js';
 
 export const DEFAULT_HOLD_MINUTES = 5;
 export const MIN_HOLD_MINUTES = 0.5;
@@ -30,6 +30,8 @@ export interface LightRuleSetting {
   /** Dim before off: the brightness (1 to 99) to go to when the quiet time is up, and for how many seconds (5 to 300). */
   dimPercent?: number;
   dimSeconds?: number;
+  /** Gradual change: minutes (1 to 60) a light that is on takes to move to the brightness of a new time line; undefined: no change of a light that is on. */
+  rampMinutes?: number;
   /** More lights that follow the same rule, each switched on and off by itself. */
   alsoLights?: Array<string | number>;
   mode: LightMode;
@@ -207,7 +209,13 @@ function rule(raw: unknown, at: string, errors: string[]): LightRuleSetting | nu
       errors.push(`${at}.dimSeconds must be from 5 to 300; using 30`);
     }
   }
-  return { light, ...(alsoLights.length ? { alsoLights } : {}), ...(dimPercent !== undefined ? { dimPercent, dimSeconds } : {}), mode, holdMinutes, offAfterManual: raw.offAfterManual === true, ...(stayOffMinutes !== undefined ? { stayOffMinutes } : {}), ...(handOnPercent !== undefined ? { handOnPercent } : {}), ...(handOnFollowsProfile ? { handOnFollowsProfile } : {}), preview: raw.preview === true, profiles };
+  let rampMinutes: number | undefined;
+  if (!blank(raw.rampMinutes)) {
+    const m = raw.rampMinutes;
+    if (typeof m === 'number' && Number.isInteger(m) && m >= 1 && m <= MAX_RAMP_MINUTES) rampMinutes = m;
+    else errors.push(`${at}.rampMinutes must be a whole number from 1 to ${MAX_RAMP_MINUTES}; the gradual change is left out`);
+  }
+  return { light, ...(alsoLights.length ? { alsoLights } : {}), ...(rampMinutes !== undefined ? { rampMinutes } : {}), ...(dimPercent !== undefined ? { dimPercent, dimSeconds } : {}), mode, holdMinutes, offAfterManual: raw.offAfterManual === true, ...(stayOffMinutes !== undefined ? { stayOffMinutes } : {}), ...(handOnPercent !== undefined ? { handOnPercent } : {}), ...(handOnFollowsProfile ? { handOnFollowsProfile } : {}), preview: raw.preview === true, profiles };
 }
 
 export function parseMotionRules(raw: unknown, errors: string[]): MotionRulesSettings {
@@ -339,7 +347,7 @@ export function resolveRules(settings: MotionRulesSettings, dir: Directory): Res
       }
       seen.add(light.address);
       const name = dir.lights.find((l) => l.address === light.address)?.name ?? String(ref);
-      rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, ...(r.stayOffMinutes !== undefined ? { stayOffSeconds: Math.round(r.stayOffMinutes * 60) } : {}), ...(r.mode !== 'vacancy' && (r.handOnFollowsProfile === true || r.handOnPercent !== undefined) ? { handOn: { follow: r.handOnFollowsProfile === true, ...(r.handOnPercent !== undefined ? { percent: r.handOnPercent } : {}) } } : {}), preview: r.preview, ...(r.dimPercent !== undefined ? { dim: { percent: r.dimPercent, seconds: r.dimSeconds ?? 30 } } : {}), profiles: profiles.map((p) => ({ ...p, sensors: [...p.sensors] })) });
+      rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, ...(r.stayOffMinutes !== undefined ? { stayOffSeconds: Math.round(r.stayOffMinutes * 60) } : {}), ...(r.mode !== 'vacancy' && (r.handOnFollowsProfile === true || r.handOnPercent !== undefined) ? { handOn: { follow: r.handOnFollowsProfile === true, ...(r.handOnPercent !== undefined ? { percent: r.handOnPercent } : {}) } } : {}), preview: r.preview, ...(r.rampMinutes !== undefined && r.mode !== 'vacancy' ? { rampMinutes: r.rampMinutes } : {}), ...(r.dimPercent !== undefined ? { dim: { percent: r.dimPercent, seconds: r.dimSeconds ?? 30 } } : {}), profiles: profiles.map((p) => ({ ...p, sensors: [...p.sensors] })) });
     }
   });
   return { rules, problems };
