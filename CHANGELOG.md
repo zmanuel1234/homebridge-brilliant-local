@@ -4,7 +4,7 @@
 
 Second beta of the gradual change, after trying it on a real light.
 
-- The change is now smooth instead of stepped: a step about every 5 seconds, each about 1 % of the level, along a curve that changes the level by the same percentage each time (that is how the eye sees brightness), so it can be followed with the eye only as a slow change. It still ends exactly on the new level when the change ends. The light's level is read about every 15 seconds to notice someone else's change; the steps between are only sent.
+- The change is now smooth instead of stepped: a step about every 10 seconds, each about 2 % of the level, along a curve that changes the level by the same percentage each time (that is how the eye sees brightness), so it can be followed with the eye only as a slow change. It still ends exactly on the new level when the change ends. The light's level is read before every step, so a change made at the wall dimmer is noticed and never overwritten.
 - A light that was switched on outside the rules (by hand, in Home, from the wall) now follows the change too, when it is at the brightness of the line that is ending. A light at another level was chosen by someone and stays.
 - The light's card now always says when a light came on or went off without the rules (also when that report was missed while the rules were waiting), and the Homebridge log says so at info level.
 

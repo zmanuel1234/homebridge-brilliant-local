@@ -198,7 +198,6 @@ interface LightState {
   /** Gradual change: when a step was last tried, and until when it is left alone (someone else moved the level). */
   rampAt: number;
   rampDueAt: number;
-  rampReadAt: number;
   /** The level the gradual change last knew a light not switched on by the rules to have (null: not read yet). */
   rampLevel: number | null;
   rampOffUntil: number;
@@ -214,8 +213,7 @@ const ACTIVITY_MAX = 8;
 const HOME_LEVEL_MS = 15_000;
 /** The longest gradual change a rule may ask for, in minutes, and how often a step is sent at most (ms). */
 export const MAX_RAMP_MINUTES = 60;
-const RAMP_EVERY_MS = 5_000; // a step about every 5 seconds, each about 1 %: too small to see
-const RAMP_READ_MS = 15_000; // the light's level is read at most this often; between reads only steps are sent
+const RAMP_EVERY_MS = 10_000; // a step about every 10 seconds, each about 2 % of the level: too small to see
 const RAMP_GRACE_MS = 30_000; // the last step still lands this long after the change ends
 /** A light within this many percent of the wanted level is left as it is. */
 const LEVEL_CLOSE = 2;
@@ -314,7 +312,6 @@ export class MotionRules {
           fixingLevel: null,
           rampAt: 0,
           rampDueAt: 0,
-          rampReadAt: 0,
           rampLevel: null,
           rampOffUntil: 0,
           rampBusy: false,
@@ -477,7 +474,7 @@ export class MotionRules {
       const r = this.rules.get(light);
       const timesOut = r !== undefined && (r.offAfterManual || r.mode === 'vacancy');
       this.note(state, `${this.clock(now)} on, not switched on by the rules: ${timesOut ? 'goes off after the quiet time' : 'left alone'}`);
-      this.host.log.info(`Motion rules: "${r?.name ?? light}" was switched on by something other than the rules.`);
+      if (before === false) this.host.log.info(`Motion rules: "${r?.name ?? light}" was switched on by something other than the rules.`);
       // Only a light known to be off that came on: a light first found on (a restart, a poll) keeps the level it has.
       if (before === false && r !== undefined) this.fire(this.fixHandOnLevel(r, state, now, state.gen));
     } else if (!on) {
@@ -649,7 +646,7 @@ export class MotionRules {
   }
 
   /**
-   * One step of a gradual change for a light that is on (about every 5 seconds): reads the level, and when it is still
+   * One step of a gradual change for a light that is on (about every 10 seconds): reads the level, and when it is still
    * the one the rules last set, moves it to where the change has got to. Someone else's change (the wall dimmer, a
    * level chosen in Home) leaves the light alone for the rest of that change.
    */
@@ -670,9 +667,9 @@ export class MotionRules {
     // waits a little (under 5 s, the same for the same light), so the mesh isn't hit by a burst. The last step of a
     // change is never held back.
     const known = state.origin === 'rule' ? state.level : state.rampLevel;
-    if (ramp.level !== ramp.to && known !== null && Math.abs(ramp.level - known) >= 1) {
+    if (ramp.level !== ramp.to && (known === null || Math.abs(ramp.level - known) >= 1)) {
       if (state.rampDueAt === 0) state.rampDueAt = now;
-      if (now < state.rampDueAt + ((rule.light * 1237) % RAMP_EVERY_MS)) return;
+      if (now < state.rampDueAt + ((rule.light * 1237) % 5000)) return;
     }
     if (known === ramp.level) {
       if (ramp.level === ramp.to) state.rampEndAt = 0;
@@ -684,30 +681,32 @@ export class MotionRules {
     void (async () => {
       try {
         if (state.homeLevelAt >= ramp.start) {
-          state.rampOffUntil = ramp.end;
+          state.rampOffUntil = ramp.end + RAMP_GRACE_MS;
+          state.rampEndAt = 0;
           this.note(state, `${this.clock(now)} gradual change left alone: a level was chosen in Home`);
           return;
         }
-        const known0 = state.origin === 'rule' ? state.level : state.rampLevel;
-        // The level is read now and then (to notice someone else's change); the steps in between are only sent.
-        const reading = known0 === null || this.host.now() - state.rampReadAt >= RAMP_READ_MS;
-        if (reading) state.rampReadAt = this.host.now();
-        const have = reading ? await read.call(this.host, rule.light) : (known0 as number);
-        if (this.stopped || state.gen !== gen || state.on !== true || state.busy || this.states.get(rule.light) !== state) return;
+        const have = await read.call(this.host, rule.light); // read before every step: someone else's change is noticed, never overwritten
         let expectedNow = state.origin === 'rule' ? state.level : state.rampLevel;
         if (expectedNow === null) {
           // A light the rules didn't switch on: it follows the change only when it is at the brightness of the line that
           // is ending (or already part-way along the change); another level was chosen by someone, and stays.
-          if (Math.abs(have - ramp.to) <= LEVEL_CLOSE) return;
+          if (Math.abs(have - ramp.to) <= LEVEL_CLOSE) {
+            state.rampOffUntil = ramp.end + RAMP_GRACE_MS;
+            state.rampEndAt = 0;
+            return;
+          }
           if (Math.abs(have - ramp.from) > LEVEL_CLOSE && Math.abs(have - ramp.level) > LEVEL_CLOSE) {
-            state.rampOffUntil = ramp.end;
+            state.rampOffUntil = ramp.end + RAMP_GRACE_MS;
+            state.rampEndAt = 0;
             this.note(state, `${this.clock(this.host.now())} gradual change left alone: it is at ${have} %, not at the old line's ${ramp.from} %`);
             return;
           }
           expectedNow = have;
         }
         if (Math.abs(have - expectedNow) > LEVEL_CLOSE) {
-          state.rampOffUntil = ramp.end;
+          state.rampOffUntil = ramp.end + RAMP_GRACE_MS;
+          state.rampEndAt = 0;
           this.note(state, `${this.clock(this.host.now())} gradual change left alone: the level was changed by someone else (now ${have} %)`);
           return;
         }

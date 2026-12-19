@@ -386,7 +386,7 @@ test('the change is smooth: small steps every few seconds, each a similar percen
   }
   const steps = f.steps.slice(before);
   assert.equal(steps[steps.length - 1], 20);
-  assert.ok(steps.length >= 60, `many small steps, got ${steps.length}`);
+  assert.ok(steps.length >= 40, `many small steps, got ${steps.length}`);
   const ratios = steps.map((s, i) => (i === 0 ? 100 : steps[i - 1]) / s);
   assert.ok(Math.max(...ratios) <= 1.12, `no step bigger than about 12 % of the level, got ${Math.max(...ratios)}`);
   const gaps = times.slice(1).map((t, i) => t - times[i]);
@@ -411,13 +411,45 @@ test('a light switched on outside the rules at the old line\'s brightness follow
   }
 });
 
-test('a light that came on without a report is written down as switched on by something else', async () => {
+test('a light found on with no known origin is written down as switched on by something else, once, and not re-noted', async () => {
   const f = fake('2026-12-04T17:55:00Z');
   const rules = new MotionRules(f.env, [rule()]);
-  rules.onLightState(1, true);
-  rules.onLightState(1, false); // switched off by hand: waiting for quiet
-  rules.onLightState(1, true);
+  // The state the heal is for: on, but nothing says who switched it on.
+  const internal = (rules as unknown as { states: Map<number, { on: boolean | null; origin: string | null }> }).states.get(1)!;
+  internal.on = true;
+  internal.origin = null;
+  rules.tick();
   await flush();
-  const status = rules.status().find((s) => s.light === 1);
-  assert.match(String(status?.activity?.[0] ?? status?.lastDecision ?? ''), /on, not switched on by the rules/);
+  const first = rules.status().find((s) => s.light === 1);
+  assert.match(String(first?.lastDecision ?? ''), /found on, not switched on by the rules/);
+  const count = (first?.activity ?? []).length;
+  rules.tick();
+  rules.tick();
+  assert.equal((rules.status().find((s) => s.light === 1)?.activity ?? []).length, count, 'noted once');
+});
+
+test('a wall-dimmer change between two steps is noticed, not overwritten, and the note is written once', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  while (f.clock.ms < Date.parse('2026-12-04T18:03:00Z')) {
+    f.clock.ms += SEC;
+    if (f.clock.ms % (20 * SEC) === 0) rules.onMotion(10);
+    rules.tick();
+    await flush();
+  }
+  f.lightState.level = 30; // someone uses the wall dimmer
+  const steps = f.steps.length;
+  while (f.clock.ms < Date.parse('2026-12-04T18:12:00Z')) {
+    f.clock.ms += SEC;
+    if (f.clock.ms % (20 * SEC) === 0) rules.onMotion(10);
+    rules.tick();
+    await flush();
+  }
+  assert.equal(f.lightState.level, 30);
+  assert.equal(f.steps.length, steps, 'nothing sent after the dimmer was used');
+  const notes = (rules.status().find((s) => s.light === 1)?.activity ?? []).filter((n) => /left alone/.test(n));
+  assert.equal(notes.length, 1, `one note, got ${notes.length}`);
 });
