@@ -18,6 +18,24 @@ permissions:
   contents: read
 
 jobs:
+  # A pull request that changes the published package must bump the version and add its CHANGELOG
+  # section (.github/scripts/check-version-bump.sh), so every merge to main can be released by
+  # auto-release.yml. Dependabot's pull requests are left out: their version is bumped by hand when
+  # they are batched into a release.
+  version:
+    if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Version bumped and CHANGELOG section present, when the package changes
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: .github/scripts/check-version-bump.sh "$BASE"
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 40
