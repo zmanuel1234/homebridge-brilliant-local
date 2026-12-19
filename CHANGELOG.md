@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.3.0 - 2026-12-19
+## 0.3.0-beta.1 - 2026-12-19
+
+A beta: try it on one light first (choose the beta in Homebridge's plugin version list). The steps of several lights that change at the same moment are spread over the half minute, so the mesh isn't hit by a burst (the last step of a change is never held back).
 
 - New rule option, **Change gradually** (Rules tab, a rule's *More options*; setting `rampMinutes`, 1 to 60, off unless set). Until now a light's brightness was chosen only when it switched on, so a light still on when the time line changed (50 % until 18:00, 70 % after) kept the old level until it went off. With this set, a light the rules switched on moves to the new line's brightness over that many minutes, a step about every half minute and never smaller than 2 %. The change never outlasts the new line (a short line gets a shorter, faster change), a light that switches on during it starts part-way through it, and it does not touch the quiet time: a light still goes off after its usual time without motion. A level you set yourself (Home's slider, the wall dimmer) is left alone for the rest of the change, a light you switched on by hand, a vacancy rule and a preview rule are never changed, and nothing happens unless the setting is used. It follows the line for the sensor that last saw motion.
 

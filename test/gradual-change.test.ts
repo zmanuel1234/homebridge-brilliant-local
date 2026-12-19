@@ -69,7 +69,7 @@ test('a light that is on when the line changes brightens over the rule\'s minute
   await run(f, rules, 9); // 17:59:30
   assert.deepEqual(f.steps, []);
   await run(f, rules, 12); // to 18:11:30
-  assert.ok(f.steps.length >= 8, `several steps, got ${f.steps.join(',')}`);
+  assert.ok(f.steps.length >= 6, `several steps, got ${f.steps.join(',')}`);
   assert.deepEqual([...f.steps].sort((a, b) => a - b), f.steps, 'only upwards');
   assert.ok(f.steps[0] > 50 && f.steps[0] < 60);
   assert.equal(f.steps[f.steps.length - 1], 70);
@@ -277,4 +277,92 @@ test('rampMinutes in the settings: whole minutes from 1 to 60, else left out wit
   const none = parseMotionRules({ enabled: true, rules: [{ light: 'Hall', profiles: [{ sensors: [7] }] }] }, e2);
   assert.equal(none.rules[0]?.rampMinutes, undefined);
   assert.deepEqual(e2, []);
+});
+
+test('dimming before off in the middle of a change: the change waits, and motion brings back the level it had reached', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  const rules = new MotionRules(f.env, [rule({ holdSeconds: 120, dim: { percent: 20, seconds: 30 } })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  await run(f, rules, 8); // 18:03: partway
+  const reached = f.lightState.level;
+  assert.ok(reached > 50 && reached < 70, `partway, got ${reached}`);
+  // Quiet: it dims (20 %), and the change sends nothing while it is dimmed.
+  for (let i = 0; i < 400 && f.lightState.level !== 20; i++) {
+    f.clock.ms += SEC;
+    rules.tick();
+    await flush();
+  }
+  assert.equal(f.lightState.level, 20);
+  const steps = f.steps.length;
+  await run(f, rules, 0.4, false);
+  assert.equal(f.lightState.level, 20);
+  assert.equal(f.steps.length, steps);
+  // Motion while dimmed: back to the level it had, and the change carries on from there.
+  rules.onMotion(10);
+  rules.tick();
+  await flush();
+  assert.ok(f.lightState.level >= reached - 2 && f.lightState.level < 70, `back to at least ${reached}, on the way, got ${f.lightState.level}`);
+  await run(f, rules, 8);
+  assert.equal(f.lightState.level, 70);
+});
+
+test('two sensors with different lines: a change seen by one sensor stops when the other takes over, without a jump', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  const other: Profile = { name: 'Other', sensors: [11], when: { kind: 'clock', from: '00:00', to: '23:59' }, brightness: 40 };
+  const rules = new MotionRules(f.env, [rule({ profiles: [...rule().profiles, other] })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  await run(f, rules, 8); // 18:03
+  const reached = f.lightState.level;
+  assert.ok(reached > 50 && reached < 70);
+  const commands = f.commands.length;
+  // The other sensor sees motion from now on: its line has no recent change, so the light stays where it is.
+  for (let i = 0; i < 20; i++) {
+    f.clock.ms += 30 * SEC;
+    rules.onMotion(11);
+    rules.tick();
+    await flush();
+  }
+  assert.equal(f.lightState.level, reached);
+  assert.equal(f.commands.length, commands);
+});
+
+test('lights that change at the same moment send their steps at different seconds', async () => {
+  const clock = { ms: Date.parse('2026-12-04T17:59:00Z') };
+  const levels = new Map<number, number>();
+  const stepAt = new Map<number, number[]>();
+  const env: RulesEnv = {
+    now: () => clock.ms,
+    localMinutes: (ms) => Math.floor(ms / MIN) % 1440,
+    isDark: () => true,
+    turnOn: async (light, b) => void levels.set(light, b),
+    turnOff: async () => {},
+    readLevel: async (light) => levels.get(light) ?? 0,
+    setLevel: async (light, p) => {
+      levels.set(light, p);
+      stepAt.set(light, [...(stepAt.get(light) ?? []), clock.ms]);
+    },
+    sleep: async (ms) => void (clock.ms += ms),
+    log: { debug: () => {}, info: () => {}, warn: () => {} },
+  };
+  const lights = [1, 2, 3, 4, 5, 6];
+  const rules = new MotionRules(env, lights.map((light) => rule({ light, name: `L${light}` })));
+  for (const l of lights) rules.onLightState(l, false);
+  rules.onMotion(10);
+  await flush();
+  while (clock.ms < Date.parse('2026-12-04T18:12:00Z')) {
+    clock.ms += SEC;
+    if (clock.ms % (20 * SEC) === 0) rules.onMotion(10);
+    rules.tick();
+    await flush();
+  }
+  const perSecond = new Map<number, number>();
+  // (the last step of every light lands at the end of the change, by design, so it isn't counted)
+  for (const l of lights) for (const at of (stepAt.get(l) ?? []).slice(0, -1)) perSecond.set(at, (perSecond.get(at) ?? 0) + 1);
+  assert.ok(perSecond.size > 0);
+  assert.ok(Math.max(...perSecond.values()) <= 3, `no burst: most steps in one second ${Math.max(...perSecond.values())}`);
+  for (const l of lights) assert.equal(levels.get(l), 70, `light ${l} ends at 70`);
 });

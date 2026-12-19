@@ -197,6 +197,7 @@ interface LightState {
   fixingLevel: number | null;
   /** Gradual change: when a step was last tried, and until when it is left alone (someone else moved the level). */
   rampAt: number;
+  rampDueAt: number;
   rampOffUntil: number;
   rampBusy: boolean;
   /** When the change last worked out for this light ends (ms), until its last step has been sent: that step isn't held back by the pause between steps. */
@@ -307,6 +308,7 @@ export class MotionRules {
           homeLevelAt: 0,
           fixingLevel: null,
           rampAt: 0,
+          rampDueAt: 0,
           rampOffUntil: 0,
           rampBusy: false,
           rampEndAt: 0,
@@ -635,6 +637,13 @@ export class MotionRules {
       return;
     }
     state.rampEndAt = ramp.end;
+    // Lights that change at the same moment don't all send their step in the same second: a step that has become due
+    // waits a little (0 to 29 s, the same for the same light), so the mesh isn't hit by a burst. The last step of a
+    // change is never held back.
+    if (ramp.level !== ramp.to && state.level !== null && Math.abs(ramp.level - state.level) >= 2) {
+      if (state.rampDueAt === 0) state.rampDueAt = now;
+      if (now < state.rampDueAt + ((rule.light * 7) % 30) * 1000) return;
+    }
     if (state.level === ramp.level) {
       if (ramp.level === ramp.to) state.rampEndAt = 0;
       return;
@@ -662,6 +671,7 @@ export class MotionRules {
         await set.call(this.host, rule.light, want.level);
         if (state.gen !== gen || state.on !== true) return;
         state.level = want.level;
+        state.rampDueAt = 0;
         if (want.level === want.to) state.rampEndAt = 0;
         this.note(state, `${this.clock(this.host.now())} gradual change: now ${want.level} % on the way from ${want.from} % to ${want.to} %`);
         this.host.log.debug(`Motion rules: "${rule.name}" gradual change, now ${want.level} % (from ${want.from} % to ${want.to} %).`);
