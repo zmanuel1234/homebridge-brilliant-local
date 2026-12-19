@@ -32,7 +32,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Version bumped and CHANGELOG section present, when the package changes
-        run: .github/scripts/check-version-bump.sh "origin/${{ github.base_ref }}"
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: .github/scripts/check-version-bump.sh "$BASE"
 
   check:
     runs-on: ubuntu-latest

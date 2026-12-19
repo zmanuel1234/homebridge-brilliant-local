@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 
 const script = resolve('.github/scripts/auto-release.sh');
 
-function run(version: string, changelog: string, releaseExists = false, workflowFails = false) {
+function run(version: string, changelog: string, releaseExists = false, workflowFails = false, onNpm = true) {
   const dir = mkdtempSync(join(tmpdir(), 'autorelease-'));
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'x', version }));
   writeFileSync(join(dir, 'CHANGELOG.md'), changelog);
@@ -18,6 +18,8 @@ function run(version: string, changelog: string, releaseExists = false, workflow
   spawnSync('mkdir', ['-p', bin]);
   writeFileSync(join(bin, 'gh'), `#!/usr/bin/env bash\necho "$@" >> "${log}"\nif [ "$1 $2" = "release view" ]; then exit ${releaseExists ? 0 : 1}; fi\nif [ "$1 $2" = "workflow run" ]; then exit ${workflowFails ? 1 : 0}; fi\nexit 0\n`);
   chmodSync(join(bin, 'gh'), 0o755);
+  writeFileSync(join(bin, 'npm'), `#!/usr/bin/env bash\n${onNpm ? 'echo "$2"' : 'exit 0'}\n`);
+  chmodSync(join(bin, 'npm'), 0o755);
   const r = spawnSync('bash', [script], { cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: 'abc123' } });
   let calls: string[] = [];
   try {
@@ -69,6 +71,12 @@ test('auto release: a release that already exists is not made again', () => {
   assert.deepEqual(r.calls, ['release view v1.2.3-beta.4 --repo o/r']);
 });
 
+test('auto release: an existing release that npm does not have yet fails the run, so an unstarted publish is not mistaken for done', () => {
+  const r = run('1.2.3', '## 1.2.3 - d\n\n- x\n', true, false, false);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /npm has no x@1\.2\.3/);
+});
+
 test('auto release: no CHANGELOG section means no release and a failed run', () => {
   const r = run('1.2.3-beta.4', '## 1.2.3-beta.3 - d\n\n## 1.2.3-beta.40 - d\n');
   assert.equal(r.status, 1);
@@ -89,7 +97,7 @@ test('auto release: when the release was made but the publish could not be start
   const r = run('1.2.3-beta.4', '## 1.2.3-beta.4 - d\n\n- a thing\n', false, true);
   assert.equal(r.status, 1);
   assert.match(r.out, /run publish.yml with tag=v1.2.3-beta.4/);
-  const again = run('1.2.3-beta.4', '## 1.2.3-beta.4 - d\n\n- a thing\n', true);
+  const again = run('1.2.3-beta.4', '## 1.2.3-beta.4 - d\n\n- a thing\n', true, false, false);
   assert.match(again.out, /run publish.yml with tag=v1.2.3-beta.4/);
 });
 

@@ -18,7 +18,13 @@ elif ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 fi
 tag="v$version"
 if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-  echo "Release $tag already exists: nothing to do. (If its publish never started, run publish.yml with tag=$tag.)"
+  # A release whose publish never started (gh workflow run failed last time) must not look finished
+  name="$(node -p "require('./package.json').name")"
+  if [ -z "$(npm view "$name@$version" version --prefer-online 2>/dev/null || true)" ]; then
+    echo "::error::Release $tag exists but npm has no $name@$version: its publish may not have started or is still running. If it is not running, run publish.yml with tag=$tag."
+    exit 1
+  fi
+  echo "Release $tag already exists: nothing to do."
   exit 0
 fi
 # The lines after "## <version>" up to the next "## " (as publish.yml takes the release notes); they must not be empty

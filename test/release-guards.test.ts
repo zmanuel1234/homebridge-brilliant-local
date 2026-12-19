@@ -81,7 +81,7 @@ test('version guard: a version whose release tag already exists fails', () => {
 });
 
 // verify-published.sh
-function runVerify(o: { integrityOk?: boolean; listed?: boolean; tags?: Record<string, string>; release?: string | null; tagSha?: string; buildSha?: string; version?: string }) {
+function runVerify(o: { integrityOk?: boolean; listed?: boolean; tags?: Record<string, string>; release?: string | null; tagSha?: string; compare?: string; assets?: string[]; version?: string }) {
   const version = o.version ?? '1.1.0';
   const dir = mkdtempSync(join(tmpdir(), 'verify-'));
   const bin = join(dir, 'bin');
@@ -91,11 +91,11 @@ function runVerify(o: { integrityOk?: boolean; listed?: boolean; tags?: Record<s
   const integrity = o.integrityOk === false ? 'sha512-other' : sha;
   const tags = JSON.stringify(o.tags ?? { latest: version });
   writeFileSync(join(bin, 'npm'), `#!/usr/bin/env bash\nif [ "$2" = "x@${version}" ]; then ${o.listed === false ? 'exit 0' : `echo -n '${integrity}'`}; else echo '${tags}'; fi\n`);
-  const rel = o.release === undefined ? JSON.stringify({ isDraft: false, isPrerelease: version.includes('-') }) : o.release;
-  writeFileSync(join(bin, 'gh'), `#!/usr/bin/env bash\nif [ "$1" = release ]; then ${rel === null ? 'exit 1' : `echo '${rel}'`}; else ${o.tagSha === '' ? 'exit 1' : `echo ${o.tagSha ?? 'abc'}`}; fi\n`);
+  const rel = o.release === undefined ? JSON.stringify({ isDraft: false, isPrerelease: version.includes('-'), assets: (o.assets ?? ['p.tgz']).map((name) => ({ name })) }) : o.release;
+  writeFileSync(join(bin, 'gh'), `#!/usr/bin/env bash\nif [ "$1" = release ]; then ${rel === null ? 'exit 1' : `echo '${rel}'`}; elif [ "$2" = repos/o/r ]; then echo main; elif [[ "$2" == */compare/* ]]; then echo ${o.compare ?? 'ahead'}; else ${o.tagSha === '' ? 'exit 1' : `echo ${o.tagSha ?? 'abc'}`}; fi\n`);
   chmodSync(join(bin, 'npm'), 0o755);
   chmodSync(join(bin, 'gh'), 0o755);
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, NAME: 'x', VERSION: version, TAG: `v${version}`, GITHUB_REPOSITORY: 'o/r', VERIFY_WAIT: '0', ...(o.buildSha ? { BUILD_SHA: o.buildSha } : {}) };
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, NAME: 'x', VERSION: version, TAG: `v${version}`, GITHUB_REPOSITORY: 'o/r', VERIFY_WAIT: '0' };
   const r = spawnSync('bash', [verify], { cwd: dir, encoding: 'utf8', env });
   return { status: r.status, out: r.stdout + r.stderr };
 }
@@ -104,7 +104,7 @@ test('publish check: everything in line passes (stable, beta, and a stable publi
   assert.equal(runVerify({}).status, 0);
   assert.equal(runVerify({ version: '1.2.0-beta.1', tags: { beta: '1.2.0-beta.1', latest: '1.0.0' } }).status, 0);
   assert.equal(runVerify({ tags: { previous: '1.1.0', latest: '2.0.0' } }).status, 0);
-  assert.equal(runVerify({ buildSha: 'abc' }).status, 0);
+  assert.equal(runVerify({ compare: 'identical' }).status, 0);
 });
 
 test('publish check: each way of being out of line fails and says what', () => {
@@ -117,7 +117,8 @@ test('publish check: each way of being out of line fails and says what', () => {
     [{ release: JSON.stringify({ isDraft: true, isPrerelease: false }) }, /still a draft/],
     [{ release: JSON.stringify({ isDraft: false, isPrerelease: true }) }, /pre-release box/],
     [{ tagSha: '' }, /git tag v1\.1\.0 does not exist/],
-    [{ buildSha: 'other' }, /built from other/],
+    [{ compare: 'diverged' }, /is not on main/],
+    [{ assets: [] }, /no attached package p\.tgz/],
   ];
   for (const [o, re] of cases) {
     const r = runVerify(o);
@@ -130,7 +131,8 @@ test('release guards: the workflows run them (version job on pull requests, veri
   const { readFileSync } = await import('node:fs');
   const ci = readFileSync(resolve('.github/workflows/ci.yml'), 'utf8');
   assert.match(ci, /fetch-depth: 0/);
-  assert.match(ci, /check-version-bump\.sh "origin\/\$\{\{ github\.base_ref \}\}"/);
+  assert.match(ci, /BASE: origin\/\$\{\{ github\.base_ref \}\}/);
+  assert.match(ci, /check-version-bump\.sh "\$BASE"/);
   assert.match(ci, /github\.event_name == 'pull_request'/);
   const pub = readFileSync(resolve('.github/workflows/publish.yml'), 'utf8');
   assert.match(pub, /needs: \[build, publish\]/);
