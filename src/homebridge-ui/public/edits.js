@@ -296,10 +296,10 @@
   }
   /** One field of a rule; an empty box means "the default" (the field is taken out). */
   function setRuleField(config, i, key, value) {
-    if (['light', 'mode', 'holdMinutes', 'stayOffMinutes', 'offAfterManual', 'preview', 'dimPercent', 'dimSeconds', 'handOnPercent', 'handOnFollowsProfile'].indexOf(key) < 0) throw new Error('not a rule setting');
+    if (['light', 'mode', 'holdMinutes', 'stayOffMinutes', 'offAfterManual', 'preview', 'dimPercent', 'dimSeconds', 'rampMinutes', 'handOnPercent', 'handOnFollowsProfile'].indexOf(key) < 0) throw new Error('not a rule setting');
     var r = ruleAt(config, i);
     if (value === '' || value === null || value === undefined || (key === 'handOnFollowsProfile' && value === false)) delete r[key];
-    else r[key] = key === 'holdMinutes' || key === 'stayOffMinutes' || key === 'dimPercent' || key === 'dimSeconds' || key === 'handOnPercent' ? Number(value) : value;
+    else r[key] = key === 'holdMinutes' || key === 'stayOffMinutes' || key === 'dimPercent' || key === 'dimSeconds' || key === 'rampMinutes' || key === 'handOnPercent' ? Number(value) : value;
   }
   /** A new profile: blank, or (from = the place of an existing profile) a copy of that one. */
   function addProfile(config, i, from) {
@@ -330,6 +330,7 @@
     if (key === 'handOnPercent') return v === '' || (/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 100) ? '' : 'The level is a whole number from 1 to 100 (or empty).';
     if (key === 'holdMinutes') return v !== '' && isFinite(Number(v)) && Number(v) >= 0.5 && Number(v) <= 720 ? '' : 'Quiet time is from 0.5 to 720 minutes.';
     if (key === 'dimPercent') return /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 99 ? '' : 'Dim level is a whole number from 1 to 99.';
+    if (key === 'rampMinutes') return v === '' || (/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 60) ? '' : 'The change time is a whole number of minutes from 1 to 60 (or empty).';
     if (key === 'dimSeconds') return v !== '' && isFinite(Number(v)) && Number(v) >= 5 && Number(v) <= 300 ? '' : 'Dim time is from 5 to 300 seconds.';
     if (key === 'from' || key === 'to') return CLOCK.test(v) ? '' : 'Pick a time.';
     return '';

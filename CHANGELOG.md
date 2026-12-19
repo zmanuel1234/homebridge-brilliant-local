@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 - 2026-12-19
+
+- New rule option, **Change gradually** (Rules tab, a rule's *More options*; setting `rampMinutes`, 1 to 60, off unless set). Until now a light's brightness was chosen only when it switched on, so a light still on when the time line changed (50 % until 18:00, 70 % after) kept the old level until it went off. With this set, a light the rules switched on moves to the new line's brightness over that many minutes, a step about every half minute and never smaller than 2 %. The change never outlasts the new line (a short line gets a shorter, faster change), a light that switches on during it starts part-way through it, and it does not touch the quiet time: a light still goes off after its usual time without motion. A level you set yourself (Home's slider, the wall dimmer) is left alone for the rest of the change, a light you switched on by hand, a vacancy rule and a preview rule are never changed, and nothing happens unless the setting is used. It follows the line for the sensor that last saw motion.
+
 ## 0.2.14 - 2026-12-18
 
 - Rules tab polish after a review of the screens. Motion inputs: after adding or removing one the cursor goes back to the name box (and a screen reader hears what happened); removing an input a rule still uses asks "take it off those lines as well?" in plain words; messages are full sentences. Where you are: labels and an example, and clearing only one box of a saved place now says nothing changed yet. A line's name is shown on its card. The Recent motion table scrolls sideways on narrow screens. The unsaved-changes note stays at the top while you scroll, the tab panels can be reached with the keyboard, and the intro links to the section about Brilliant's own motion lighting.

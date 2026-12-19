@@ -1,0 +1,201 @@
+// Gradual change: when the time line that fits a sensor changes to one with another brightness, a light that is on
+// moves to the new brightness over the rule's minutes (never past the end of the new line), a light switched on
+// during the change starts part-way through it, and a level someone else set is left alone.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MotionRules, type LightRule, type Profile, type RulesEnv } from '../src/rules/engine.js';
+import { parseMotionRules } from '../src/rules/settings.js';
+
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await new Promise<void>((r) => setImmediate(r));
+};
+const SEC = 1000;
+const MIN = 60 * SEC;
+
+function fake(start = '2026-12-04T17:50:00Z') {
+  const clock = { ms: Date.parse(start) };
+  const lightState = { level: 0 };
+  const commands: string[] = [];
+  const steps: number[] = [];
+  const env: RulesEnv = {
+    now: () => clock.ms,
+    localMinutes: (ms) => Math.floor(ms / MIN) % 1440,
+    isDark: () => true,
+    turnOn: async (light, brightness) => {
+      lightState.level = brightness;
+      commands.push(`on ${light} ${brightness}`);
+    },
+    turnOff: async (light) => void commands.push(`off ${light}`),
+    readLevel: async () => lightState.level,
+    setLevel: async (_light, percent) => {
+      lightState.level = percent;
+      steps.push(percent);
+    },
+    sleep: async (ms) => void (clock.ms += ms),
+    log: { debug: () => {}, info: () => {}, warn: () => {} },
+  };
+  return { env, clock, commands, steps, lightState };
+}
+
+const line = (name: string, from: string, to: string, brightness: number): Profile => ({ name, sensors: [10], when: { kind: 'clock', from, to }, brightness });
+const rule = (over: Partial<LightRule> = {}): LightRule => ({
+  light: 1,
+  name: 'Hall',
+  mode: 'auto',
+  holdSeconds: 600,
+  offAfterManual: false,
+  rampMinutes: 10,
+  profiles: [line('Evening', '18:00', '23:00', 70), line('Day', '06:00', '18:00', 50)],
+  ...over,
+});
+
+/** Runs the clock forward in 30-second steps, motion every step so the light stays on. */
+async function run(f: ReturnType<typeof fake>, rules: MotionRules, minutes: number, motion = true): Promise<void> {
+  for (let i = 0; i < minutes * 2; i++) {
+    f.clock.ms += 30 * SEC;
+    if (motion) rules.onMotion(10);
+    rules.tick();
+    await flush();
+  }
+}
+
+test('a light that is on when the line changes brightens over the rule\'s minutes, in steps, and ends at the new level', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 50']);
+  await run(f, rules, 9); // 17:59:30
+  assert.deepEqual(f.steps, []);
+  await run(f, rules, 12); // to 18:11:30
+  assert.ok(f.steps.length >= 8, `several steps, got ${f.steps.join(',')}`);
+  assert.deepEqual([...f.steps].sort((a, b) => a - b), f.steps, 'only upwards');
+  assert.ok(f.steps[0] > 50 && f.steps[0] < 60);
+  assert.equal(f.steps[f.steps.length - 1], 70);
+  assert.equal(f.lightState.level, 70);
+});
+
+test('no gradual change without the setting, and none when both lines have the same brightness', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ rampMinutes: undefined })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await run(f, rules, 25);
+  assert.deepEqual(f.steps, []);
+  const g = fake();
+  const same = new MotionRules(g.env, [rule({ profiles: [line('Evening', '18:00', '23:00', 50), line('Day', '06:00', '18:00', 50)] })]);
+  same.onLightState(1, false);
+  same.onMotion(10);
+  await run(g, same, 25);
+  assert.deepEqual(g.steps, []);
+});
+
+test('it goes down as well as up', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ profiles: [line('Evening', '18:00', '23:00', 30), line('Day', '06:00', '18:00', 80)] })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await run(f, rules, 22);
+  assert.ok(f.steps.length >= 8);
+  assert.deepEqual([...f.steps].sort((a, b) => b - a), f.steps);
+  assert.equal(f.steps[f.steps.length - 1], 30);
+});
+
+test('a light switched on part-way through the change starts at the level the change has reached', async () => {
+  const f = fake('2026-12-04T18:05:00Z');
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 60']); // halfway between 50 and 70
+  const g = fake('2026-12-04T18:20:00Z');
+  const later = new MotionRules(g.env, [rule()]);
+  later.onLightState(1, false);
+  later.onMotion(10);
+  await flush();
+  assert.deepEqual(g.commands, ['on 1 70'], 'after the change it is just the new line');
+});
+
+test('the change never outlasts the new line: a short line gets a shorter, faster change', async () => {
+  const profiles = [line('Brief', '18:00', '18:04', 70), line('Day', '06:00', '18:00', 50), line('After', '18:04', '23:00', 70)];
+  const f = fake('2026-12-04T18:03:00Z');
+  const rules = new MotionRules(f.env, [rule({ rampMinutes: 30, profiles })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 65'], 'three quarters of the way through a 4-minute change, not 30');
+});
+
+test('a light switched off meanwhile stops the change', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await run(f, rules, 12);
+  const before = f.steps.length;
+  assert.ok(before > 0);
+  rules.onLightState(1, false);
+  await run(f, rules, 6, false);
+  assert.equal(f.steps.length, before);
+});
+
+test('a level someone else set (wall dimmer) is left alone for the rest of the change, and says so', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await run(f, rules, 9);
+  f.lightState.level = 20; // moved at the wall
+  await run(f, rules, 12);
+  assert.deepEqual(f.steps, []);
+  assert.equal(f.lightState.level, 20);
+  assert.ok(rules.status()[0].activity.some((a) => /left alone: the level was changed by someone else/.test(a)));
+});
+
+test('a level chosen in Home\'s slider during the change is left alone', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await run(f, rules, 11); // 18:01:30, change under way
+  rules.noteHomeLevel(1);
+  await run(f, rules, 4);
+  const stepsAfter = f.steps.length;
+  await run(f, rules, 8);
+  assert.equal(f.steps.length, stepsAfter);
+});
+
+test('a preview rule, a vacancy rule and a light switched on by hand are never changed gradually', async () => {
+  for (const over of [{ preview: true }, { mode: 'vacancy' as const }]) {
+    const f = fake();
+    const rules = new MotionRules(f.env, [rule(over)]);
+    rules.onLightState(1, false);
+    rules.onMotion(10);
+    await run(f, rules, 25);
+    assert.deepEqual(f.steps, [], JSON.stringify(over));
+  }
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ offAfterManual: true })]);
+  rules.onLightState(1, false);
+  rules.onLightState(1, true); // by hand
+  await run(f, rules, 25);
+  assert.deepEqual(f.steps, []);
+});
+
+test('rampMinutes in the settings: whole minutes from 1 to 60, else left out with a message', () => {
+  const errors: string[] = [];
+  const ok = parseMotionRules({ enabled: true, rules: [{ light: 'Hall', rampMinutes: 10, profiles: [{ sensors: [7] }] }] }, errors);
+  assert.equal(ok.rules[0]?.rampMinutes, 10);
+  assert.deepEqual(errors, []);
+  for (const bad of [0, 61, 2.5, 'x']) {
+    const e: string[] = [];
+    const s = parseMotionRules({ enabled: true, rules: [{ light: 'Hall', rampMinutes: bad, profiles: [{ sensors: [7] }] }] }, e);
+    assert.equal(s.rules[0]?.rampMinutes, undefined, String(bad));
+    assert.ok(e.some((m) => /rampMinutes/.test(m)), String(bad));
+  }
+  const e2: string[] = [];
+  const none = parseMotionRules({ enabled: true, rules: [{ light: 'Hall', profiles: [{ sensors: [7] }] }] }, e2);
+  assert.equal(none.rules[0]?.rampMinutes, undefined);
+  assert.deepEqual(e2, []);
+});

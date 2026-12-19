@@ -466,7 +466,7 @@ Settings: `motionRules.enabled` (off by default), `motionRules.latitude` / `long
 Switch a light on when a motion sensor sees someone, and off after a quiet time, all inside the
 plugin. In the settings, turn on **Motion rules** and add a rule per light: its
 sensors, when (always, sunset to sunrise, sunrise to sunset, or between two times), brightness, and the quiet time.
-Nothing happens until you do, and a light someone switched on by hand is left alone. Turn Brilliant's
+Nothing happens until you do, and a light someone switched on by hand is left alone. Optionally a light that is on when the time line changes moves to the new brightness gradually (a rule's *More options*). Turn Brilliant's
 own motion lighting off for those lights first. Start with one light. Rules you save take effect
 within a few seconds, without restarting the plugin (other settings still need a restart). What the rules promise, how
 sunset and sunrise are worked out, and what they can't do are in [docs/motion-rules.md](https://github.com/zmanuel1234/homebridge-brilliant-local/blob/main/docs/motion-rules.md).

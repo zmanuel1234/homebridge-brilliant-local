@@ -72,6 +72,13 @@ export interface LightRule {
   handOn?: { follow: boolean; percent?: number };
   /** Preview only: decides and says what it would do, but switches nothing. */
   preview?: boolean;
+  /**
+   * Gradual change: when the time line that fits a light's sensor changes (to a line with another brightness), a light the
+   * rules switched on moves to the new brightness over this many minutes (1 to 60) instead of keeping the old one. The ramp
+   * never outlasts the new line (it ends where that line ends or another takes over). Unset: no ramp, the brightness is
+   * chosen only when the light switches on.
+   */
+  rampMinutes?: number;
   /** Dim before off: when the quiet time is up, go to `percent` for `seconds` first (motion then brings the light back). Only for a light the rules switched on. */
   dim?: { percent: number; seconds: number };
   profiles: Profile[];
@@ -188,6 +195,10 @@ interface LightState {
   homeLevelAt: number;
   /** The switch-on (its gen) whose level is being read or set. */
   fixingLevel: number | null;
+  /** Gradual change: when a step was last tried, and until when it is left alone (someone else moved the level). */
+  rampAt: number;
+  rampOffUntil: number;
+  rampBusy: boolean;
 }
 
 /** How many decisions a light remembers for the page. */
@@ -195,6 +206,9 @@ const ACTIVITY_MAX = 8;
 
 /** A level Home's slider asked for this recently (ms) is the person's choice: a hand switch-on's level is then left alone. */
 const HOME_LEVEL_MS = 15_000;
+/** The longest gradual change a rule may ask for, in minutes, and how often a step is sent at most (ms). */
+export const MAX_RAMP_MINUTES = 60;
+const RAMP_EVERY_MS = 30_000;
 /** A light within this many percent of the wanted level is left as it is. */
 const LEVEL_CLOSE = 2;
 
@@ -290,6 +304,9 @@ export class MotionRules {
           testReal: false,
           homeLevelAt: 0,
           fixingLevel: null,
+          rampAt: 0,
+          rampOffUntil: 0,
+          rampBusy: false,
         };
         this.states.set(rule.light, state);
         if (old && wasPreview !== isPreview) this.note(state, `${this.clock(this.host.now())} ${isPreview ? 'now a preview: nothing is switched' : 'now live: it switches the light'}`);
@@ -378,8 +395,11 @@ export class MotionRules {
     if (now < state.retryAt) return "waiting to try again after the light didn't answer";
     const profile = rule.profiles.find((p) => p.sensors.includes(sensor) && this.profileActive(p, now));
     if (!profile) return 'no line of the rule fits this sensor at this time and day';
-    this.fire(this.command(rule, state, true, profile.brightness, `motion at ${this.sensorLabel(sensor)}, profile "${profile.name}"`));
-    return rule.preview === true ? `preview: would switch on at ${profile.brightness} % (line "${profile.name}")` : `switching on at ${profile.brightness} % (line "${profile.name}")`;
+    // Inside a gradual change, a light switched on now starts where the change has got to.
+    const ramp = this.rampAt(rule, sensor, now);
+    const level = ramp ? ramp.level : profile.brightness;
+    this.fire(this.command(rule, state, true, level, `motion at ${this.sensorLabel(sensor)}, profile "${profile.name}"${ramp ? ', part-way through its gradual change' : ''}`));
+    return rule.preview === true ? `preview: would switch on at ${level} % (line "${profile.name}")` : `switching on at ${level} % (line "${profile.name}")`;
   }
 
   /**
@@ -526,6 +546,7 @@ export class MotionRules {
       const mayTurnOff = state.origin === 'rule' || rule.mode === 'vacancy' || rule.offAfterManual;
       if (!mayTurnOff) continue;
       const quiet = now - Math.max(state.lastMotion, state.onSince);
+      if (quiet < hold && state.dimmedAt === null) this.rampStep(rule, state, now);
       if (state.dimmedAt !== null) {
         if (quiet < hold) {
           // Someone moved while it was dimmed: back to the brightness it had.
@@ -543,6 +564,101 @@ export class MotionRules {
         } else this.fire(this.command(rule, state, false, 100, `no motion for ${Math.round((hold / 60000) * 10) / 10} min`));
       }
     }
+  }
+
+  /** The first moment in (lo, hi] where `test` is true, given that it is false at `lo` and true at `hi`, to within about a second. */
+  private edge(lo: number, hi: number, test: (t: number) => boolean): number {
+    for (let i = 0; i < 7 && hi - lo > 500; i++) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (test(mid)) hi = mid;
+      else lo = mid;
+    }
+    return hi;
+  }
+
+  /** The first line of the rule that listens to this sensor and fits the time and day at `at`. */
+  private lineFor(rule: LightRule, sensor: number, at: number): Profile | undefined {
+    return rule.profiles.find((p) => p.sensors.includes(sensor) && this.profileActive(p, at));
+  }
+
+  /**
+   * Where a gradual change stands now for a light whose motion came from `sensor`: the level it should have, or null
+   * when there is none (no ramp set, the line fitting the sensor hasn't just changed, or the change is over). It works
+   * from the clock alone: it looks back (at most the ramp time) for the moment the line that fits changed, and ahead for
+   * where the new line ends, so the change never outlasts it. The step is one minute.
+   */
+  private rampAt(rule: LightRule, sensor: number | null, now: number): { level: number; from: number; to: number; start: number; end: number } | null {
+    const minutes = rule.rampMinutes;
+    if (sensor === null || minutes === undefined || !Number.isFinite(minutes) || minutes < 1) return null;
+    const n = Math.min(MAX_RAMP_MINUTES, Math.floor(minutes));
+    const cur = this.lineFor(rule, sensor, now);
+    if (!cur) return null;
+    let k = 1;
+    let prev: Profile | undefined;
+    for (; k <= n + 1; k++) {
+      prev = this.lineFor(rule, sensor, now - k * 60_000);
+      if (prev !== cur) break;
+    }
+    if (k > n + 1 || !prev || prev.brightness === cur.brightness) return null; // no recent change, or nothing to change
+    // The change lies between k minutes ago and k-1 minutes ago: find it to within a second (one change in that minute).
+    const start = this.edge(now - k * 60_000, now - (k - 1) * 60_000, (t) => this.lineFor(rule, sensor, t) === cur);
+    let end = start + n * 60_000;
+    for (let j = 1; j <= n; j++) {
+      if (this.lineFor(rule, sensor, start + j * 60_000) !== cur) {
+        end = this.edge(start + (j - 1) * 60_000, start + j * 60_000, (t) => this.lineFor(rule, sensor, t) !== cur);
+        break;
+      }
+    }
+    if (now >= end + RAMP_EVERY_MS) return null; // the last step still lands on the new level
+    const fraction = end > start ? Math.min(1, Math.max(0, (now - start) / (end - start))) : 1;
+    return { level: Math.round(prev.brightness + (cur.brightness - prev.brightness) * fraction), from: prev.brightness, to: cur.brightness, start, end };
+  }
+
+  /**
+   * One step of a gradual change for a light that is on (about every 30 seconds): reads the level, and when it is still
+   * the one the rules last set, moves it to where the change has got to. Someone else's change (the wall dimmer, a
+   * level chosen in Home) leaves the light alone for the rest of that change.
+   */
+  private rampStep(rule: LightRule, state: LightState, now: number): void {
+    if (rule.rampMinutes === undefined || rule.preview === true || rule.mode === 'vacancy' || state.origin !== 'rule' || state.level === null) return;
+    if (state.busy || state.rampBusy || now < state.rampOffUntil || now - state.rampAt < RAMP_EVERY_MS) return;
+    const read = this.host.readLevel;
+    const set = this.host.setLevel;
+    if (!read || !set) return;
+    const ramp = this.rampAt(rule, state.lastSensor, now);
+    if (!ramp) return;
+    if (state.level === ramp.level) return;
+    state.rampAt = now;
+    state.rampBusy = true;
+    const gen = state.gen;
+    void (async () => {
+      try {
+        if (state.homeLevelAt >= ramp.start) {
+          state.rampOffUntil = ramp.end;
+          this.note(state, `${this.clock(now)} gradual change left alone: a level was chosen in Home`);
+          return;
+        }
+        const have = await read.call(this.host, rule.light);
+        if (this.stopped || state.gen !== gen || state.on !== true || state.busy || this.states.get(rule.light) !== state || state.level === null) return;
+        if (Math.abs(have - state.level) > LEVEL_CLOSE) {
+          state.rampOffUntil = ramp.end;
+          this.note(state, `${this.clock(this.host.now())} gradual change left alone: the level was changed by someone else (now ${have} %)`);
+          return;
+        }
+        const want = this.rampAt(rule, state.lastSensor, this.host.now());
+        // Steps of less than 2 % are not worth a radio message, except the last one.
+        if (!want || want.level === state.level || (Math.abs(want.level - state.level) < 2 && want.level !== want.to)) return;
+        await set.call(this.host, rule.light, want.level);
+        if (state.gen !== gen || state.on !== true) return;
+        state.level = want.level;
+        this.note(state, `${this.clock(this.host.now())} gradual change: now ${want.level} % on the way from ${want.from} % to ${want.to} %`);
+        this.host.log.debug(`Motion rules: "${rule.name}" gradual change, now ${want.level} % (from ${want.from} % to ${want.to} %).`);
+      } catch (err) {
+        this.host.log.debug(`Motion rules: "${rule.name}" gradual change step failed: ${err instanceof Error ? err.message : 'no answer'}.`);
+      } finally {
+        state.rampBusy = false;
+      }
+    })();
   }
 
   /** A command runs on its own; if it ever fails in a way nobody planned for, that is logged, never thrown into the process. */

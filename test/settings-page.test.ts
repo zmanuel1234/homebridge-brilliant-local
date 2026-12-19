@@ -785,6 +785,11 @@ test('rules tab: its edits give settings the plugin accepts, keep everything els
   edits.setRuleField(c, 0, 'stayOffMinutes', '1.5');
   assert.equal(edits.checkField('stayOffMinutes', ''), '', 'empty is fine: no stay-off time');
   assert.notEqual(edits.checkField('stayOffMinutes', '0.1'), '');
+  edits.setRuleField(c, 0, 'rampMinutes', '10');
+  assert.equal(edits.checkField('rampMinutes', ''), '', 'empty is fine: no gradual change');
+  assert.equal(edits.checkField('rampMinutes', '60'), '');
+  assert.notEqual(edits.checkField('rampMinutes', '61'), '');
+  assert.notEqual(edits.checkField('rampMinutes', '2.5'), '');
   edits.addProfile(c, 0);
   edits.setProfileSensor(c, 0, 1, 'Hall motion', true);
   edits.setProfileField(c, 0, 0, 'holdMinutes', '20');
@@ -794,6 +799,7 @@ test('rules tab: its edits give settings the plugin accepts, keep everything els
   assert.equal(parsed.enabled, true);
   assert.equal(parsed.rules[0].holdMinutes, 2.5);
   assert.equal(parsed.rules[0].stayOffMinutes, 1.5);
+  assert.equal(parsed.rules[0].rampMinutes, 10);
   assert.equal(parsed.rules[0].profiles.length, 2);
   assert.deepEqual(parsed.rules[0].profiles[0].sensors, ['Entrance motion']);
   assert.equal(parsed.rules[0].profiles[0].brightness, 40);

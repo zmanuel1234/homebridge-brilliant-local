@@ -243,6 +243,13 @@
                     { "title": "Only switch on, never off", "enum": ["onOnly"] }
                   ]
                 },
+                "rampMinutes": {
+                  "title": "Change gradually over (minutes)",
+                  "description": "Empty: off. When the time line that fits changes to one with another brightness (for example 50 % until 18:00, then 70 %), a light the rules switched on moves to the new brightness over this many minutes (1 to 60), instead of keeping the old one until it goes off. It never outlasts the new line, a light switched on during the change starts part-way through it, and a level you change yourself (Home, the wall) is left alone.",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 60
+                },
                 "dimPercent": {
                   "title": "Dim before off: dim to (%)",
                   "description": "Empty: off. When the quiet time is up the light first dims to this brightness (1 to 99) for the seconds below, then goes off; motion brings it back. Only for a light the rules switched on.",
