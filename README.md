@@ -593,21 +593,23 @@ simulated hardware (`--fake-controller`, `--fake-bus`), so the tests run them fo
 
 ### Releases
 
-A **beta** (`1.2.3-beta.4`) is released automatically: when a pull request that sets such a version
-is merged to `main`, `.github/workflows/auto-prerelease.yml` creates its pre-release (tag `v` + the
-version, on the merged commit; it needs the version's section in `CHANGELOG.md`, or the run fails and
-nothing is released) and starts `publish.yml` for it. **Run workflow** on it does the same for the
-version on `main` now. Any other version (a stable one, a `-rc`) is released by hand, as the author's
-other plugins are: merge the version pull request, then create a GitHub
-release with tag `v` + the version in `package.json`, on `main`, with **Set as a pre-release**
-ticked exactly for a version with a `-`. Notes can be left empty; the workflow fills them from
-`CHANGELOG.md` (`## 1.2.3 - date`, an optional one-line summary, then bullets).
+Releases are automatic. A pull request that changes the package must bump the version in
+`package.json` and add that version's section to `CHANGELOG.md` (`## 1.2.3 - date`, an optional
+one-line summary, then bullets); the `version` check in CI fails the pull request otherwise
+(`.github/scripts/check-version-bump.sh`; changes only to tests, docs, markdown or `.github` need
+no bump). When the pull request is merged to `main`, `.github/workflows/auto-release.yml` creates the
+release for that version (tag `v` + the version, on the merged commit; a stable version a normal
+release, a `-beta.N` version a pre-release) and starts `publish.yml` for it. **Run workflow** on it does
+the same for the version on `main` now. Any other version name (a `-rc`) is released by hand on GitHub.
+Nothing is released when the version already has a release.
 
 `.github/workflows/publish.yml` (shared with the other plugins) runs `npm run release:check`,
 adds the package and its `SHA256SUMS` to the release, and publishes that package to npm with npm's
 trusted publishing: a pre-release to npm's `beta` tag (and also to `latest` while the package has no
 stable version), a stable version to `latest` (and then removes an older `beta`). **Run workflow** with a release's tag publishes a release that already
-exists.
+exists. Last, it checks that npm, the git tag and the GitHub release agree on the version (same
+package, right dist-tag, release not a draft, pre-release box right) and fails the run, naming what
+differs, if not (`.github/scripts/verify-published.sh`).
 
 ## Credits
 

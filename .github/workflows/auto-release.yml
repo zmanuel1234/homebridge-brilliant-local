@@ -1,0 +1,42 @@
+# After a merge to main whose package.json has a version with no GitHub release yet (a stable
+# 1.2.3 or a beta 1.2.3-beta.4), creates the release and starts publish.yml, so the version reaches
+# npm without a manual step. Any other version name is still released by hand on GitHub. "Run
+# workflow" does the same for the version on main now, e.g. when this workflow failed (a missing
+# CHANGELOG section). Nothing is released from a pull request: only a merge to main gets here.
+name: Release automatically
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-release-${{ github.sha }}   # one run per commit: a quick second merge must not cancel the first's run
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'   # "Run workflow" on another branch would release that branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # to create the release
+      actions: write    # to start publish.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /package.json
+            /CHANGELOG.md
+            /.github/scripts/auto-release.sh
+          sparse-checkout-cone-mode: false
+      - name: Create the release and start the publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/auto-release.sh

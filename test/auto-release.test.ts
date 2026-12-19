@@ -1,4 +1,4 @@
-// The script that releases a beta after a merge to main: only a "-beta.N" version without a release
+// The script that releases after a merge to main: only a stable or "-beta.N" version without a release
 // yet gets one, and only with a CHANGELOG section; the stand-in gh records what it was asked.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const script = resolve('.github/scripts/auto-prerelease.sh');
+const script = resolve('.github/scripts/auto-release.sh');
 
 function run(version: string, changelog: string, releaseExists = false, workflowFails = false) {
   const dir = mkdtempSync(join(tmpdir(), 'autorelease-'));
@@ -38,13 +38,29 @@ test('auto release: a new beta with a CHANGELOG section gets a pre-release on th
   ]);
 });
 
-test('auto release: a stable version, another pre-release name, or a dev version is left to the maintainer', () => {
-  for (const v of ['1.0.0', '1.0.0-rc.1', '1.2.3-dev-1', '0.2.0-beta']) {
+test('auto release: a stable version gets a normal release (not a pre-release), then the publish is started', () => {
+  const r = run('1.2.3', '# Changelog\n\n## 1.2.3 - 2026-12-01\n\n- a thing\n\n## 1.2.2 - d\n\n- older\n');
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(r.calls, [
+    'release view v1.2.3 --repo o/r',
+    'release create v1.2.3 --repo o/r --target abc123 --title v1.2.3 --notes ',
+    'workflow run publish.yml --repo o/r -f tag=v1.2.3',
+  ]);
+});
+
+test('auto release: another pre-release name, or a dev version, is left to the maintainer', () => {
+  for (const v of ['1.0.0-rc.1', '1.2.3-dev-1', '0.2.0-beta', '1.0', '1.0.0+build']) {
     const r = run(v, `## ${v} - d\n`);
     assert.equal(r.status, 0, `${v}: ${r.out}`);
     assert.deepEqual(r.calls, [], v);
-    assert.match(r.out, /not a beta/);
+    assert.match(r.out, /neither a stable version nor a beta/);
   }
+});
+
+test('auto release: a stable version without a CHANGELOG section is not released, and the run fails', () => {
+  const r = run('1.2.3', '## 1.2.2 - d\n\n- older\n');
+  assert.equal(r.status, 1);
+  assert.deepEqual(r.calls, ['release view v1.2.3 --repo o/r']);
 });
 
 test('auto release: a release that already exists is not made again', () => {
@@ -69,7 +85,7 @@ test('auto release: an empty CHANGELOG section, or a version that only matches w
   assert.equal(dots.status, 1);
 });
 
-test('auto release: when the pre-release was made but the publish could not be started, the run fails and says how to start it', () => {
+test('auto release: when the release was made but the publish could not be started, the run fails and says how to start it', () => {
   const r = run('1.2.3-beta.4', '## 1.2.3-beta.4 - d\n\n- a thing\n', false, true);
   assert.equal(r.status, 1);
   assert.match(r.out, /run publish.yml with tag=v1.2.3-beta.4/);
@@ -78,11 +94,11 @@ test('auto release: when the pre-release was made but the publish could not be s
 });
 
 test('auto release: the workflow checks out the script it runs, and releases only from main', () => {
-  const yml = readFileSync(resolve('.github/workflows/auto-prerelease.yml'), 'utf8');
+  const yml = readFileSync(resolve('.github/workflows/auto-release.yml'), 'utf8');
   // Non-cone sparse checkout: only the listed patterns exist in the work tree.
-  for (const path of ['/package.json', '/CHANGELOG.md', '/.github/scripts/auto-prerelease.sh']) assert.ok(yml.includes(`            ${path}\n`), path);
+  for (const path of ['/package.json', '/CHANGELOG.md', '/.github/scripts/auto-release.sh']) assert.ok(yml.includes(`            ${path}\n`), path);
   assert.match(yml, /sparse-checkout-cone-mode: false/);
-  assert.match(yml, /run: bash \.github\/scripts\/auto-prerelease\.sh/);
+  assert.match(yml, /run: bash \.github\/scripts\/auto-release\.sh/);
   assert.match(yml, /if: github\.ref == 'refs\/heads\/main'/);
-  assert.match(yml, /group: auto-prerelease-\$\{\{ github\.sha \}\}/);
+  assert.match(yml, /group: auto-release-\$\{\{ github\.sha \}\}/);
 });
