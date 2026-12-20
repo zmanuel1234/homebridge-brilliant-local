@@ -300,6 +300,7 @@
     var r = ruleAt(config, i);
     if (value === '' || value === null || value === undefined || ((key === 'handOnFollowsProfile' || key === 'rampHand') && value === false)) delete r[key];
     else r[key] = key === 'holdMinutes' || key === 'stayOffMinutes' || key === 'dimPercent' || key === 'dimSeconds' || key === 'rampMinutes' || key === 'handOnPercent' ? Number(value) : value;
+    if (key === 'rampMinutes' && (value === '' || value === null || value === undefined)) delete r.rampHand;
   }
   /** A new profile: blank, or (from = the place of an existing profile) a copy of that one. */
   function addProfile(config, i, from) {

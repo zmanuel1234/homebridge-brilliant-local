@@ -686,3 +686,49 @@ test('rampHand in the settings: only with a change time', () => {
   const none = parseMotionRules({ enabled: true, rules: [{ light: 'Hall', rampHand: true, profiles: [{ sensors: [7] }] }] }, errors);
   assert.equal(none.rules[0]?.rampHand, undefined);
 });
+
+test('rampHand: with a real, unaligned clock (a tick every 1.03 s) the change is smooth, never jumps back, and ends on the new level', async () => {
+  const f = fake('2026-12-04T17:50:00.123Z');
+  const rules = new MotionRules(f.env, [rule({ rampHand: true, holdSeconds: 43200 })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  f.lightState.level = 40; // dimmed at the wall before the change
+  const until = Date.parse('2026-12-04T18:13:00Z');
+  while (f.clock.ms < until) {
+    f.clock.ms += 1030;
+    rules.tick();
+    await flush();
+  }
+  assert.ok(f.steps.length >= 25, `many steps, got ${f.steps.length}`);
+  assert.deepEqual([...f.steps].sort((a, b) => a - b), f.steps, 'never back down');
+  assert.ok(f.steps.every((x, i) => i === 0 || x - f.steps[i - 1] <= 4), `no jumps: ${f.steps.join(',')}`);
+  assert.equal(f.lightState.level, 70);
+});
+
+test('rampHand: a light switched on by the rules part-way through the change carries on from the level it started at, with no jump', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  const rules = new MotionRules(f.env, [rule({ rampHand: true })]);
+  rules.onLightState(1, false);
+  await run(f, rules, 6, false); // 18:01, nothing on
+  rules.onMotion(10); // switched on part-way: starts where the change has got to
+  await flush();
+  const first = f.lightState.level;
+  assert.ok(first > 50 && first < 60, `part-way, got ${first}`);
+  await run(f, rules, 12);
+  assert.ok(f.steps.every((x) => x >= first), `no step below its start: ${f.steps.join(',')}`);
+  assert.ok(f.steps.every((x, i) => i === 0 || x - f.steps[i - 1] <= 3), `no jump: ${f.steps.join(',')}`);
+  assert.equal(f.lightState.level, 70);
+});
+
+test('rampHand: a change downwards from a hand-set level ends on the new line', async () => {
+  const f = fake('2026-12-04T22:50:00Z');
+  const rules = new MotionRules(f.env, [rule({ rampHand: true, holdSeconds: 43200, profiles: [line('Evening', '18:00', '23:00', 70), lateLine] })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  f.lightState.level = 90; // pushed up at the wall
+  await run(f, rules, 25, false);
+  assert.equal(f.lightState.level, 20);
+  assert.deepEqual([...f.steps].sort((a, b) => b - a), f.steps, 'only downwards');
+});

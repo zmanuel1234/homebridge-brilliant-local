@@ -214,9 +214,11 @@ interface LightState {
   rampBusy: boolean;
   /** When the change last worked out for this light ends (ms), until its last step has been sent: that step isn't held back by the pause between steps. */
   rampEndAt: number;
-  /** With `rampHand`: the change (its start) this light's own starting level was taken for, and that level. */
+  /** With `rampHand`: the change (its start, in whole minutes: a line changes on a minute) this light's own starting level was taken for, and that level. */
   handChange: number;
   handFrom: number;
+  /** How far along the change the light's own level was taken (0 to 1): the curve runs from there to the new level. */
+  handAt: number;
 }
 
 /** How many decisions a light remembers for the page. */
@@ -329,6 +331,7 @@ export class MotionRules {
           rampAt: 0,
           handChange: 0,
           handFrom: 0,
+          handAt: 0,
           rampDueAt: 0,
           flicker: null,
           rampLevel: null,
@@ -734,7 +737,7 @@ export class MotionRules {
       if (state.rampDueAt === 0) state.rampDueAt = now;
       if (now < state.rampDueAt + ((rule.light * 1237) % 5000)) return;
     }
-    if (known === ramp.level) {
+    if (known === ramp.level && (rule.rampHand !== true || ramp.level === ramp.to)) {
       if (ramp.level === ramp.to) state.rampEndAt = 0;
       return;
     }
@@ -771,8 +774,10 @@ export class MotionRules {
         if (this.stopped || state.gen !== gen || state.on !== true || state.busy || state.confirming || state.dimmedAt !== null || this.states.get(rule.light) !== state) return;
         // "Follow the line even if I set the level myself": at the first step of each change the light's own level is
         // taken as where it starts, and it then moves from there to the new line's level over the same minutes.
-        if (rule.rampHand === true && state.handChange !== ramp.start && Math.abs(have - ramp.to) > LEVEL_CLOSE) {
-          state.handChange = ramp.start;
+        const changeKey = Math.round(ramp.start / 60_000); // stable from step to step (the start itself is found to within a second)
+        if (rule.rampHand === true && state.handChange !== changeKey && Math.abs(have - ramp.to) > LEVEL_CLOSE) {
+          state.handChange = changeKey;
+          state.handAt = Math.min(1, ramp.fraction);
           state.handFrom = Math.max(1, have);
           if (state.origin === 'rule') state.level = have;
           else state.rampLevel = have;
@@ -802,8 +807,9 @@ export class MotionRules {
         }
         const wantRamp = this.rampAt(rule, state.lastSensor, this.host.now());
         // From the light's own starting level, on the same curve (the same percentage each step), ending on the new line's level.
-        const want = wantRamp && rule.rampHand === true && state.handChange === wantRamp.start
-          ? { ...wantRamp, from: Math.round(state.handFrom), level: wantRamp.fraction >= 1 ? wantRamp.to : Math.round(state.handFrom * Math.pow(Math.max(1, wantRamp.to) / state.handFrom, wantRamp.fraction)) }
+        const progress = wantRamp ? (state.handAt >= 1 ? 1 : Math.min(1, Math.max(0, (wantRamp.fraction - state.handAt) / (1 - state.handAt)))) : 0;
+        const want = wantRamp && rule.rampHand === true && state.handChange === Math.round(wantRamp.start / 60_000)
+          ? { ...wantRamp, from: Math.round(state.handFrom), level: progress >= 1 ? wantRamp.to : Math.round(state.handFrom * Math.pow(Math.max(1, wantRamp.to) / state.handFrom, progress)) }
           : wantRamp;
         if (!want || want.level === expectedNow) {
           if (state.origin !== 'rule') state.rampLevel = expectedNow;

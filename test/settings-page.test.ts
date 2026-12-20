@@ -804,6 +804,10 @@ test('rules tab: its edits give settings the plugin accepts, keep everything els
   assert.equal(parsed.rules[0].rampHand, true);
   edits.setRuleField(c, 0, 'rampHand', false);
   assert.equal(clean(c).settings.motionRules.rules[0].rampHand, undefined, 'unticked: the key is gone');
+  edits.setRuleField(c, 0, 'rampHand', true);
+  edits.setRuleField(c, 0, 'rampMinutes', '');
+  assert.equal('rampHand' in (c.motionRules as { rules: object[] }).rules[0], false, 'no change time: the tick box goes too');
+  edits.setRuleField(c, 0, 'rampMinutes', '10');
   assert.equal(parsed.rules[0].profiles.length, 2);
   assert.deepEqual(parsed.rules[0].profiles[0].sensors, ['Entrance motion']);
   assert.equal(parsed.rules[0].profiles[0].brightness, 40);

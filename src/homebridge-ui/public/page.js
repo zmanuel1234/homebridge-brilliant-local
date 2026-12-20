@@ -2004,6 +2004,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     ramp.value = r.rampMinutes === undefined ? '' : String(r.rampMinutes);
     const rampHand = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-rule-ramphand-' + i });
     rampHand.checked = r.rampHand === true;
+    rampHand.disabled = r.rampMinutes === undefined || r.rampMinutes === '';
     rampHand.addEventListener('change', () => mutate((c) => edits.setRuleField(c, i, 'rampHand', rampHand.checked)));
     const handFollow = el('input', { class: 'form-check-input', type: 'checkbox', id: 'bl-rule-handfollow-' + i });
     handFollow.checked = r.handOnFollowsProfile === true;
@@ -2022,7 +2023,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
         el('div', { class: 'small bl-muted', text: 'Counted from the moment you switch it off. Empty: it stays off until nobody has moved for the quiet time, and every motion starts that wait again.' })),
       vacancy ? null : el('div', { class: 'mb-2' },
         el('div', { class: 'd-flex flex-wrap align-items-start gap-2' }, el('span', { class: 'pt-1 small', text: 'When the time line changes, move a light that is on to the new brightness over' }), checkedField('', ramp, 'rampMinutes', (v) => mutate((c) => edits.setRuleField(c, i, 'rampMinutes', v))), el('span', { class: 'pt-1 small', text: 'minutes' })),
-        el('div', { class: 'small bl-muted', text: 'For example 50 % until 18:00 and 70 % after: a light that is on at 18:00 brightens slowly instead of keeping 50 % until it goes off. 1 to 60; empty: off. It stops where the new line ends, a light switched on during the change starts part-way through it, and a level you set yourself (Home, the wall) is left alone. It follows the line for the sensor that last saw motion.' }),
+        el('div', { class: 'small bl-muted', text: 'For example 50 % until 18:00 and 70 % after: a light that is on at 18:00 brightens slowly instead of keeping 50 % until it goes off. 1 to 60; empty: off. It stops where the new line ends, a light switched on during the change starts part-way through it, and a level you set yourself (Home, the wall) is left alone, unless the box below is ticked. It follows the line for the sensor that last saw motion.' }),
         el('div', { class: 'form-check mt-1' }, rampHand, el('label', { class: 'form-check-label small', for: 'bl-rule-ramphand-' + i, text: 'Also when I set the level myself: the light moves to the new line from wherever it is' })),
         el('div', { class: 'small bl-muted', text: 'Needs a change time above. A level you set during a change stops that change; between changes it stays as you set it.' })),
       vacancy ? null : el('div', { class: 'mb-2' },
