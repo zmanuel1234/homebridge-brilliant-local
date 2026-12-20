@@ -17,6 +17,8 @@
 export const MIN_HOLD_SECONDS = 30;
 /** The rules ask a light for its state at most this often (ms), when they act on a light they think is on. */
 export const READ_EVERY_MS = 30_000;
+/** A step of a gradual change asks the light whether it is on at most this often. */
+const RAMP_ASK_EVERY_MS = 60_000;
 export const MAX_HOLD_SECONDS = 12 * 3600;
 
 export type TimeWindow =
@@ -741,6 +743,22 @@ export class MotionRules {
           return;
         }
         const have = await read.call(this.host, rule.light); // read before every step: someone else's change is noticed, never overwritten
+        // A light the rules believe is on may really be off (its "off" message was lost), and a level set switches an off
+        // light on: about once a minute the light is asked whether it is on, and the step waits for a first "off" answer to be checked.
+        const ask = this.host.readLight;
+        if (ask && this.host.now() - state.lastRead >= RAMP_ASK_EVERY_MS && !state.reading) {
+          state.lastRead = this.host.now();
+          state.reading = true;
+          const id = ++state.readId;
+          try {
+            await ask.call(this.host, rule.light);
+          } catch {
+            // no answer: what the rules believe stays
+          } finally {
+            if (state.readId === id && !state.confirming) state.reading = false;
+          }
+          if (state.confirming) return; // an "off" answer is being checked: this step is skipped, the next one tries again
+        }
         // Switched off, dimmed, or commanded by the rules while the read was out: this step is no longer wanted (and a set
         // would switch an off light back on).
         if (this.stopped || state.gen !== gen || state.on !== true || state.busy || state.dimmedAt !== null || this.states.get(rule.light) !== state) return;
@@ -770,6 +788,13 @@ export class MotionRules {
         const want = this.rampAt(rule, state.lastSensor, this.host.now());
         if (!want || want.level === expectedNow) {
           if (state.origin !== 'rule') state.rampLevel = expectedNow;
+          return;
+        }
+        if (state.homeLevelAt >= ramp.start) {
+          // A level chosen in Home while the reads were out: never overwritten.
+          state.rampOffUntil = ramp.end + RAMP_GRACE_MS;
+          state.rampEndAt = 0;
+          this.note(state, `${this.clock(this.host.now())} gradual change left alone: a level was chosen in Home`);
           return;
         }
         await set.call(this.host, rule.light, want.level);
