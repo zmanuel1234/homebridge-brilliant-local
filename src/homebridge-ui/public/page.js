@@ -1079,6 +1079,22 @@
     }
     for (const r of shown) {
       const id = name + ':' + r.key;
+      if (r.toggle) {
+        // On or off: one button that changes it, and what it does.
+        const on = now[r.key] === 1;
+        const btn = el('button', { type: 'button', class: 'btn btn-sm btn-outline-primary', text: on ? 'Turn off' : 'Turn on' });
+        btn.disabled = selfBusy;
+        btn.addEventListener('click', () => {
+          selfClearSays(name);
+          void selfChange(name, r.key, on ? 0 : 1);
+        });
+        const say = selfSays.get(id);
+        body.append(el('tr', {}, el('td', { text: r.label }), el('td', { text: on ? 'on' : 'off' }),
+          el('td', {}, btn,
+            el('div', { class: 'small bl-muted', text: 'Off is Brilliant\'s default. On: the panel also reports its motion level (the scale of its "no motion below" and "motion above"), shown live as Motion level on the Details tab and written to the level log when "Log the motion sensors\' levels" is on. Turn it off when you are done tuning.' }),
+            say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null)));
+        continue;
+      }
       const input = el('input', { type: 'number', class: 'form-control form-control-sm', style: 'width: 6rem', min: String(r.min), max: String(r.max), step: '1' });
       input.value = selfEdits.has(id) ? selfEdits.get(id) : String(now[r.key]);
       input.disabled = selfBusy;
@@ -1199,8 +1215,8 @@
       const rows = [
         ['Motion sensor: no motion below', show(s.low)], ['Motion sensor: motion above', show(s.high)],
         ['Motion now', edits.motionNowText(p.motion, Date.now())], ['Last motion', edits.lastMotionText(p.motion, Date.now())],
-        ['Motion level (snapshot)', show(s.level)],
-        ['Motion level reporting on', show(s.levelOn)], ['Screen motion detection', show(s.screen)], ['Lights motion detection', show(s.lights)],
+        ['Motion level', edits.panelLevelText(p.motion, s, Date.now())],
+        ['Screen motion detection', show(s.screen)], ['Lights motion detection', show(s.lights)],
         ['Processor temperature', degrees(t.cpu)], ['Faceplate, coldest', degrees(t.faceplateMin)], ['Faceplate, hottest', degrees(t.faceplateMax)],
         ...(t.modules || []).map((m) => ['Module: ' + m.name, degrees(m.c)]),
       ];

@@ -32,6 +32,11 @@
       "max": 15,
       "label": "screen brightness"
     },
+    "motionLevelReporting": {
+      "min": 0,
+      "max": 1,
+      "label": "motion level reporting"
+    },
     "volume": {
       "min": 0,
       "max": 100,

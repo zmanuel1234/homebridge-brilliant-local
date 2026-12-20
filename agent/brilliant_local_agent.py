@@ -8,7 +8,9 @@ author's read-only probe confirmed on firmware v26.11.18.1), and to the plugin o
 
 Safety: it only ever sets "on" and "intensity" on this panel's own LIGHT loads
 (gangbox_peripheral_N). Every other peripheral and variable is refused. It also answers
-"details" (the panel's own motion thresholds and level, and its temperatures): a read. And, only
+"details" (the panel's own motion thresholds and level, and its temperatures): a read. "own_config": one
+setting of the panel itself (its motion thresholds, whether it reports its motion level, screen brightness,
+volumes), only within the ranges in OWN_CONFIG_KEYS. And, only
 when the plugin's "update the panels" option is on, "mesh_set": it tells the panel a switch light's
 new on/intensity, on the one mesh light ("ble_mesh") with that name whose variables the panel marks
 settable from outside; and "mesh_config": one setting of the panel's stored copy of a mesh switch (its
@@ -122,17 +124,24 @@ def lights_of(snapshot):
 
 
 def snapshot_from_device(device):
-    """The panel's loads and motion from a full device (as get_device returns it)."""
+    """The panel's loads and motion from a full device (as get_device returns it). `motionLevel` is the
+    motion sensor's level, on the same scale as its thresholds, only while the panel's own "motion level
+    reporting" (enable_pir_motion_score) is on: otherwise the panel doesn't update it, so it says nothing."""
     loads = []
     motion = None
+    motion_level = None
     for pid, p in sorted((device.peripherals or {}).items()):
         load = load_from_peripheral(pid, p)
         if load:
             loads.append(load)
         elif pid == 'faceplate_peripheral' and p.peripheral_type == MOTION_SENSOR:
-            m = (p.variables or {}).get('movement_detected')
+            variables = p.variables or {}
+            m = variables.get('movement_detected')
             motion = None if m is None else m.value == '1'
-    return {'loads': loads, 'motion': motion}
+            on = variables.get('enable_pir_motion_score')
+            if on is not None and str(on.value) == '1':
+                motion_level = _number(variables.get('pir_motion_score'), 0, 100000)
+    return {'loads': loads, 'motion': motion, 'motionLevel': motion_level}
 
 
 def _number(x, low=-1000.0, high=100000.0):
@@ -603,6 +612,8 @@ def check_mesh_config(name, key, value):
 OWN_CONFIG_KEYS = {
     'motionLow': ('faceplate_peripheral', 'pir_motion_detection_low_threshold', 0, 255),
     'motionHigh': ('faceplate_peripheral', 'pir_motion_detection_high_threshold', 0, 255),
+    # Whether the panel reports its motion level (pir_motion_score): 0 off (Brilliant's default), 1 on.
+    'motionScore': ('faceplate_peripheral', 'enable_pir_motion_score', 0, 1),
     'brightness': ('hardware_peripheral', 'screen_brightness', 1, 15),
     'mediaVolume': ('hardware_peripheral', 'output_volume', 0, 100),
     'alertVolume': ('hardware_peripheral', 'alert_volume', 0, 100),
@@ -685,7 +696,7 @@ class RealBus:
 
     def __init__(self):
         self.on_change = lambda snapshot: None
-        self.snapshot = {'loads': [], 'motion': None}
+        self.snapshot = {'loads': [], 'motion': None, 'motionLevel': None}
         self.panel = ''
         self.connected = False
         self.last_push = time.monotonic()
@@ -1127,6 +1138,7 @@ class FakeBus:
                 {'id': 'gangbox_peripheral_2', 'name': 'Test Outlet', 'kind': 'always_on', 'on': None, 'level': None, 'max': 1000, 'dimmable': False, 'online': True},
             ],
             'motion': False,
+            'motionLevel': None,
         }
         self.writes = []
         self.mesh_writes = []
@@ -1201,6 +1213,8 @@ class FakeBus:
         changed = json.loads(json.dumps(self.snapshot))
         if 'motion' in change:
             changed['motion'] = change['motion']
+        if 'motionLevel' in change:
+            changed['motionLevel'] = change['motionLevel']
         for load in changed['loads']:
             if load['id'] == change.get('load'):
                 for k in ('on', 'level', 'online'):
@@ -1302,7 +1316,8 @@ class Agent:
         bus.on_change = self.changed
 
     def state_body(self):
-        return {'ev': 'state', 'panel': self.bus.panel, 'loads': self.bus.snapshot['loads'], 'motion': self.bus.snapshot['motion']}
+        return {'ev': 'state', 'panel': self.bus.panel, 'loads': self.bus.snapshot['loads'], 'motion': self.bus.snapshot['motion'],
+                'motionLevel': self.bus.snapshot.get('motionLevel')}
 
     def changed(self, snapshot):
         body = self.state_body()

@@ -21,6 +21,8 @@ export const RANGES = {
   dimMax: { min: 0, max: 1000, label: 'highest dim level' },
   /** A panel's screen brightness. */
   screenBrightness: { min: 1, max: 15, label: 'screen brightness' },
+  /** Whether a panel reports its motion sensor's level (its own "enable_pir_motion_score"): 0 off, Brilliant's default; 1 on. */
+  motionLevelReporting: { min: 0, max: 1, label: 'motion level reporting' },
   /** A panel's media and alert volume. */
   volume: { min: 0, max: 100, label: 'volume' },
   /** Motion filtering experiments (Tuning tab). */

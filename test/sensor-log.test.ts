@@ -218,4 +218,23 @@ test('sensor log: names with commas or quotes stay one field; time has the offse
   assert.match(bad.warnings[0], /couldn't write the sensor level log/);
 });
 
+test("sensor log: a panel's own motion sensor gets rows from what it pushes, marked as a panel; nothing is read for it", async () => {
+  const { mesh, sl, file } = setup();
+  mesh.addSwitch(52);
+  const sent = mesh.sent.length;
+  sl.panelRow('Living Room Panel Motion', 'motion', 72, 20, 60);
+  sl.panelRow('Living Room Panel Motion', 'level', 89, 20, 60);
+  sl.panelRow('Living Room Panel Motion', 'cleared', null, null, null);
+  sl.stop();
+  const r = rows(file).filter((x) => x.address === 'panel');
+  assert.deepEqual(r.map((x) => [x.switch, x.event, x.level, x.low, x.high, x.signal, x.why]), [
+    ['Living Room Panel Motion', 'motion', '72', '20', '60', '', ''],
+    ['Living Room Panel Motion', 'level', '89', '20', '60', '', 'pushed'],
+    ['Living Room Panel Motion', 'cleared', '', '', '', '', ''],
+  ]);
+  assert.equal(mesh.sent.length, sent, 'nothing sent on the mesh for a panel');
+  sl.panelRow('Living Room Panel Motion', 'level', 5, 20, 60);
+  assert.equal(rows(file).filter((x) => x.address === 'panel').length, 3, 'nothing after stop()');
+});
+
 const MERGE_PAUSE = 2;

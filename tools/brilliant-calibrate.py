@@ -73,13 +73,18 @@ def fmt(v):
     return '-' if v is None else ('%g' % v)
 
 
+# Levels that belong to a motion event: read by the plugin after a motion message ("motion"), heard as a
+# panel's answer ("heard"), or pushed by a panel's own motion sensor while its level reporting is on ("pushed").
+EVENT_LEVELS = ('motion', 'heard', 'pushed')
+
+
 def events_of(rows):
     """[(start, end or None, [levels read during it], signal list)] from one switch's rows in time order."""
     events, cur = [], None
     for r in rows:
         t, e = r['_t'], r['event']
         before = cur['last'] if cur is not None else None  # the event's last row before this one
-        if cur is not None and e in ('cleared', 'motion', 'level') and (e != 'level' or r['why'] in ('motion', 'heard')):
+        if cur is not None and e in ('cleared', 'motion', 'level') and (e != 'level' or r['why'] in EVENT_LEVELS):
             cur['last'] = t
         if e == 'motion':
             # a new event unless it continues one: moved again soon after it cleared, or while it was
@@ -96,7 +101,7 @@ def events_of(rows):
                 cur['signals'].append(s)
         elif e == 'cleared' and cur is not None and cur['end'] is None:
             cur['end'] = t
-        elif e == 'level' and cur is not None and r['why'] in ('motion', 'heard'):
+        elif e == 'level' and cur is not None and r['why'] in EVENT_LEVELS:
             if cur['end'] is None or (t - cur['end']).total_seconds() <= AFTER_CLEAR:
                 v = num(r['level'])
                 if v is not None:
