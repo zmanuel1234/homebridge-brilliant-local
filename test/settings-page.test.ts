@@ -270,6 +270,8 @@ interface Edits {
   setPanelLightHidden(c: Config, host: string, light: string, hidden: boolean, id?: string): void;
   setPanelMotion(c: Config, host: string, on: boolean): void;
   detailsSummary(d: unknown): { text: string; missing: string[] };
+  motionNowText(m: unknown, now: number): string;
+  lastMotionText(m: unknown, now: number): string;
   setRulesEnabled(c: Config, on: boolean): void;
   addRule(c: Config, light: string): void;
   removeRule(c: Config, i: number): void;
@@ -1070,4 +1072,16 @@ test('rules tab: the card explains a gradual change, with and without "also when
   assert.match(page, /A level you set yourself \(Home, the wall dimmer\) is left alone for that change; a light you switched on yourself follows only if it is still at the old line/);
   assert.match(page, /from whatever level it has, including a level you set yourself or a light you switched on yourself/);
   assert.match(page, /between changes your level stays, and the next change takes it along again/);
+});
+
+test("page edits: a panel's motion now and last motion read in words", () => {
+  const now = Date.parse('2026-12-20T10:10:00.000Z');
+  const iso = (ms: number) => new Date(now - ms).toISOString();
+  assert.equal(edits.motionNowText(undefined, now), 'not seen yet');
+  assert.match(edits.motionNowText({ now: null, since: null, last: null }, now), /^not reported/);
+  assert.equal(edits.motionNowText({ now: true, since: iso(12_000), last: iso(12_000) }, now), 'yes, for 12 s');
+  assert.equal(edits.motionNowText({ now: false, since: iso(5 * 60_000), last: iso(5 * 60_000) }, now), 'no, for 5 min');
+  assert.equal(edits.lastMotionText({ now: true, since: iso(1000), last: iso(1000) }, now), 'now');
+  assert.equal(edits.lastMotionText({ now: false, since: iso(1000), last: null }, now), 'none seen since the plugin started');
+  assert.match(edits.lastMotionText({ now: false, since: iso(3_600_000 * 2), last: iso(3_600_000 * 2) }, now), /^2 h ago \(/);
 });

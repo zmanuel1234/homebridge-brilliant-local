@@ -488,7 +488,10 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       this.log.info(`[${panel.name}] Connected to the panel agent.`);
       this.details?.onPanelUp();
     });
-    client.on('down', () => this.panelMotionLast.set(panel.id, null));
+    client.on('down', () => {
+      this.panelMotionLast.set(panel.id, null);
+      this.details?.onPanelMotion(panel.name, null);
+    });
     client.on('down', (reason) => this.log.warn(`[${panel.name}] Not connected to the panel agent (${reason}); its lights show as not responding until it's back.`));
     client.on('state', (state) => this.panelState(panel, client, state));
     client.start();
@@ -501,6 +504,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   }
 
   private panelState(panel: PanelSettings, client: PanelClient, state: PanelState): void {
+    this.details?.onPanelMotion(panel.name, state.motion);
     const present = new Set<string>();
     const added: PlatformAccessory[] = [];
     const hidden: PlatformAccessory[] = [];

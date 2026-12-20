@@ -223,3 +223,22 @@ test('details: a panels-only refresh that read the same values does not rewrite 
   details.stop();
   assert.equal(statSync(join(dir, DETAILS_FILE)).mtimeMs, first, 'nothing changed, nothing written');
 });
+
+test("details: a panel's live motion is kept (now, since, last) and written to the file, at most every few seconds", async () => {
+  let t = Date.parse('2026-12-20T10:00:00.000Z');
+  const { details, dir, state } = setup();
+  const timed = new DeviceDetails({ dir, panels: () => [{ name: 'Hall', client: { isUp: true, details: async () => PANEL } }], switches: [], client: null, isUp: () => false, log: { info() {}, warn() {}, debug() {} }, now: () => t, panelDelayMs: 10 });
+  void details;
+  timed.onPanelMotion('Hall', true); // before the first read: kept, and put in by the read
+  timed.start();
+  timed.onPanelUp();
+  await until(() => existsSync(join(dir, DETAILS_FILE)) && state().panels.length === 1);
+  assert.deepEqual(state().panels[0].motion, { now: true, since: '2026-12-20T10:00:00.000Z', last: '2026-12-20T10:00:00.000Z' });
+  t += 30_000;
+  timed.onPanelMotion('Hall', false);
+  t += 60_000;
+  timed.onPanelMotion('Hall', null); // the panel went away: no answer, but the last motion stays known
+  await until(() => state().panels[0].motion?.now === null, 7000);
+  assert.deepEqual(state().panels[0].motion, { now: null, since: '2026-12-20T10:01:30.000Z', last: '2026-12-20T10:00:30.000Z' });
+  timed.stop();
+});

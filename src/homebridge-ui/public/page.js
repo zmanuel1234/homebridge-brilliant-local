@@ -1193,7 +1193,9 @@
       const s = d.sensor;
       const t = d.temps;
       const rows = [
-        ['Motion sensor: no motion below', show(s.low)], ['Motion sensor: motion above', show(s.high)], ['Motion level (snapshot)', show(s.level)],
+        ['Motion sensor: no motion below', show(s.low)], ['Motion sensor: motion above', show(s.high)],
+        ['Motion now', edits.motionNowText(p.motion, Date.now())], ['Last motion', edits.lastMotionText(p.motion, Date.now())],
+        ['Motion level (snapshot)', show(s.level)],
         ['Motion level reporting on', show(s.levelOn)], ['Screen motion detection', show(s.screen)], ['Lights motion detection', show(s.lights)],
         ['Processor temperature', degrees(t.cpu)], ['Faceplate, coldest', degrees(t.faceplateMin)], ['Faceplate, hottest', degrees(t.faceplateMax)],
         ...(t.modules || []).map((m) => ['Module: ' + m.name, degrees(m.c)]),

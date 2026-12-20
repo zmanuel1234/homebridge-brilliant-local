@@ -25,6 +25,15 @@ export interface PanelDetailEntry {
   read: string | null;
   error?: string;
   details?: PanelDetails;
+  /** The panel's motion sensor as the plugin has seen it live (what the panel pushes), not as of the read above. */
+  motion?: PanelMotionInfo;
+}
+
+/** now: motion at this moment (null: the panel doesn't report it, or isn't connected); since: when that last changed; last: when motion was last seen (a start or an end), null if not since the plugin started. Times are ISO. */
+export interface PanelMotionInfo {
+  now: boolean | null;
+  since: string | null;
+  last: string | null;
 }
 
 /** What the page shows of a switch, read over the mesh (all reads; nothing here is ever written). */
@@ -136,6 +145,36 @@ export class DeviceDetails {
     return this.state.panels.filter((p) => !p.error);
   }
 
+  private readonly motions = new Map<string, { now: boolean | null; since: number | null; last: number | null }>();
+  private motionTimer: NodeJS.Timeout | undefined;
+
+  private motionOf(name: string): PanelMotionInfo | undefined {
+    const m = this.motions.get(name);
+    if (!m) return undefined;
+    const at = (t: number | null) => (t === null ? null : new Date(t).toISOString());
+    return { now: m.now, since: at(m.since), last: at(m.last) };
+  }
+
+  /** What a panel's motion sensor says now (null: not reported, or the panel went away). Called as the panel pushes it; the Details tab shows it. */
+  onPanelMotion(name: string, motion: boolean | null): void {
+    if (this.stopped) return;
+    const was = this.motions.get(name);
+    if (was && was.now === motion) return;
+    const t = this.now();
+    // A start and an end both count as "seen" (the end is the last moment there was motion).
+    this.motions.set(name, { now: motion, since: t, last: motion === null ? (was?.last ?? null) : t });
+    const entry = this.state.panels.find((e) => e.name === name);
+    if (!entry) return; // before the first read: the read picks it up
+    entry.motion = this.motionOf(name);
+    // Motion comes and goes all day: written at most once every 5 s (the SD card), by the last value.
+    if (this.motionTimer) return;
+    this.motionTimer = setTimeout(() => {
+      this.motionTimer = undefined;
+      this.save();
+    }, 5000);
+    this.motionTimer.unref();
+  }
+
   /** What the last run left, for the switches still there (as of when they were read). */
   private load(): DetailsState {
     const before = new Map<number, Record<string, unknown>>();
@@ -212,7 +251,7 @@ export class DeviceDetails {
   stop(): void {
     this.stopped = true;
     for (const t of [this.timer, this.panelTimer]) if (t) clearInterval(t);
-    for (const t of [this.startTimer, this.panelSoon]) if (t) clearTimeout(t);
+    for (const t of [this.startTimer, this.panelSoon, this.motionTimer]) if (t) clearTimeout(t);
   }
 
   /** The mesh radio is up: read the switches once, after the first polls have gone by. */
@@ -272,11 +311,11 @@ export class DeviceDetails {
       const before = this.state.panels.find((e) => e.name === p.name);
       try {
         const details = await p.client.details();
-        entries.push({ name: p.name, read: this.iso(), details });
+        entries.push({ name: p.name, read: this.iso(), details, motion: this.motionOf(p.name) });
       } catch (err) {
         failed++;
         // Keep the last reading, with the reason this one failed.
-        entries.push({ ...(before ?? { name: p.name, read: null }), error: (err as Error).message });
+        entries.push({ ...(before ?? { name: p.name, read: null }), error: (err as Error).message, motion: this.motionOf(p.name) });
       }
     }
     this.state.panels = entries;
