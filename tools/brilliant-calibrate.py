@@ -28,6 +28,7 @@ The "level" is the switch's property 0x0b, taken to be its motion level. Nothing
 changed, and this only reads the file. Python 3.9 or later, standard library only.
 """
 import argparse
+import bisect
 import csv
 import os
 import statistics
@@ -83,6 +84,7 @@ def fmt(v):
 EVENT_LEVELS = ('motion', 'heard', 'pushed')
 NEAR_MISSES_SHOWN = 5
 LONE_SHOWN = 5
+LOG_GAP = 15 * 60.0  # seconds with no row at all in the log: the plugin wasn't logging (a restart, or it was off)
 
 
 def events_of(rows):
@@ -146,36 +148,57 @@ def is_panel(mine):
     return any(r.get('address') == 'panel' for r in mine)
 
 
-def pushed_at_rest(mine, events, until):
+def subtract(pieces, busy):
+    """`pieces` [(start, end, level)] with the times in `busy` [(start, end)] taken out; both in any order."""
+    merged = []
+    for bs, be in sorted(busy):
+        if merged and bs <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], be)
+        else:
+            merged.append([bs, be])
+    begins = [b[0] for b in merged]
+    out = []
+    for s, e, v in pieces:
+        i = max(bisect.bisect_right(begins, s) - 1, 0)
+        cur = s
+        while i < len(merged) and merged[i][0] < e:
+            bs, be = merged[i]
+            if be > cur:
+                if bs > cur:
+                    out.append((cur, bs, v))
+                cur = max(cur, be)
+            i += 1
+        if cur < e:
+            out.append((cur, e, v))
+    return out
+
+
+def pushed_at_rest(mine, events, until, gaps=()):
     """A panel's level over time outside its motion events: [(start, end, level)], each pushed level holding until the
-    next one (or `until`), with the events (and the few seconds after each) taken out."""
+    next one (or `until`), with the events (and the few seconds around each) and the gaps in the log taken out."""
     pushed = [r for r in mine if r['event'] == 'level' and r['why'] == 'pushed' and num(r['level']) is not None]
     # A panel pushes its level a moment before it reports motion: those seconds belong to the event, not to rest.
-    busy = [(s - timedelta(seconds=AFTER_CLEAR), e + timedelta(seconds=AFTER_CLEAR)) for s, e in (event_span(ev) for ev in events)]
+    pad = timedelta(seconds=AFTER_CLEAR)
+    busy = [(s - pad, e + pad) for s, e in (event_span(ev) for ev in events)] + list(gaps)
     pieces = []
     for i, r in enumerate(pushed):
         # A level from an event whose end was never heard (the panel went away during it) says nothing about later.
         ev = r.get('_in_event')
         if ev and ev['end'] is None:
             continue
-        start = r['_t']
         end = pushed[i + 1]['_t'] if i + 1 < len(pushed) else until
-        if end <= start:
-            continue
-        segs = [(start, end)]
-        for bs, be in busy:
-            nxt = []
-            for s, e in segs:
-                if be <= s or bs >= e:
-                    nxt.append((s, e))
-                    continue
-                if s < bs:
-                    nxt.append((s, bs))
-                if be < e:
-                    nxt.append((be, e))
-            segs = nxt
-        pieces.extend((s, e, num(r['level'])) for s, e in segs)
-    return pieces
+        if end > r['_t']:
+            pieces.append((r['_t'], end, num(r['level'])))
+    return subtract(pieces, busy)
+
+
+def log_gaps(rows):
+    """[(start, end)]: stretches with no row at all in the log, when the plugin wasn't logging."""
+    out = []
+    for a, b in zip(rows, rows[1:]):
+        if (b['_t'] - a['_t']).total_seconds() > LOG_GAP:
+            out.append((a['_t'], b['_t']))
+    return out
 
 
 def weighted_median(pieces):
@@ -191,30 +214,33 @@ def weighted_median(pieces):
 def rest_pushed(mine):
     """A panel's pushed level rows at rest, with motion rows between them (as None): not in an event, and not the level
     it pushed a moment before reporting motion (that is the motion's rise)."""
-    starts = [r['_t'] for r in mine if r['event'] == 'motion']
+    starts = sorted(r['_t'] for r in mine if r['event'] == 'motion')
     lead = timedelta(seconds=AFTER_CLEAR)
     out = []
     for r in mine:
         if r['event'] == 'motion':
             out.append(None)
-        elif (r['event'] == 'level' and r['why'] == 'pushed' and not r.get('_in_event') and num(r['level']) is not None
-              and not any(timedelta(0) <= t - r['_t'] <= lead for t in starts)):
+        elif r['event'] == 'level' and r['why'] == 'pushed' and not r.get('_in_event') and num(r['level']) is not None:
+            i = bisect.bisect_left(starts, r['_t'])
+            if i < len(starts) and starts[i] - r['_t'] <= lead:
+                continue  # pushed a moment before a motion: that motion's rise
             out.append(r)
     return out
 
 
-def near_misses(mine, low, high):
+def near_misses(rest, low):
     """Rises of a panel's pushed level at rest above its threshold for no motion, without a motion: [(time of the
-    peak, peak)]. Consecutive levels above it are one rise."""
+    peak, peak)]. Consecutive levels above it are one rise. One that went past the threshold for motion too is the
+    strongest sign of a motion the panel didn't report."""
     out, cur = [], None
-    for r in rest_pushed(mine):
+    for r in rest:
         if r is None:
             cur = None
             continue
         v = num(r['level'])
         if v is None:
             continue
-        if low is not None and v > low and (high is None or v < high):
+        if low is not None and v > low:
             if cur is None:
                 cur = [r['_t'], v]
                 out.append(cur)
@@ -231,28 +257,33 @@ def hours(seconds):
     return '%.0f min' % (seconds / 60) if seconds >= 60 else '%.0f s' % seconds
 
 
-def panel_lines(mine, events, until, low, high):
+def panel_lines(mine, events, until, low, high, gaps=()):
     """The extra lines for a panel's own sensor, whose level comes only when it changes."""
     lines = []
-    pieces = pushed_at_rest(mine, events, until)
+    rest = rest_pushed(mine)
+    pieces = pushed_at_rest(mine, events, until, gaps)
     total = sum((e - s).total_seconds() for s, e, _v in pieces)
     if pieces and total > 0:
         def at(cond):
             share = 100.0 * sum((e - s).total_seconds() for s, e, v in pieces if cond(v)) / total
             return '<1%' if 0 < share < 0.5 else '%.0f%%' % share
         # the highest of every level pushed at rest, also one that lasted no time at all
-        top = max([v for _s, _e, v in pieces] + [num(r['level']) for r in rest_pushed(mine) if r is not None])
+        top = max([v for _s, _e, v in pieces] + [num(r['level']) for r in rest if r is not None])
         extra = '' if low is None else ', above its threshold for no motion (%s) for %s' % (fmt(low), at(lambda v: v > low))
-        lines.append('  at rest, by time (%s of pushed levels): at 0 for %s, typical %s%s, highest %s%s' % (
+        lines.append('  at rest (over %s, each level weighed by how long it held): at 0 for %s, typical %s%s, highest %s%s' % (
             hours(total), at(lambda v: v == 0), fmt(weighted_median(pieces)), extra, fmt(top),
             '' if high is None else (' (%s below the threshold for motion)' % fmt(high - top) if top < high else ' (at or above the threshold for motion)')))
     else:
-        lines.append('  at rest, by time: no levels pushed yet (is its Motion level reporting on?)')
-    misses = near_misses(mine, low, high)
+        lines.append('  at rest: no levels pushed yet (is its Motion level reporting on?)')
+    misses = near_misses(rest, low)
     if low is not None:
         if misses:
-            shown = ', '.join('%s %s' % (t.strftime('%m-%d %H:%M:%S'), fmt(v)) for t, v in sorted(misses, key=lambda m: -m[1])[:NEAR_MISSES_SHOWN])
+            above = [m for m in misses if high is not None and m[1] >= high]
+            shown = ', '.join('%s %s%s' % (t.strftime('%m-%d %H:%M:%S'), fmt(v), '!' if high is not None and v >= high else '')
+                              for t, v in sorted(misses, key=lambda m: -m[1])[:NEAR_MISSES_SHOWN])
             lines.append('  near misses (rose above %s at rest, no motion): %d, highest first: %s' % (fmt(low), len(misses), shown))
+            if above:
+                lines.append('    ! %d went past the threshold for motion (%s) without the panel reporting motion' % (len(above), fmt(high)))
         else:
             lines.append('  near misses (rose above %s at rest, no motion): none' % fmt(low))
     at_m = [ev['at_motion'] for ev in events if ev['at_motion'] is not None]
@@ -263,7 +294,7 @@ def panel_lines(mine, events, until, low, high):
     return lines
 
 
-def report_sensor(name, mine, until, show):
+def report_sensor(name, mine, until, show, gaps=()):
     print('\n%s' % name)
     changes = threshold_changes(mine)
     for t, lo, hi in changes:
@@ -276,7 +307,7 @@ def report_sensor(name, mine, until, show):
                  and num(r['level']) is not None]
     rest = [num(r['level']) for r in rest_rows]
     if panel:
-        for line in panel_lines(mine, events, until, low, high):
+        for line in panel_lines(mine, events, until, low, high, gaps):
             print(line)
     elif rest:
         # each reading against the threshold for motion in force when it was taken
@@ -340,43 +371,38 @@ def find_sensor(names, wanted):
 
 
 def group_report(members, events, within, show):
-    """Sensors in one place: which events the others confirmed. `events`: sensor -> its events."""
+    """Sensors in one place: which events the others saw too. `events`: sensor -> its events. Two events (of any two
+    sensors) go together when they overlap in time, with `within` seconds of slack at each end; a moment is a set of
+    events joined that way, so a sensor still in motion from earlier has seen a later start."""
     print('\nGroup: %s' % ', '.join(members))
     if len(members) < 2:
         print('  a group needs at least two sensors')
         return
     pad = timedelta(seconds=within)
-    # Moments: events of the group starting within `within` of the first one in it.
-    starts = sorted((ev['start'], m, ev) for m in members for ev in events.get(m, []))
+    every = sorted(((event_span(ev), m, ev) for m in members for ev in events.get(m, [])), key=lambda x: x[0][0])
+    # Moments: events chained by overlap (sorted by start, each joins the moment if it starts before its end + slack).
     moments = []
-    for t, m, ev in starts:
-        if moments and (t - moments[-1]['t']) <= pad:
-            moments[-1]['started'].setdefault(m, ev)
+    for (s, e), m, ev in every:
+        if moments and s - pad <= moments[-1]['end']:
+            mo = moments[-1]
+            mo['end'] = max(mo['end'], e + pad)
         else:
-            moments.append({'t': t, 'started': {m: ev}})
+            mo = {'end': e + pad, 'items': []}
+            moments.append(mo)
+        mo['items'].append((m, ev))
     lone = {m: [] for m in members}
     missed = {m: 0 for m in members}
     sizes = {}
     for mo in moments:
-        seen = set(mo['started'])
-        # A sensor already in motion (an event going on) also saw this person.
-        for m in members:
-            if m in seen:
-                continue
-            for ev in events.get(m, []):
-                s, e = event_span(ev)
-                if s - pad <= mo['t'] <= e + pad:
-                    seen.add(m)
-                    break
+        seen = {m for m, _ev in mo['items']}
         sizes[len(seen)] = sizes.get(len(seen), 0) + 1
         if len(seen) == 1:
-            (m,) = seen
-            lone[m].append(mo['started'][m])
-        elif len(members) >= 3 and len(seen) >= 2:
+            lone[next(iter(seen))].extend(ev for _m, ev in mo['items'])
+        elif len(members) >= 3:
             for m in members:
                 if m not in seen:
                     missed[m] += 1
-    print('  moments with motion: %d (within %g s of each other is one moment)' % (len(moments), within))
+    print('  moments with motion: %d (events overlapping in time, or within %g s, are one moment)' % (len(moments), within))
     print('  sensors that saw each: %s' % ', '.join('%d in %d' % (n, sizes[n]) for n in sorted(sizes, reverse=True)))
     for m in members:
         n = len(events.get(m, []))
@@ -384,14 +410,16 @@ def group_report(members, events, within, show):
         if len(members) >= 3:
             line += ', missed %d the others saw' % missed[m]
         print(line)
-        for ev in lone[m][-max(show, 0):][-LONE_SHOWN:]:
+        listed = lone[m][-min(max(show, 0), LONE_SHOWN):] if show > 0 else []
+        for ev in listed:
             s, e = event_span(ev)
             print('    alone at %s  %s  peak %s' % (ev['start'].strftime('%m-%d %H:%M:%S'),
                                                     'lasted %.0f s' % (e - s).total_seconds() if ev['end'] else 'no end heard', fmt(ev.get('peak'))))
+    print('  "alone": no other sensor here was in motion then, likely a false trigger.')
     if len(members) == 2:
-        print('  with two sensors, an event on one alone is either a false trigger on it or one the other missed')
+        print('  With two sensors, an event on one alone is either a false trigger on it or one the other missed.')
     else:
-        print('  "alone": no other sensor here saw motion then, likely a false trigger; "missed": two or more others did and it did not')
+        print('  "missed": two or more others were in motion and it was not, perhaps too high a threshold for motion.')
 
 
 def report(path, last, switch, show, groups=(), within=10.0):
@@ -426,9 +454,10 @@ def report(path, last, switch, show, groups=(), within=10.0):
     by_name = {}
     for r in rows:
         by_name.setdefault(r['switch'], []).append(r)
+    gaps = log_gaps(rows)
     events = {}
     for name in names:
-        events[name] = report_sensor(name, by_name[name], until, show)
+        events[name] = report_sensor(name, by_name[name], until, show, gaps)
     for members in resolved:
         for m in members:
             if m not in events:

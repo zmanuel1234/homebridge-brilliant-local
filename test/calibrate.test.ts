@@ -90,7 +90,7 @@ test("calibrate: a panel's own motion sensor is reported like a switch, from the
   assert.match(run.stdout, /15:20:21 {2}lasted 14 s {2}peak 89 {2}levels \[89, 57, 9\]/);
   // A panel's level comes only when it changes: at rest it is weighed by how long each level held (35 for 15 s before
   // the lead-in to the first motion, 9 for 13 s between the two events), not counted per row.
-  assert.match(run.stdout, /at rest, by time \(28 s of pushed levels\): at 0 for 0%, typical 35, above its threshold for no motion \(20\) for 54%, highest 35 \(25 below the threshold for motion\)/);
+  assert.match(run.stdout, /at rest \(over 28 s, each level weighed by how long it held\): at 0 for 0%, typical 35, above its threshold for no motion \(20\) for 54%, highest 35 \(25 below the threshold for motion\)/);
   assert.match(run.stdout, /near misses \(rose above 20 at rest, no motion\): 1, highest first: 11-30 15:20:00 35/);
   assert.match(run.stdout, /level when it reported motion: lowest 60, typical 60, highest 60; when it cleared: lowest 25, typical 25, highest 25/);
   assert.match(run.stdout, /levels \[89, 57, 9\] {2}at motion 60, at cleared 25/);
@@ -107,7 +107,7 @@ test("calibrate: a panel's own motion sensor is reported like a switch, from the
   const goneRun = spawnSync(PYTHON, ['-I', script, 'report', '--file', gone, '--last', '48'], { encoding: 'utf8' });
   assert.equal(goneRun.status, 0, goneRun.stderr);
   assert.match(goneRun.stdout, /16:00:00 {2}no end heard {2}peak 80 {2}levels \[80\]/);
-  assert.match(goneRun.stdout, /at rest, by time \(15 min of pushed levels\): at 0 for 0%, typical 12, above its threshold for no motion \(20\) for 0%, highest 30 \(30 below the threshold for motion\)/,
+  assert.match(goneRun.stdout, /at rest \(over 15 min, each level weighed by how long it held\): at 0 for 0%, typical 12, above its threshold for no motion \(20\) for 0%, highest 30 \(30 below the threshold for motion\)/,
     'the 80 from the event that never ended does not hold on into rest');
   assert.match(goneRun.stdout, /near misses \(rose above 20 at rest, no motion\): 1, highest first: 11-30 16:45:00 30/);
 });
@@ -154,13 +154,13 @@ test('calibrate: --group finds the events no other sensor in the same place saw,
     '--group', 'stair a, stair b,Corridor,Living Room Panel', '--group', 'Up One,Up Two'], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   const out = run.stdout;
-  assert.match(out, /Group: Stair A, Stair B, Corridor C, Living Room Panel Motion\n {2}moments with motion: 6 \(within 10 s of each other is one moment\)\n {2}sensors that saw each: 4 in 3, 3 in 2, 1 in 1/);
+  assert.match(out, /Group: Stair A, Stair B, Corridor C, Living Room Panel Motion\n {2}moments with motion: 6 \(events overlapping in time, or within 10 s, are one moment\)\n {2}sensors that saw each: 4 in 3, 3 in 2, 1 in 1/);
   assert.match(out, /Stair A: 6 event\(s\), 1 alone, missed 0 the others saw\n {4}alone at \S+ 10:01:40 {2}lasted 8 s {2}peak 60/);
   assert.match(out, /Corridor C: 3 event\(s\), 0 alone, missed 2 the others saw/);
   assert.match(out, /Living Room Panel Motion: 5 event\(s\), 0 alone, missed 0 the others saw/);
-  assert.match(out, /Group: Up One, Up Two\n {2}moments with motion: 3/);
+  assert.match(out, /Group: Up One, Up Two\n {2}moments with motion: 2 \(events overlapping in time, or within 10 s, are one moment\)/);
   assert.match(out, /Up One: 2 event\(s\), 1 alone\n {4}alone at \S+ 11:06:40 {2}lasted 98 s {2}peak 80\n {2}Up Two: 2 event\(s\), 0 alone\n/);
-  assert.match(out, /with two sensors, an event on one alone is either a false trigger on it or one the other missed/);
+  assert.match(out, /With two sensors, an event on one alone is either a false trigger on it or one the other missed/);
   assert.doesNotMatch(out, /\nUp One\n/, '--switch still limits the per-sensor sections; groups are reported whatever it says');
   // A name that matches nothing, or more than one sensor, stops before anything is printed.
   for (const [g, why] of [['Stair A,Nowhere', /no sensor in the log has "Nowhere" in its name/], ['Stair,Corridor', /"Stair" matches more than one sensor: Stair A, Stair B/]] as const) {
@@ -170,6 +170,46 @@ test('calibrate: --group finds the events no other sensor in the same place saw,
     assert.equal(bad.stdout, '');
   }
   assert.notEqual(spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--group', 'Stair A,Stair B', '--within', '0'], { encoding: 'utf8' }).status, 0);
+  // --events 0 lists no events, alone ones included (the counts stay).
+  const quiet = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--events', '0', '--group', 'Up One,Up Two'], { encoding: 'utf8' }).stdout;
+  assert.match(quiet, /Up One: 2 event\(s\), 1 alone\n/);
+  assert.doesNotMatch(quiet, /alone at/);
+});
+
+test('calibrate: --group is the same both ways round: a long event and one that starts during it saw each other', { skip: have ? false : `${PYTHON} isn't available` }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'calibrate-'));
+  const file = join(dir, 'sensor-levels.csv');
+  writeFileSync(file, [HEADER,
+    `${T('10:00:00.000')},A,1,motion,,20,95,-70,`, `${T('10:01:00.000')},A,1,cleared,,20,95,-70,`,
+    `${T('10:00:30.000')},B,2,motion,,20,95,-70,`, `${T('10:00:35.000')},B,2,cleared,,20,95,-70,`,
+    // B twice within one moment of C's: both B events count, neither alone
+    `${T('11:00:00.000')},C,3,motion,,20,95,-70,`, `${T('11:00:20.000')},C,3,cleared,,20,95,-70,`,
+    `${T('11:00:02.000')},B,2,motion,,20,95,-70,`, `${T('11:00:04.000')},B,2,cleared,,20,95,-70,`,
+    `${T('11:00:12.000')},B,2,motion,,20,95,-70,`, `${T('11:00:14.000')},B,2,cleared,,20,95,-70,`,
+  ].join('\n') + '\n');
+  const out = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--group', 'A,B', '--group', 'B,C'], { encoding: 'utf8' }).stdout;
+  assert.match(out, /Group: A, B\n {2}moments with motion: 2 [^\n]*\n {2}sensors that saw each: 2 in 1, 1 in 1\n {2}A: 1 event\(s\), 0 alone\n {2}B: 3 event\(s\), 2 alone/);
+  assert.match(out, /Group: B, C\n {2}moments with motion: 2 [^\n]*\n[^\n]*\n {2}B: 3 event\(s\), 1 alone\n/);
+});
+
+test("calibrate: a panel's level past its threshold for motion at rest with no motion is flagged, and a gap in the log is not counted as rest", { skip: have ? false : `${PYTHON} isn't available` }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'calibrate-'));
+  const file = join(dir, 'sensor-levels.csv');
+  const P = 'Living Room Panel Motion';
+  writeFileSync(file, [HEADER,
+    `${T('10:00:00.000')},${P},panel,level,0,20,60,,pushed`,
+    `${T('10:10:00.000')},${P},panel,level,70,20,60,,pushed`, // past 60, and no motion follows
+    `${T('10:10:04.000')},${P},panel,level,0,20,60,,pushed`,
+    `${T('10:20:00.000')},Hall,52,level,10,20,95,-70,rest`,
+    // nothing at all logged from 10:20 to 14:00: the plugin was off
+    `${T('14:00:00.000')},Hall,52,level,10,20,95,-70,rest`,
+    `${T('14:10:00.000')},${P},panel,level,30,20,60,,pushed`,
+    `${T('14:20:00.000')},Hall,52,level,10,20,95,-70,rest`,
+  ].join('\n') + '\n');
+  const out = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--last', '48'], { encoding: 'utf8' }).stdout;
+  assert.match(out, /near misses \(rose above 20 at rest, no motion\): 2, highest first: 11-30 10:10:00 70!, 11-30 14:10:00 30\n {4}! 1 went past the threshold for motion \(60\) without the panel reporting motion/);
+  // 10:00-10:20 and 14:00-14:20 count (40 min), the 3 h 40 min with no log at all does not.
+  assert.match(out, /at rest \(over 40 min, each level weighed by how long it held\): at 0 for 75%, typical 0, above its threshold for no motion \(20\) for 25%, highest 70 \(at or above the threshold for motion\)/);
 });
 
 test('calibrate: a log with NUL bytes in it (a write cut short by a power loss) is still read, the damaged line skipped', { skip: have ? false : `${PYTHON} isn't available` }, () => {
