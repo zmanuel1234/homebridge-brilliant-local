@@ -453,3 +453,37 @@ test('a wall-dimmer change between two steps is noticed, not overwritten, and th
   const notes = (rules.status().find((s) => s.light === 1)?.activity ?? []).filter((n) => /left alone/.test(n));
   assert.equal(notes.length, 1, `one note, got ${notes.length}`);
 });
+
+test('a false "off" followed at once by "on" is undone: the rules still own the light and nothing is blocked', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 50']);
+  const notes = (rules.status().find((s) => s.light === 1)?.activity ?? []).length;
+  rules.onLightState(1, false); // a report with nobody at the switch...
+  f.clock.ms += 1500;
+  rules.onLightState(1, true); // ...and the light is on again
+  await flush();
+  const st = rules.status().find((s) => s.light === 1);
+  assert.equal((st?.activity ?? []).length, notes, 'no note left behind');
+  rules.onMotion(10);
+  await run(f, rules, 17);
+  assert.equal(f.lightState.level, 70, 'still ours: the change goes on');
+  assert.deepEqual(f.commands, ['on 1 50'], 'nothing was switched again');
+});
+
+test('a real switch-off by hand (no "on" within seconds) still blocks and is noted', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, false);
+  f.clock.ms += 10 * SEC;
+  rules.onLightState(1, true);
+  await flush();
+  const st = rules.status().find((s) => s.light === 1);
+  assert.match(String(st?.lastDecision ?? ''), /on, not switched on by the rules/);
+});

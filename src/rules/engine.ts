@@ -198,6 +198,8 @@ interface LightState {
   /** Gradual change: when a step was last tried, and until when it is left alone (someone else moved the level). */
   rampAt: number;
   rampDueAt: number;
+  /** What an outside switch-off changed, kept for a moment so a false "off" (followed at once by "on") can be undone. */
+  flicker: { at: number; origin: 'rule' | 'manual' | null; level: number | null; rampLevel: number | null; blocked: boolean; blockedAt: number; blockFixed: number | null; dimmedAt: number | null; onSince: number; lastDecision: string | null; hadNote: boolean } | null;
   /** The level the gradual change last knew a light not switched on by the rules to have (null: not read yet). */
   rampLevel: number | null;
   rampOffUntil: number;
@@ -213,6 +215,7 @@ const ACTIVITY_MAX = 8;
 const HOME_LEVEL_MS = 15_000;
 /** The longest gradual change a rule may ask for, in minutes, and how often a step is sent at most (ms). */
 export const MAX_RAMP_MINUTES = 60;
+const FLICKER_MS = 3_000; // an outside "off" followed by "on" this quickly is a false report, not someone at the switch
 const RAMP_EVERY_MS = 10_000; // a step about every 10 seconds, each about 2 % of the level: too small to see
 const RAMP_GRACE_MS = 30_000; // the last step still lands this long after the change ends
 /** A light within this many percent of the wanted level is left as it is. */
@@ -312,6 +315,7 @@ export class MotionRules {
           fixingLevel: null,
           rampAt: 0,
           rampDueAt: 0,
+          flicker: null,
           rampLevel: null,
           rampOffUntil: 0,
           rampBusy: false,
@@ -455,6 +459,9 @@ export class MotionRules {
     const now = this.host.now();
     const before = state.on;
     state.on = on;
+    // A report the other way round than the one waited for (the rules sent "on", the light then says "off") means the
+    // light changed since: the wait for that echo is over, so a later "on" is not mistaken for it.
+    if (before !== on && state.expected && state.expected.on !== on) state.expected = null;
     if (state.expected && state.expected.on === on && now <= state.expected.until) {
       state.expected = null;
       if (on && before !== true) state.onSince = now;
@@ -462,6 +469,23 @@ export class MotionRules {
     }
     if (before === on) return; // the same state again (a repeat, or a poll): nothing happened
     state.gen++;
+    if (on && before !== true && state.flicker && now - state.flicker.at <= FLICKER_MS) {
+      // "Off" and then "on" within seconds, with nobody at the switch: a false report. Everything goes back as it was.
+      const f = state.flicker;
+      state.flicker = null;
+      state.origin = f.origin;
+      state.level = f.level;
+      state.rampLevel = f.rampLevel;
+      state.blocked = f.blocked;
+      state.blockedAt = f.blockedAt;
+      state.blockFixed = f.blockFixed;
+      state.dimmedAt = f.dimmedAt;
+      state.onSince = f.onSince;
+      if (f.hadNote) state.activity.shift();
+      state.lastDecision = f.lastDecision;
+      this.host.log.info(`Motion rules: "${this.rules.get(light)?.name ?? light}" reported off and on again within ${Math.round((now - f.at) / 100) / 10} s: counted as a false report, nothing changed.`);
+      return;
+    }
     if (on && before !== true) {
       // Turned on by something else, or found on: by hand, so the rules leave it alone.
       state.origin = 'manual';
@@ -483,6 +507,7 @@ export class MotionRules {
           this.note(state, `${this.clock(now)} thought to be on, found off when its state was asked for: a message was missed`);
           this.host.log.info(`Motion rules: "${this.rules.get(light)?.name ?? light}" was thought to be on but is off: its switch-off was not heard.`);
         }
+        state.flicker = state.origin !== 'rule' ? null : { at: now, origin: state.origin, level: state.level, rampLevel: state.rampLevel, blocked: state.blocked, blockedAt: state.blockedAt, blockFixed: state.blockFixed, dimmedAt: state.dimmedAt, onSince: state.onSince, lastDecision: state.lastDecision, hadNote: true };
         state.blocked = true; // switched off by hand: wait for the area to be quiet (or for the fixed stay-off time)
         state.blockedAt = now;
         const stay = this.rules.get(light)?.stayOffSeconds;
