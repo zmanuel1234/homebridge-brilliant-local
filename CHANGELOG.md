@@ -2,7 +2,7 @@
 
 ## 0.4.0-beta.6 - 2026-12-20
 
-- Details tab: the panel's stored copy of each light now says which **switch holds each record**, and finds each record's status light by the panel's ids instead of by name. A companion switch keeps a record named after the light it forwards to (sometimes with " - (Line)" added, sometimes without), so two records could share one name; the status light then showed "–" for both. Each record now shows its own switch's status light. Read only; nothing else changed.
+- Details tab: the panel's stored copy of each light now says which **switch holds each record**, and finds each record's status light by the panel's ids instead of by name. A companion switch keeps a record named after the light it forwards to (sometimes with " - (Line)" added, sometimes without), so two records could share one name; the status light then showed "–" for both. Each record now shows its own switch's status light; a light the panel's full list lacks (it is cut short on large installations) is still listed, without its switch. Read only; nothing else changed.
 
 ## 0.4.0-beta.5 - 2026-12-20
 
