@@ -1100,6 +1100,8 @@ test("page edits: a panel's motion level reads as the number and how long it has
   assert.equal(edits.panelLevelText({ now: true, level: 72.5, levelAt: null }, { levelOn: true }, now), '72.5');
   assert.match(edits.panelLevelText({ now: false, level: null }, { levelOn: false }, now), /^not reported: Motion level reporting is off/);
   assert.match(edits.panelLevelText({ now: false, level: null }, { levelOn: true }, now), /install the agent again/);
+  // Not connected: no advice to reinstall, whatever the last read said.
+  assert.equal(edits.panelLevelText({ now: null, since: iso(1000), last: null, level: null }, { levelOn: true }, now), 'not reported (the panel is not connected, or does not say)');
   assert.match(edits.panelLevelText(undefined, { levelOn: true }, now), /^not reported yet/);
   assert.equal(edits.panelLevelText(undefined, {}, now), 'not reported');
 });

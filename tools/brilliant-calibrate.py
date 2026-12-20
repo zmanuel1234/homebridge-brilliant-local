@@ -84,7 +84,9 @@ def events_of(rows):
     for r in rows:
         t, e = r['_t'], r['event']
         before = cur['last'] if cur is not None else None  # the event's last row before this one
-        if cur is not None and e in ('cleared', 'motion', 'level') and (e != 'level' or r['why'] in EVENT_LEVELS):
+        # A level a panel pushed doesn't keep an event going: it keeps coming at rest, so an event whose end was never
+        # heard (the panel went away during it) would never go stale.
+        if cur is not None and e in ('cleared', 'motion', 'level') and (e != 'level' or r['why'] in ('motion', 'heard')):
             cur['last'] = t
         if e == 'motion':
             # a new event unless it continues one: moved again soon after it cleared, or while it was
@@ -102,10 +104,12 @@ def events_of(rows):
         elif e == 'cleared' and cur is not None and cur['end'] is None:
             cur['end'] = t
         elif e == 'level' and cur is not None and r['why'] in EVENT_LEVELS:
-            if cur['end'] is None or (t - cur['end']).total_seconds() <= AFTER_CLEAR:
+            open_now = cur['end'] is None and (r['why'] != 'pushed' or (t - cur['last']).total_seconds() <= STALE_EVENT)
+            if open_now or cur['end'] is not None and (t - cur['end']).total_seconds() <= AFTER_CLEAR:
                 v = num(r['level'])
                 if v is not None:
                     cur['levels'].append((t, v, num(r['low']), num(r['high'])))
+                    r['_in_event'] = True
     return events
 
 
@@ -138,7 +142,11 @@ def report(path, last, switch, show):
                 print('  thresholds %s / %s (no motion / motion)' % (fmt(low), fmt(high)))
         low = next((num(r['low']) for r in reversed(mine) if r['low']), None)
         high = next((num(r['high']) for r in reversed(mine) if r['high']), None)
-        rest_rows = [r for r in mine if r['event'] == 'level' and r['why'] == 'rest' and num(r['level']) is not None]
+        events = events_of(mine)
+        # At rest: a switch's regular readings, and the levels a panel pushed outside its motion events (each change it
+        # reported while nobody set it off, so a level that came close to "motion above" shows here).
+        rest_rows = [r for r in mine if r['event'] == 'level' and (r['why'] == 'rest' or r['why'] == 'pushed' and not r.get('_in_event'))
+                     and num(r['level']) is not None]
         rest = [num(r['level']) for r in rest_rows]
         if rest:
             # each reading against the threshold for motion in force when it was taken
@@ -151,7 +159,6 @@ def report(path, last, switch, show):
                 len(rest), fmt(min(rest)), fmt(statistics.median(rest)), fmt(max(rest)), closest))
         else:
             print('  resting level: no readings yet')
-        events = events_of(mine)
         print('  motion events: %d' % len(events))
         if not events:
             continue

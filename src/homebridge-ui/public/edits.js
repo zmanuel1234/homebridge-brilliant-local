@@ -208,6 +208,8 @@
       var at = m.levelAt ? Date.parse(m.levelAt) : NaN;
       return String(Math.round(m.level * 10) / 10) + (isNaN(at) ? '' : ', for ' + spanText(Math.max(0, now - at)));
     }
+    // Its live motion says the panel is not connected: the last read's settings say nothing about why there is no level now.
+    if (m && (m.now === null || m.now === undefined)) return 'not reported (the panel is not connected, or does not say)';
     if (sensor && sensor.levelOn === true) return 'not reported yet (if this stays, install the agent again on the Setup tab)';
     if (sensor && sensor.levelOn === false) return 'not reported: Motion level reporting is off (Sensors & tuning tab, The panels\' own settings)';
     return 'not reported';

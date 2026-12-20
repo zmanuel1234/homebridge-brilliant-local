@@ -166,7 +166,7 @@ test("panel settings: an agent from before this existed says so, at once, instea
 
 test('panel client: a change of only the motion level is a "level", not a new report of the lights; the first state after connecting always is', () => {
   const client = new PanelClient({ host: '127.0.0.1', port: 1, token: 'a'.repeat(64) });
-  const inner = client as unknown as { body: (b: Record<string, unknown>) => void; stateSinceUp: boolean; up: boolean; down(reason: string): void };
+  const inner = client as unknown as { body: (b: Record<string, unknown>) => void; stateSinceUp: boolean; up: boolean; markDown(reason: string): void };
   const seen: string[] = [];
   client.on('state', (s) => seen.push(`state ${s.motion} ${s.motionLevel}`));
   client.on('level', (l) => seen.push(`level ${l}`));
@@ -186,10 +186,15 @@ test('panel client: a change of only the motion level is a "level", not a new re
     state(true, 74);
   }
   assert.deepEqual(seen.splice(0).filter((x) => x.startsWith('level')), Array(5).fill(['level null', 'level 74']).flat(), 'a silly level is no level');
-  // After a reconnect the first state is a full one even if only the level differs.
-  inner.stateSinceUp = false;
-  state(true, 10);
-  assert.deepEqual(seen.splice(0), ['state true 10', 'level 10']);
+  // The panel goes away: its level says nothing now (once), and the first state after it is a full one even if only the level differs.
+  inner.up = true;
+  inner.markDown('test');
+  inner.markDown('test');
+  assert.deepEqual(seen.splice(0).filter((x) => x.startsWith('level')), ['level null']);
+  assert.equal(client.state?.motionLevel, null);
+  inner.stateSinceUp = false; // as when the connection comes up again
+  state(true, 74);
+  assert.deepEqual(seen.splice(0), ['state true 74', 'level 74'], 'a full state after reconnecting, though only the level differs from before');
 });
 
 // A panel stand-in that keeps its two volumes, so "Mute on" and "Mute off" can be followed through.
