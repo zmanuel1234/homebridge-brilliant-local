@@ -1091,7 +1091,7 @@
         const say = selfSays.get(id);
         body.append(el('tr', {}, el('td', { text: r.label }), el('td', { text: on ? 'on' : 'off' }),
           el('td', {}, btn,
-            el('div', { class: 'small bl-muted', text: 'Off is Brilliant\'s default. On: the panel also reports its motion level (the scale of its "no motion below" and "motion above"), shown live as Motion level on the Details tab and written to the level log when "Log the motion sensors\' levels" is on. Turn it off when you are done tuning.' }),
+            el('div', { class: 'small bl-muted', text: 'Off is Brilliant\'s default. On: the panel also reports its motion level (the scale of its "no motion below" and "motion above"), shown live as Motion level on the Details tab. The panel turns it off again by itself after 5 minutes. While "Log the motion sensors\' levels" is on (Settings, Advanced), the plugin keeps it on so the log has the panel\'s levels all day; turning it off here pauses that for this panel.' }),
             say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null)));
         continue;
       }

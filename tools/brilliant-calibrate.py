@@ -176,12 +176,15 @@ def subtract(pieces, busy):
 def pushed_at_rest(mine, events, until, gaps=()):
     """A panel's level over time outside its motion events: [(start, end, level)], each pushed level holding until the
     next one (or `until`), with the events (and the few seconds around each) and the gaps in the log taken out."""
-    pushed = [r for r in mine if r['event'] == 'level' and r['why'] == 'pushed' and num(r['level']) is not None]
+    # A "stopped" row (reporting turned off, or the panel went away) ends the level before it: after it there is none.
+    pushed = [r for r in mine if r['event'] == 'level' and (r['why'] == 'pushed' and num(r['level']) is not None or r['why'] == 'stopped')]
     # A panel pushes its level a moment before it reports motion: those seconds belong to the event, not to rest.
     pad = timedelta(seconds=AFTER_CLEAR)
     busy = [(s - pad, e + pad) for s, e in (event_span(ev) for ev in events)] + list(gaps)
     pieces = []
     for i, r in enumerate(pushed):
+        if r['why'] == 'stopped':
+            continue
         # A level from an event whose end was never heard (the panel went away during it) says nothing about later.
         ev = r.get('_in_event')
         if ev and ev['end'] is None:
@@ -340,6 +343,8 @@ def report_sensor(name, mine, until, show, gaps=()):
         print('  highest level read in each event: lowest %s, typical %s, highest %s (%d of %d events were read)' % (
             fmt(min(peaks)), fmt(statistics.median(peaks)), fmt(max(peaks)), len(peaks), len(events)))
         print('  read above the threshold for motion in %d, never in %d' % (above, len(quiet)))
+    elif panel:
+        print('  no levels came during these events (its Motion level reporting was off then)')
     else:
         print('  no levels were read during these events (the radio was busy, or the switch did not answer)')
     show = max(show, 0)
@@ -370,7 +375,7 @@ def find_sensor(names, wanted):
     return None, '"%s" matches more than one sensor: %s' % (wanted, ', '.join(sorted(loose)))
 
 
-def group_report(members, events, within, show):
+def group_report(members, events, within, show, first_seen=None):
     """Sensors in one place: which events the others saw too. `events`: sensor -> its events. Two events (of any two
     sensors) go together when they overlap in time, with `within` seconds of slack at each end; a moment is a set of
     events joined that way, so a sensor still in motion from earlier has seen a later start."""
@@ -399,14 +404,18 @@ def group_report(members, events, within, show):
         if len(seen) == 1:
             lone[next(iter(seen))].extend(ev for _m, ev in mo['items'])
         elif len(members) >= 3:
+            when = min(ev['start'] for _m, ev in mo['items'])
             for m in members:
-                if m not in seen:
+                # Only once it was in the log at all: a sensor logged from this afternoon didn't miss this morning.
+                if m not in seen and (first_seen is None or first_seen.get(m) is None or first_seen[m] <= when):
                     missed[m] += 1
     print('  moments with motion: %d (events overlapping in time, or within %g s, are one moment)' % (len(moments), within))
     print('  sensors that saw each: %s' % ', '.join('%d in %d' % (n, sizes[n]) for n in sorted(sizes, reverse=True)))
     for m in members:
         n = len(events.get(m, []))
         line = '  %s: %d event(s), %d alone' % (m, n, len(lone[m]))
+        if len(members) >= 3 and first_seen and first_seen.get(m) is not None and moments and first_seen[m] > moments[0]['items'][0][1]['start']:
+            line += ' (in the log only from %s: earlier moments are not counted as missed)' % first_seen[m].strftime('%m-%d %H:%M')
         if len(members) >= 3:
             line += ', missed %d the others saw' % missed[m]
         print(line)
@@ -431,6 +440,14 @@ def report(path, last, switch, show, groups=(), within=10.0):
     if within <= 0:
         sys.exit('--within must be more than 0 seconds.')
     since = rows[-1]['_t'] - timedelta(hours=last)
+    # When each sensor's motion has been in the log, by its 'connected' rows (a panel's; written from 0.5.0-beta.3 on),
+    # including the last one before the window: a panel connected yesterday is in the log from the window's start.
+    connected = {}
+    for r in rows:
+        if r['why'] == 'connected':
+            name = r['switch']
+            if r['_t'] <= since or name not in connected:
+                connected[name] = max(r['_t'], since)
     rows = [r for r in rows if r['_t'] >= since]
     until = rows[-1]['_t']
     every = sorted({r['switch'] for r in rows})
@@ -465,7 +482,10 @@ def report(path, last, switch, show, groups=(), within=10.0):
                 for ev in events[m]:
                     levels = [v for _t, v, _l, _h in ev['levels']]
                     ev['peak'] = max(levels) if levels else None
-        group_report(members, events, within, show)
+        # From its 'connected' row if it has one; for a log from before those rows, its first row (a switch logs every few
+        # minutes, so that is close; a panel's first row is only a guess, and the report says when it used it).
+        first_seen = {m: connected.get(m, by_name[m][0]['_t'] if by_name.get(m) else None) for m in members}
+        group_report(members, events, within, show, first_seen)
 
 
 def main(argv=None):

@@ -156,8 +156,8 @@ test('calibrate: --group finds the events no other sensor in the same place saw,
   const out = run.stdout;
   assert.match(out, /Group: Stair A, Stair B, Corridor C, Living Room Panel Motion\n {2}moments with motion: 6 \(events overlapping in time, or within 10 s, are one moment\)\n {2}sensors that saw each: 4 in 3, 3 in 2, 1 in 1/);
   assert.match(out, /Stair A: 6 event\(s\), 1 alone, missed 0 the others saw\n {4}alone at \S+ 10:01:40 {2}lasted 8 s {2}peak 60/);
-  assert.match(out, /Corridor C: 3 event\(s\), 0 alone, missed 2 the others saw/);
-  assert.match(out, /Living Room Panel Motion: 5 event\(s\), 0 alone, missed 0 the others saw/);
+  assert.match(out, /Corridor C: 3 event\(s\), 0 alone \(in the log only from 11-30 10:10: earlier moments are not counted as missed\), missed 2 the others saw/);
+  assert.match(out, /Living Room Panel Motion: 5 event\(s\), 0 alone \(in the log only from 11-30 10:10: [^)]*\), missed 0 the others saw/);
   assert.match(out, /Group: Up One, Up Two\n {2}moments with motion: 2 \(events overlapping in time, or within 10 s, are one moment\)/);
   assert.match(out, /Up One: 2 event\(s\), 1 alone\n {4}alone at \S+ 11:06:40 {2}lasted 98 s {2}peak 80\n {2}Up Two: 2 event\(s\), 0 alone\n/);
   assert.match(out, /With two sensors, an event on one alone is either a false trigger on it or one the other missed/);
@@ -210,6 +210,41 @@ test("calibrate: a panel's level past its threshold for motion at rest with no m
   assert.match(out, /near misses \(rose above 20 at rest, no motion\): 2, highest first: 11-30 10:10:00 70!, 11-30 14:10:00 30\n {4}! 1 went past the threshold for motion \(60\) without the panel reporting motion/);
   // 10:00-10:20 and 14:00-14:20 count (40 min), the 3 h 40 min with no log at all does not.
   assert.match(out, /at rest \(over 40 min, each level weighed by how long it held\): at 0 for 75%, typical 0, above its threshold for no motion \(20\) for 25%, highest 70 \(at or above the threshold for motion\)/);
+});
+
+test("calibrate: a panel's 'stopped' row ends its level, and a sensor is not counted as missing moments from before it was logged", { skip: have ? false : `${PYTHON} isn't available` }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'calibrate-'));
+  const file = join(dir, 'sensor-levels.csv');
+  const P = 'Living Room Panel Motion';
+  const rows = [HEADER];
+  const sw = (t: string, name: string, addr: string, ev: string) => rows.push(`${T(t)},${name},${addr},${ev},,20,95,-70,`);
+  // Three switches see five walks from 09:00; the panel is only logged from 11:00.
+  for (const h of ['09', '10', '11', '12', '13']) for (const [n, a] of [['A', '1'], ['B', '2'], ['C', '3']]) { sw(`${h}:00:00.000`, n, a, 'motion'); sw(`${h}:00:10.000`, n, a, 'cleared'); }
+  // Connected (and so logged) from 10:30, though its first motion is at 11:00: 10:00 is before, 12:00 after.
+  rows.push(`${T('10:30:00.000')},${P},panel,level,,20,60,,connected`);
+  rows.push(`${T('11:00:00.500')},${P},panel,motion,,20,60,,`, `${T('11:00:09.000')},${P},panel,cleared,,20,60,,`);
+  rows.push(`${T('11:30:00.000')},${P},panel,level,30,20,60,,pushed`, `${T('11:35:00.000')},${P},panel,level,,20,60,,stopped`);
+  rows.push(`${T('13:00:01.000')},${P},panel,motion,,20,60,,`, `${T('13:00:09.000')},${P},panel,cleared,,20,60,,`);
+  rows.push(`${T('14:00:00.000')},A,1,level,10,20,95,-70,rest`);
+  writeFileSync(file, [HEADER, ...rows.slice(1).sort()].join('\n') + '\n');
+  const out = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--last', '48', '--group', 'A,B,C,Living Room Panel'], { encoding: 'utf8' }).stdout;
+  // 30 held from 11:30 until the stop at 11:35: five minutes, not until the end of the log at 14:00.
+  assert.match(out, /at rest \(over 5 min, each level weighed by how long it held\): at 0 for 0%, typical 30/);
+  // 12:00 is the only moment after it was logged that it missed; 09:00 and 10:00 are before (its "connected" row, not its first motion, says from when).
+  assert.match(out, /Living Room Panel Motion: 2 event\(s\), 0 alone \(in the log only from 11-30 10:30: earlier moments are not counted as missed\), missed 1 the others saw/);
+  assert.match(out, /no levels came during these events \(its Motion level reporting was off then\)/);
+});
+
+test("calibrate: a panel connected before the report's window is counted from its start, so a quiet morning still shows its misses", { skip: have ? false : `${PYTHON} isn't available` }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'calibrate-'));
+  const file = join(dir, 'sensor-levels.csv');
+  const P = 'Living Room Panel Motion';
+  const rows = [`2026-11-28T08:00:00.000-05:00,${P},panel,level,,20,60,,connected`]; // two days before: outside --last 24
+  for (const h of ['09', '10', '13']) for (const [n, a] of [['A', '1'], ['B', '2'], ['C', '3']]) rows.push(`${T(`${h}:00:00.000`)},${n},${a},motion,,20,95,-70,`, `${T(`${h}:00:10.000`)},${n},${a},cleared,,20,95,-70,`);
+  rows.push(`${T('13:00:01.000')},${P},panel,motion,,20,60,,`, `${T('13:00:09.000')},${P},panel,cleared,,20,60,,`);
+  writeFileSync(file, [HEADER, ...rows.sort()].join('\n') + '\n');
+  const out = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--last', '24', '--group', 'A,B,C,Living Room Panel'], { encoding: 'utf8' }).stdout;
+  assert.match(out, /Living Room Panel Motion: 1 event\(s\), 0 alone, missed 2 the others saw/, 'connected long before: 09:00 and 10:00 are its misses');
 });
 
 test('calibrate: a log with NUL bytes in it (a write cut short by a power loss) is still read, the damaged line skipped', { skip: have ? false : `${PYTHON} isn't available` }, () => {

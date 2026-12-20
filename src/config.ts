@@ -49,6 +49,8 @@ export interface MeshSettings {
   adapter: BluetoothAdapter;
   /** Log each motion sensor's level and thresholds to a CSV, to tune its sensitivity (off by default). */
   logSensorLevels: boolean;
+  /** While that log is on, keep each panel's own motion level reporting on (the panel turns it off after 5 minutes); on by default. */
+  keepPanelLevels: boolean;
 }
 
 export type BluetoothAdapter = 'builtin' | 'usb' | 'hci0' | 'hci1' | 'hci2' | 'hci3';
@@ -251,6 +253,7 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
     pollSeconds: DEFAULT_POLL_SECONDS,
     adapter: DEFAULT_ADAPTER,
     logSensorLevels: false,
+    keepPanelLevels: true,
   };
   if (raw.mesh !== undefined && !isObject(raw.mesh)) {
     errors.push('mesh must be an object');
@@ -289,6 +292,7 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
       pollSeconds,
       adapter,
       logSensorLevels: m.logSensorLevels === true,
+      keepPanelLevels: m.keepPanelLevels !== false,
     };
     // A companion has no light of its own and its relay stays on: it's never sent a command.
     const refused = mesh.lights.filter((l) => mesh.companions.includes(l.address));

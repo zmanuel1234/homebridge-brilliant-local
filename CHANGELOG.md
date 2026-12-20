@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0-beta.3 - 2026-12-20
+
+The panels' motion level is kept on while the level log is on, so it is there all day, not only for 5 minutes.
+
+- A panel turns its own Motion level reporting off again 5 minutes after it was turned on: a fixed timer in Brilliant's faceplate code (measured at 300 s; not the plugin, which only ever sends "on"). New setting **Keep the panels' motion level reporting on while logging** (Advanced, `mesh.keepPanelLevels`, on by default, shown under "Log the motion sensors' levels"): while that log is on, the plugin turns each panel's reporting on again, a little before the 5 minutes are up if setting it again restarts the panel's timer, or as soon as the panel turns it off if not (it finds out which, and says so in the log). It never turns it off: with the log off, or the plugin stopped, the panel's timer turns it off within 5 minutes. Turning it off on the Sensors & tuning tab pauses this for that panel. An agent too old for the setting is warned about once and left alone. No agent change: it uses the agent's existing write for this one setting.
+- The level log now has a row when a panel's level stops (why `stopped`) and when the plugin connects to a panel (why `connected`). The report ends a held level at a stop, instead of holding the last one until the next (which showed a panel "at 24 for most of the time").
+- `--group`: a sensor is only counted as having missed a moment once it was in the log (from its `connected` row, or its first row in older logs), and the report says so. A panel logged only from this afternoon was counted as missing the whole morning.
+- For a panel whose events have no levels, the report says its reporting was off then (it blamed the radio, as for a switch).
+- The Turn on button's help text says the panel turns it off after 5 minutes and what the log setting does.
+- Safety of the keep-alive: Turn off on the page pauses it before the write (so the panel going off is never taken for its timer and turned on again); a panel that takes the setting but reports no level is treated as a failure, with the back-off, not written to every 15 s; a disconnect is never taken as "the panel doesn't restart its timer"; reconnecting doesn't skip the back-off.
+
 ## 0.5.0-beta.2 - 2026-12-20
 
 The calibration report reads the panels properly and checks sensors in one place against each other. Only the report changed: nothing in how the plugin runs, and no agent to reinstall.

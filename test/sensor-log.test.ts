@@ -225,16 +225,20 @@ test("sensor log: a panel's own motion sensor gets rows from what it pushes, mar
   sl.panelRow('Living Room Panel Motion', 'motion', 72, 20, 60);
   sl.panelRow('Living Room Panel Motion', 'level', 89, 20, 60);
   sl.panelRow('Living Room Panel Motion', 'cleared', null, null, null);
+  sl.panelRow('Living Room Panel Motion', 'stopped', null, 20, 60);
+  sl.panelRow('Living Room Panel Motion', 'connected', null, 20, 60);
   sl.stop();
   const r = rows(file).filter((x) => x.address === 'panel');
   assert.deepEqual(r.map((x) => [x.switch, x.event, x.level, x.low, x.high, x.signal, x.why]), [
     ['Living Room Panel Motion', 'motion', '72', '20', '60', '', ''],
     ['Living Room Panel Motion', 'level', '89', '20', '60', '', 'pushed'],
     ['Living Room Panel Motion', 'cleared', '', '', '', '', ''],
+    ['Living Room Panel Motion', 'level', '', '20', '60', '', 'stopped'],
+    ['Living Room Panel Motion', 'level', '', '20', '60', '', 'connected'],
   ]);
   assert.equal(mesh.sent.length, sent, 'nothing sent on the mesh for a panel');
   sl.panelRow('Living Room Panel Motion', 'level', 5, 20, 60);
-  assert.equal(rows(file).filter((x) => x.address === 'panel').length, 3, 'nothing after stop()');
+  assert.equal(rows(file).filter((x) => x.address === 'panel').length, 5, 'nothing after stop()');
 });
 
 const MERGE_PAUSE = 2;
