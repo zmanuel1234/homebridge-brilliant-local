@@ -32,6 +32,7 @@ export interface LightRuleSetting {
   dimSeconds?: number;
   /** Gradual change: minutes (1 to 60) a light that is on takes to move to the brightness of a new time line; undefined: no change of a light that is on. */
   rampMinutes?: number;
+  rampHand?: boolean;
   /** More lights that follow the same rule, each switched on and off by itself. */
   alsoLights?: Array<string | number>;
   mode: LightMode;
@@ -215,7 +216,7 @@ function rule(raw: unknown, at: string, errors: string[]): LightRuleSetting | nu
     if (typeof m === 'number' && Number.isInteger(m) && m >= 1 && m <= MAX_RAMP_MINUTES) rampMinutes = m;
     else errors.push(`${at}.rampMinutes must be a whole number from 1 to ${MAX_RAMP_MINUTES}; the gradual change is left out`);
   }
-  return { light, ...(alsoLights.length ? { alsoLights } : {}), ...(rampMinutes !== undefined ? { rampMinutes } : {}), ...(dimPercent !== undefined ? { dimPercent, dimSeconds } : {}), mode, holdMinutes, offAfterManual: raw.offAfterManual === true, ...(stayOffMinutes !== undefined ? { stayOffMinutes } : {}), ...(handOnPercent !== undefined ? { handOnPercent } : {}), ...(handOnFollowsProfile ? { handOnFollowsProfile } : {}), preview: raw.preview === true, profiles };
+  return { light, ...(alsoLights.length ? { alsoLights } : {}), ...(rampMinutes !== undefined ? { rampMinutes } : {}), ...(rampMinutes !== undefined && raw.rampHand === true ? { rampHand: true } : {}), ...(dimPercent !== undefined ? { dimPercent, dimSeconds } : {}), mode, holdMinutes, offAfterManual: raw.offAfterManual === true, ...(stayOffMinutes !== undefined ? { stayOffMinutes } : {}), ...(handOnPercent !== undefined ? { handOnPercent } : {}), ...(handOnFollowsProfile ? { handOnFollowsProfile } : {}), preview: raw.preview === true, profiles };
 }
 
 export function parseMotionRules(raw: unknown, errors: string[]): MotionRulesSettings {
@@ -347,7 +348,7 @@ export function resolveRules(settings: MotionRulesSettings, dir: Directory): Res
       }
       seen.add(light.address);
       const name = dir.lights.find((l) => l.address === light.address)?.name ?? String(ref);
-      rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, ...(r.stayOffMinutes !== undefined ? { stayOffSeconds: Math.round(r.stayOffMinutes * 60) } : {}), ...(r.mode !== 'vacancy' && (r.handOnFollowsProfile === true || r.handOnPercent !== undefined) ? { handOn: { follow: r.handOnFollowsProfile === true, ...(r.handOnPercent !== undefined ? { percent: r.handOnPercent } : {}) } } : {}), preview: r.preview, ...(r.rampMinutes !== undefined && r.mode !== 'vacancy' ? { rampMinutes: r.rampMinutes } : {}), ...(r.dimPercent !== undefined ? { dim: { percent: r.dimPercent, seconds: r.dimSeconds ?? 30 } } : {}), profiles: profiles.map((p) => ({ ...p, sensors: [...p.sensors] })) });
+      rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, ...(r.stayOffMinutes !== undefined ? { stayOffSeconds: Math.round(r.stayOffMinutes * 60) } : {}), ...(r.mode !== 'vacancy' && (r.handOnFollowsProfile === true || r.handOnPercent !== undefined) ? { handOn: { follow: r.handOnFollowsProfile === true, ...(r.handOnPercent !== undefined ? { percent: r.handOnPercent } : {}) } } : {}), preview: r.preview, ...(r.rampMinutes !== undefined && r.mode !== 'vacancy' ? { rampMinutes: r.rampMinutes, ...(r.rampHand === true ? { rampHand: true } : {}) } : {}), ...(r.dimPercent !== undefined ? { dim: { percent: r.dimPercent, seconds: r.dimSeconds ?? 30 } } : {}), profiles: profiles.map((p) => ({ ...p, sensors: [...p.sensors] })) });
     }
   });
   return { rules, problems };

@@ -250,6 +250,11 @@
                   "minimum": 1,
                   "maximum": 60
                 },
+                "rampHand": {
+                  "title": "Change gradually also when I set the level myself",
+                  "description": "Needs a change time above. Off: a light whose level you set (the wall dimmer, Home, a light you switched on yourself) is left alone. On: at each change of the time line it moves from the level it has to the new line's brightness, over the same minutes and in the same way, whoever set it and whoever switched it on. A level you set during a change stops that change; between changes your level stays.",
+                  "type": "boolean"
+                },
                 "dimPercent": {
                   "title": "Dim before off: dim to (%)",
                   "description": "Empty: off. When the quiet time is up the light first dims to this brightness (1 to 99) for the seconds below, then goes off; motion brings it back. Only for a light the rules switched on.",
