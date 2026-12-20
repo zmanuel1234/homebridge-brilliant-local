@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-beta.5 - 2026-12-20
+
+- Details tab: each panel now shows **Motion now** (yes or no, and for how long) and **Last motion** (how long ago, with the time) for its own motion sensor. They follow what the panel pushes, so they are live (the tab redraws every few seconds), not the reading taken when the page loaded. "Not reported" means the panel is not connected or does not say; "none seen since the plugin started" means no motion yet since the last restart (the last-motion time is not kept across a restart). A panel's live level is still not shown: the panel only updates it when its level reporting is on, which the plugin does not switch on.
+
 ## 0.4.0-beta.4 - 2026-12-20
 
 - The rule card now explains the gradual change on its own: without the "also when I set the level myself" box it says that a level you set yourself is left alone for that change and that a light you switched on yourself follows only if it is still at the old line's brightness; with it, that the light moves from whatever level it has, that a change you make during a change stops it for that light, and that between changes your level stays and the next change takes it along again.

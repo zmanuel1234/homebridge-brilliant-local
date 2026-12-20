@@ -181,6 +181,26 @@
 
   // A one-line summary of the Details tab's last read: how many panels and switches were read, and which weren't
   // (a panel or switch with an error, or never read). `d` is the plugin's details state.
+  // A panel's motion sensor as the plugin has seen it live (`m`: { now, since, last }, times ISO; undefined before the plugin saw anything).
+  function spanText(ms) {
+    var s = Math.max(0, Math.round(ms / 1000));
+    if (s < 60) return s + ' s';
+    if (s < 3600) return Math.round(s / 60) + ' min';
+    if (s < 86400) return Math.round(s / 3600) + ' h';
+    return Math.round(s / 86400) + ' d';
+  }
+  function motionNowText(m, now) {
+    if (!m || m.now === null || m.now === undefined) return m ? 'not reported (the panel is not connected, or does not say)' : 'not seen yet';
+    var since = m.since ? Date.parse(m.since) : NaN;
+    return (m.now ? 'yes' : 'no') + (isNaN(since) ? '' : ', for ' + spanText(now - since));
+  }
+  function lastMotionText(m, now) {
+    if (m && m.now === true) return 'now';
+    var last = m && m.last ? Date.parse(m.last) : NaN;
+    if (isNaN(last)) return 'none seen since the plugin started';
+    return spanText(now - last) + ' ago (' + new Date(last).toLocaleTimeString() + ')';
+  }
+
   function detailsSummary(d) {
     var panels = d && Array.isArray(d.panels) ? d.panels : [];
     var switches = d && Array.isArray(d.switches) ? d.switches : [];
@@ -560,6 +580,8 @@
     panelReads: panelReads,
     panelsReadSince: panelsReadSince,
     detailsSummary: detailsSummary,
+    motionNowText: motionNowText,
+    lastMotionText: lastMotionText,
     DEFAULT_PORT: DEFAULT_PORT,
     freePanelName: freePanelName,
     nameTaken: nameTaken,
