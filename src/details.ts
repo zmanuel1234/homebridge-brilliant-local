@@ -162,7 +162,7 @@ export class DeviceDetails {
     if (was && was.now === motion) return;
     const t = this.now();
     // A start and an end both count as "seen" (the end is the last moment there was motion).
-    this.motions.set(name, { now: motion, since: t, last: motion === null && was?.now !== true ? (was?.last ?? null) : t });
+    this.motions.set(name, { now: motion, since: t, last: motion === true || was?.now === true ? t : (was?.last ?? null) });
     const entry = this.state.panels.find((e) => e.name === name);
     if (!entry) return; // before the first read: the read picks it up
     entry.motion = this.motionOf(name);
@@ -257,7 +257,8 @@ export class DeviceDetails {
       }
       if (this.motionTimer) clearTimeout(this.motionTimer);
       this.motionTimer = undefined;
-      this.save();
+      // Only when panels were read this run: otherwise the file still holds the last run's panels, and an empty list would wipe them.
+      if (this.state.panels.length) this.save();
     }
     this.stopped = true;
     for (const t of [this.timer, this.panelTimer]) if (t) clearInterval(t);

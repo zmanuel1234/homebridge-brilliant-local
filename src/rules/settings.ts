@@ -222,6 +222,7 @@ function rule(raw: unknown, at: string, errors: string[]): LightRuleSetting | nu
     else errors.push(`${at}.rampMinutes must be a whole number from 1 to ${MAX_RAMP_MINUTES}; the gradual change is left out`);
   }
   const smoothing = parseSmoothing(raw.smoothing, at, errors);
+  if (rampMinutes === undefined && (raw.rampHand === true || smoothing)) errors.push(`${at}: "rampHand" and "smoothing" only work with "rampMinutes" (the change time); ignored.`);
   return { light, ...(alsoLights.length ? { alsoLights } : {}), ...(rampMinutes !== undefined ? { rampMinutes } : {}), ...(rampMinutes !== undefined && raw.rampHand === true ? { rampHand: true } : {}), ...(rampMinutes !== undefined && smoothing ? { smoothing } : {}), ...(dimPercent !== undefined ? { dimPercent, dimSeconds } : {}), mode, holdMinutes, offAfterManual: raw.offAfterManual === true, ...(stayOffMinutes !== undefined ? { stayOffMinutes } : {}), ...(handOnPercent !== undefined ? { handOnPercent } : {}), ...(handOnFollowsProfile ? { handOnFollowsProfile } : {}), preview: raw.preview === true, profiles };
 }
 
@@ -355,6 +356,7 @@ export function resolveRules(settings: MotionRulesSettings, dir: Directory): Res
       }
       seen.add(light.address);
       const name = dir.lights.find((l) => l.address === light.address)?.name ?? String(ref);
+      if (r.mode === 'vacancy' && r.rampMinutes !== undefined) problems.push(`${at}: a gradual change doesn't apply to a vacancy rule; ignored`);
       rules.push({ light: light.address, name, mode: r.mode, holdSeconds: Math.round(r.holdMinutes * 60), offAfterManual: r.offAfterManual, ...(r.stayOffMinutes !== undefined ? { stayOffSeconds: Math.round(r.stayOffMinutes * 60) } : {}), ...(r.mode !== 'vacancy' && (r.handOnFollowsProfile === true || r.handOnPercent !== undefined) ? { handOn: { follow: r.handOnFollowsProfile === true, ...(r.handOnPercent !== undefined ? { percent: r.handOnPercent } : {}) } } : {}), preview: r.preview, ...(r.rampMinutes !== undefined && r.mode !== 'vacancy' ? { rampMinutes: r.rampMinutes, ...(r.rampHand === true ? { rampHand: true } : {}), ...(r.smoothing || settings.smoothing ? { smoothing: mergeSmoothing(r.smoothing, settings.smoothing) } : {}) } : {}), ...(r.dimPercent !== undefined ? { dim: { percent: r.dimPercent, seconds: r.dimSeconds ?? 30 } } : {}), profiles: profiles.map((p) => ({ ...p, sensors: [...p.sensors] })) });
     }
   });

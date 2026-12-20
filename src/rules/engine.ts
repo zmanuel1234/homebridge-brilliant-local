@@ -218,7 +218,7 @@ interface LightState {
   rampBusy: boolean;
   /** When the change last worked out for this light ends (ms), until its last step has been sent: that step isn't held back by the pause between steps. */
   rampEndAt: number;
-  /** With `rampHand`: the change (its start, in whole minutes: a line changes on a minute) this light's own starting level was taken for, and that level. */
+  /** With `rampHand`: the change (its start time in ms; 0 for none) this light's own starting level was taken for, and that level. */
   handChange: number;
   handFrom: number;
   /** How far along the change the light's own level was taken (0 to 1): the curve runs from there to the new level. */
@@ -552,6 +552,7 @@ export class MotionRules {
       state.origin = 'manual';
       state.level = null;
       state.rampLevel = null;
+      state.handChange = 0; // a light that comes on again takes its own start in the same change
       state.rampOffUntil = 0;
       state.dimmedAt = null;
       state.onSince = now;
@@ -576,6 +577,7 @@ export class MotionRules {
         state.dimmedAt = null;
         state.level = null;
         state.rampLevel = null;
+        state.handChange = 0; // a light that comes on again takes its own start in the same change
         this.host.log.info(`Motion rules: "${this.rules.get(light)?.name ?? light}" was switched off by something other than the rules.`);
         this.note(
           state,
@@ -648,6 +650,7 @@ export class MotionRules {
         state.origin = 'manual';
         state.level = null;
         state.rampLevel = null;
+        state.handChange = 0; // a light that comes on again takes its own start in the same change
         state.blocked = false;
         state.onSince = now;
         state.gen++;
@@ -793,9 +796,11 @@ export class MotionRules {
         if (this.stopped || state.gen !== gen || state.on !== true || state.busy || state.confirming || state.dimmedAt !== null || this.states.get(rule.light) !== state) return;
         // "Follow the line even if I set the level myself": at the first step of each change the light's own level is
         // taken as where it starts, and it then moves from there to the new line's level over the same minutes.
-        const changeKey = Math.round(ramp.start / 60_000); // stable from step to step (the start itself is found to within a second)
-        if (rule.rampHand === true && state.handChange !== changeKey && Math.abs(have - ramp.to) > LEVEL_CLOSE) {
-          state.handChange = changeKey;
+        // The change is told by its start time, which for sun and day lines is found to within a second or so: starts less than
+        // 20 s apart are the same change.
+        const sameChange = Math.abs(state.handChange - ramp.start) < 20_000;
+        if (rule.rampHand === true && !sameChange && Math.abs(have - ramp.to) > LEVEL_CLOSE) {
+          state.handChange = ramp.start;
           state.handAt = Math.min(1, ramp.fraction);
           state.handFrom = Math.max(1, have);
           if (state.origin === 'rule') state.level = have;
@@ -827,7 +832,7 @@ export class MotionRules {
         const wantRamp = this.rampAt(rule, state.lastSensor, this.host.now());
         // From the light's own starting level, on the same curve (the same percentage each step), ending on the new line's level.
         const progress = wantRamp ? (state.handAt >= 1 ? 1 : Math.min(1, Math.max(0, (wantRamp.fraction - state.handAt) / (1 - state.handAt)))) : 0;
-        const want = wantRamp && rule.rampHand === true && state.handChange === Math.round(wantRamp.start / 60_000)
+        const want = wantRamp && rule.rampHand === true && Math.abs(state.handChange - wantRamp.start) < 20_000
           ? { ...wantRamp, from: Math.round(state.handFrom), level: curveLevel(rule.smoothing ?? DEFAULT_SMOOTHING, state.handFrom, wantRamp.to, progress) }
           : wantRamp;
         const cap = (rule.smoothing ?? DEFAULT_SMOOTHING).maxStep;
@@ -951,6 +956,7 @@ export class MotionRules {
   private track(state: LightState, on: boolean, brightness: number, dimming: boolean, at: number): void {
     if (!on) {
       state.level = null;
+      state.handChange = 0;
       state.dimmedAt = null;
     } else if (dimming) state.dimmedAt = at;
     else {
@@ -1024,6 +1030,7 @@ export class MotionRules {
         state.rampOffUntil = 0; // a new switch-on by the rules starts afresh inside a change
         state.rampEndAt = 0;
         state.rampLevel = null;
+        state.handChange = 0; // a light that comes on again takes its own start in the same change
       }
       this.track(state, on, brightness, dimming, now);
       this.note(state, `${this.clock(now)} ${dimming ? `dimmed to ${brightness} %` : `switched ${on ? `on at ${brightness} %` : 'off'}`}: ${why}`);
