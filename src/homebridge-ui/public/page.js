@@ -1691,7 +1691,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
       if (focusNewInput) { focusNewInput = false; name.focus(); }
     }
     const smoothBox = $('bl-rules-smooth');
-    if (smoothBox && !typing(smoothBox)) smoothBox.replaceChildren(smoothingPanel(null));
+    if (smoothBox && !typing(smoothBox)) keepFocus(smoothBox, () => smoothBox.replaceChildren(smoothingPanel(null)));
     const placeBox = $('bl-rules-place');
     if (placeBox && !typing(placeBox)) {
       placeBox.replaceChildren();
@@ -1767,12 +1767,13 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
   }
   // A labelled field with room for what is wrong with it (shown under the box; nothing is saved while it is wrong).
   const field = (label, control, help) => el('div', { class: 'mb-2' }, el('label', { class: 'form-label small mb-1', text: label }), control, help ? el('div', { class: 'form-text', text: help }) : null);
+  const openSmoothing = new Set(); // which smoothing folds are open ('global' or a rule's light), kept across the redraws
   /** The smoothing boxes with a small graph of the curve: for one rule (i = its place) or for all rules (i = null). */
   function smoothingPanel(i) {
     const own = i === null ? edits.rulesCfg(config).smoothing || {} : (edits.rulesCfg(config).rules[i] || {}).smoothing || {};
     const eff = edits.effectiveSmoothing(config, i);
     const select = (key, choices) => {
-      const sel = el('select', { class: 'form-select form-select-sm', style: 'width: auto', 'aria-label': key });
+      const sel = el('select', { class: 'form-select form-select-sm', style: 'width: auto', 'aria-label': key === 'scale' ? 'Scale of the change' : 'Easing of the change' });
       sel.append(el('option', { value: '', text: i === null ? 'default' : 'default (' + eff[key] + ')' }));
       for (const [value, text] of choices) sel.append(el('option', { value, text }));
       sel.value = own[key] === undefined ? '' : String(own[key]);
@@ -1801,14 +1802,18 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     svg.append(frame, line);
     graph.append(svg);
     const row = (label, ...children) => el('div', { class: 'd-flex flex-wrap align-items-start gap-2 mb-1' }, el('span', { class: 'pt-1 small', style: 'min-width: 11rem', text: label }), ...children);
-    return el('details', { class: 'mt-2' },
+    const openKey = i === null ? 'global' : String(rule && rule.light);
+    const details = el('details', { class: 'mt-2' },
       el('summary', { class: 'small', text: 'Smoothing (advanced)' }),
       row('Scale', select('scale', [['geometric', 'geometric: equal percent steps'], ['linear', 'linear: a straight line in percent'], ['lightness', 'lightness: equal steps of perceived lightness']])),
       row('Easing', select('ease', [['none', 'none'], ['in', 'in: slow start'], ['out', 'out: slow end'], ['inOut', 'in and out: slow start and end']]), number('power', 1, 6, 0.1, 'Easing strength 1 to 6')),
       row('Seconds between steps', number('stepSeconds', 5, 120, 1, 'Seconds between steps')),
       row('Largest step (%)', number('maxStep', 1, 20, 1, 'Largest step in percentage points')),
-      el('div', { class: 'small bl-muted', text: 'Empty boxes use the default for all rules, then the built-in one. The last step of a change always lands on the new level, even if it is larger than the largest step. Example: a change from ' + from + ' % to ' + to + ' %, left to right over the change time.' }),
+      el('div', { class: 'small bl-muted', text: 'Empty boxes use the default for all rules, then the built-in one. The last step of a change always lands on the new level, even if it is larger than the largest step (a very small largest step ends in one jump). The time between steps is approximate. Example: a change from ' + from + ' % to ' + to + ' %, left to right over the change time.' }),
       graph);
+    details.open = openSmoothing.has(openKey);
+    details.addEventListener('toggle', () => { if (details.open) openSmoothing.add(openKey); else openSmoothing.delete(openKey); });
+    return details;
   }
   function checkedField(label, input, key, apply, help) {
     const err = el('div', { class: 'small text-danger', role: 'alert' });

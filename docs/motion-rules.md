@@ -159,7 +159,7 @@ The shape of a gradual change can be set for all rules (the Rules tab, *Smoothin
 - `scale`: how brightness is measured while it moves. `geometric` (the default) changes the level by the same percentage each step; `linear` is a straight line in percent (it looks fast at the dim end); `lightness` moves in equal steps of perceived lightness (CIE L*), between the two.
 - `ease`: `none` (the default), `in` (slow start), `out` (slow end) or `inOut` (slow at both ends), bent by `power` (1 to 6, default 2; 1 is no bend).
 - `stepSeconds`: 5 to 120, default 10: the time between two steps.
-- `maxStep`: 1 to 20 percentage points, default no limit: the most one step may move the light. The last step of a change always lands on the new level, so it can be larger when the limit held the change back.
+- `maxStep`: 1 to 20 percentage points, default no limit: the most one step may move the light. The last step of a change always lands on the new level, so it can be larger when the limit held the change back (a very small limit therefore ends in one visible jump). The time between steps is approximate: each light waits up to 5 more seconds, so that lights changing together don't all send in the same second.
 
 Every combination starts on the old level and ends exactly on the new one. With the defaults a change behaves as it always did.
 

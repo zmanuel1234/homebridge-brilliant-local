@@ -147,12 +147,44 @@ test('seconds between steps: a 30 s interval gives about a third of the steps of
 });
 
 test('largest step: no step moves the light further than that, except the last one that lands on the new level', async () => {
-  const f = fake();
-  await runTo(f, new MotionRules(f.env, [rule(sm({ scale: 'linear', maxStep: 1, stepSeconds: 5 }))]), '2026-12-04T18:12:00Z');
-  const levels = [30, ...f.steps.map((s) => s.level)];
+  // 20 to 100 over a minute with a step every 30 s would move 40 points a step: the cap of 3 binds
+  const f = fake('2026-12-04T17:57:00Z');
+  const r: LightRule = { ...rule(sm({ scale: 'linear', maxStep: 3, stepSeconds: 30 })), rampMinutes: 1, profiles: [line('Evening', '18:00', '23:00', 100), line('Day', '06:00', '18:00', 20)] };
+  await runTo(f, new MotionRules(f.env, [r]), '2026-12-04T18:03:00Z');
+  const levels = [20, ...f.steps.map((s) => s.level)];
   const jumps = levels.slice(1).map((v, k) => v - (levels[k] as number));
-  assert.ok(jumps.slice(0, -1).every((j) => j >= 0 && j <= 1), `jumps ${jumps.join(',')}`);
-  assert.equal(f.lightState.level, 90, 'ends on the new level');
+  assert.ok(jumps.length >= 2, `steps ${levels.join(',')}`);
+  assert.ok(jumps.slice(0, -1).every((j) => j >= 0 && j <= 3), `capped jumps ${jumps.join(',')}`);
+  assert.ok((jumps[jumps.length - 1] as number) > 3, 'the last step is the one that lands, and it is larger');
+  assert.equal(f.lightState.level, 100, 'ends on the new level');
+});
+
+test('rampHand with smoothing: the curve from a hand-set level follows the rule\'s scale, not the built-in one', async () => {
+  const run = async (scale: 'linear' | 'geometric') => {
+    const f = fake('2026-12-04T17:55:00Z');
+    const rules = new MotionRules(f.env, [{ ...rule(sm({ scale })), rampHand: true }]);
+    rules.onLightState(1, false);
+    rules.onMotion(10);
+    await flush();
+    f.lightState.level = 20; // set at the wall
+    while (f.clock.ms < Date.parse('2026-12-04T18:05:00Z')) {
+      f.clock.ms += SEC;
+      rules.tick();
+      await flush();
+    }
+    return f.lightState.level;
+  };
+  const linear = await run('linear');
+  const geometric = await run('geometric');
+  assert.ok(linear > geometric, `half way from 20 to 90: linear ${linear}, geometric ${geometric}`);
+});
+
+test('a rule\'s own setting wins over the default for all rules, key by key', () => {
+  const errors: string[] = [];
+  const settings = parseMotionRules({ enabled: true, smoothing: { ease: 'in', stepSeconds: 30, scale: 'linear' }, rules: [{ light: 'Hall', rampMinutes: 10, smoothing: { ease: 'out', stepSeconds: 60 }, profiles: [{ sensors: [7] }] }] }, errors);
+  const dir = { lights: [{ address: 10, name: 'Hall' }], sensors: [{ address: 7, name: '7' }] };
+  const { rules } = resolveRules(settings, dir as never);
+  assert.deepEqual(rules[0]?.smoothing, { scale: 'linear', ease: 'out', power: 2, stepSeconds: 60 });
 });
 
 test('easing in a real change: the first minutes move less than the last ones', async () => {
