@@ -1063,3 +1063,105 @@ test('rules: two "off" answers in a row count as off; no answer to the second as
   assert.deepEqual(again, [1, 1]);
   assert.equal(rules.status()[0].on, false);
 });
+
+// A Brilliant switch fades in and reports "on" only when the fade ends: a read meanwhile answers "off" (seen live,
+// 20 Dec 2026: "thought to be on but is off", then "on" a second later, logged as a false report).
+test('rules: while the rules wait for a switch-on to be reported, the light is not asked, and an "off" answer is not believed', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  const reads = withReads(f, () => rules.onLightState(1, false)); // still fading in: answers "off"
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 100']);
+  advance(f, 1 * SEC);
+  rules.onMotion(10); // the sensor repeats its "motion" a second later
+  await flush();
+  assert.deepEqual(reads, [], 'not asked while its own "on" is awaited');
+  rules.onLightState(1, true); // the fade ends: its "on"
+  const s = rules.status()[0];
+  assert.equal(s.on, true);
+  assert.equal(s.origin, 'rule', 'still switched on by the rules');
+  assert.equal(s.waitingForQuiet, false);
+  assert.ok(!s.activity.some((a) => /found off|not by the rules/.test(a)), s.activity.join(' | '));
+  advance(f, 301 * SEC);
+  reads.length = 0;
+  f.env.readLight = async () => rules.onLightState(1, true);
+  rules.tick();
+  await flush();
+  advance(f, 1 * SEC);
+  rules.tick();
+  await flush();
+  assert.equal(f.commands.at(-1), 'off 1', 'the rules still switch it off after the quiet time');
+});
+
+test('rules: an "off" answer to a read sent while the switch-on is awaited is ignored, though the read itself was out', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  // A read that was already out (as if sent by another path) answers "off" twice during the fade.
+  f.env.readLight = async () => {};
+  (rules as unknown as { states: Map<number, { reading: boolean }> }).states.get(1)!.reading = true;
+  rules.onLightState(1, false);
+  rules.onLightState(1, false);
+  assert.equal(rules.status()[0].on, true, 'two "off" answers during the fade: still on');
+  rules.onLightState(1, true);
+  assert.equal(rules.status()[0].origin, 'rule');
+});
+
+test('rules: the wall switch turning the light off while its switch-on is awaited is believed at once', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  withReads(f, () => undefined);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  advance(f, 2 * SEC);
+  rules.onLightState(1, false); // the light's own report, not an answer to a read
+  const s = rules.status()[0];
+  assert.equal(s.on, false);
+  assert.equal(s.waitingForQuiet, true, 'switched off by hand: waits for quiet as before');
+});
+
+test('rules: when a switch-on is never reported, the light is asked again once the wait is over, and "off" is then believed', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  const reads = withReads(f, () => rules.onLightState(1, false));
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  advance(f, 10 * SEC);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(reads.length, 0, 'within the 15 s wait: not asked');
+  advance(f, 21 * SEC);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(reads.length, 2, 'asked, and the first "off" checked once more');
+  assert.equal(rules.status()[0].on, false, 'two "off" answers after the wait: it is off');
+});
+
+test('rules: dimming a light that is already on does not stop the rules asking it, and an "off" answer then counts', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ dim: { percent: 20, seconds: 30 } })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true);
+  advance(f, 301 * SEC);
+  f.env.readLight = async () => rules.onLightState(1, true);
+  rules.tick(); // asks first
+  await flush();
+  advance(f, 1 * SEC);
+  rules.tick(); // dims
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 20');
+  const reads = withReads(f, () => rules.onLightState(1, false)); // switched off at the wall, message lost
+  advance(f, 31 * SEC);
+  rules.onMotion(10);
+  await flush();
+  assert.equal(reads.length, 2, 'asked straight away, not held back as if fading in');
+  assert.equal(rules.status()[0].on, false);
+});
