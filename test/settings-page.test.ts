@@ -790,6 +790,7 @@ test('rules tab: its edits give settings the plugin accepts, keep everything els
   assert.equal(edits.checkField('rampMinutes', '60'), '');
   assert.notEqual(edits.checkField('rampMinutes', '61'), '');
   assert.notEqual(edits.checkField('rampMinutes', '2.5'), '');
+  edits.setRuleField(c, 0, 'rampHand', true);
   edits.addProfile(c, 0);
   edits.setProfileSensor(c, 0, 1, 'Hall motion', true);
   edits.setProfileField(c, 0, 0, 'holdMinutes', '20');
@@ -800,6 +801,9 @@ test('rules tab: its edits give settings the plugin accepts, keep everything els
   assert.equal(parsed.rules[0].holdMinutes, 2.5);
   assert.equal(parsed.rules[0].stayOffMinutes, 1.5);
   assert.equal(parsed.rules[0].rampMinutes, 10);
+  assert.equal(parsed.rules[0].rampHand, true);
+  edits.setRuleField(c, 0, 'rampHand', false);
+  assert.equal(clean(c).settings.motionRules.rules[0].rampHand, undefined, 'unticked: the key is gone');
   assert.equal(parsed.rules[0].profiles.length, 2);
   assert.deepEqual(parsed.rules[0].profiles[0].sensors, ['Entrance motion']);
   assert.equal(parsed.rules[0].profiles[0].brightness, 40);

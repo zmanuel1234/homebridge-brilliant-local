@@ -296,9 +296,9 @@
   }
   /** One field of a rule; an empty box means "the default" (the field is taken out). */
   function setRuleField(config, i, key, value) {
-    if (['light', 'mode', 'holdMinutes', 'stayOffMinutes', 'offAfterManual', 'preview', 'dimPercent', 'dimSeconds', 'rampMinutes', 'handOnPercent', 'handOnFollowsProfile'].indexOf(key) < 0) throw new Error('not a rule setting');
+    if (['light', 'mode', 'holdMinutes', 'stayOffMinutes', 'offAfterManual', 'preview', 'dimPercent', 'dimSeconds', 'rampMinutes', 'rampHand', 'handOnPercent', 'handOnFollowsProfile'].indexOf(key) < 0) throw new Error('not a rule setting');
     var r = ruleAt(config, i);
-    if (value === '' || value === null || value === undefined || (key === 'handOnFollowsProfile' && value === false)) delete r[key];
+    if (value === '' || value === null || value === undefined || ((key === 'handOnFollowsProfile' || key === 'rampHand') && value === false)) delete r[key];
     else r[key] = key === 'holdMinutes' || key === 'stayOffMinutes' || key === 'dimPercent' || key === 'dimSeconds' || key === 'rampMinutes' || key === 'handOnPercent' ? Number(value) : value;
   }
   /** A new profile: blank, or (from = the place of an existing profile) a copy of that one. */

@@ -617,3 +617,72 @@ test('a light that answers "on" keeps getting its steps, and is asked about once
   assert.ok(f.steps.length >= 20, `many steps, got ${f.steps.length}`);
   assert.ok(asked >= 1 && asked <= 9, `about once a minute, not every step, got ${asked}`);
 });
+
+// "Also when I set the level myself" (rampHand): a light follows each change of the time line from wherever it is.
+const lateLine = line('Late', '23:00', '06:00', 20);
+
+test('rampHand: a level set at the wall before the change is the starting point, and the light ends exactly on the new line', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ rampHand: true })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await run(f, rules, 5); // 17:55, on at 50
+  f.lightState.level = 40; // dimmed at the wall, well before the change
+  await run(f, rules, 7); // 18:01:30: the change is under way
+  assert.ok(f.steps.length >= 2, `steps from 40, got ${f.steps.join(',')}`);
+  assert.ok(f.steps[0] > 40 && f.steps[0] < 45, `starts from 40, got ${f.steps[0]}`);
+  await run(f, rules, 11);
+  assert.equal(f.lightState.level, 70);
+  assert.deepEqual([...f.steps].sort((a, b) => a - b), f.steps, 'only upwards');
+});
+
+test('without rampHand the same hand-set level is left alone', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await run(f, rules, 5);
+  f.lightState.level = 40;
+  await run(f, rules, 18);
+  assert.deepEqual(f.steps, []);
+  assert.equal(f.lightState.level, 40);
+});
+
+test('rampHand: a light switched on outside the rules, at any level, follows too', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ rampHand: true })]);
+  rules.onLightState(1, false);
+  f.lightState.level = 35;
+  rules.onLightState(1, true); // switched on at the wall
+  await flush();
+  assert.equal(rules.status()[0].origin, 'manual');
+  await run(f, rules, 23);
+  assert.equal(f.lightState.level, 70);
+  assert.ok(f.steps.length >= 6);
+});
+
+test('rampHand: a level set during a change stops that change; between changes it stays; the next change takes it along again', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ rampHand: true, holdSeconds: 43200, profiles: [line('Evening', '18:00', '23:00', 70), line('Day', '06:00', '18:00', 50), lateLine] })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await run(f, rules, 13, false); // 18:03:30
+  f.lightState.level = 30; // wall dimmer during the change
+  await run(f, rules, 10, false);
+  assert.equal(f.lightState.level, 30, 'left alone for the rest of that change');
+  const steps = f.steps.length;
+  await run(f, rules, 60 * 4, false); // to about 22:13: your level stays between changes
+  assert.equal(f.steps.length, steps);
+  assert.equal(f.lightState.level, 30);
+  await run(f, rules, 60, false); // through the change at 23:00 (70 to 20)
+  assert.equal(f.lightState.level, 20, 'the next change takes it along, ending on the new line');
+  assert.ok(f.steps.some((x) => x < 30 && x > 20), 'smoothly');
+});
+
+test('rampHand in the settings: only with a change time', () => {
+  const errors: string[] = [];
+  const on = parseMotionRules({ enabled: true, rules: [{ light: 'Hall', rampMinutes: 10, rampHand: true, profiles: [{ sensors: [7] }] }] }, errors);
+  assert.equal(on.rules[0]?.rampHand, true);
+  const none = parseMotionRules({ enabled: true, rules: [{ light: 'Hall', rampHand: true, profiles: [{ sensors: [7] }] }] }, errors);
+  assert.equal(none.rules[0]?.rampHand, undefined);
+});
