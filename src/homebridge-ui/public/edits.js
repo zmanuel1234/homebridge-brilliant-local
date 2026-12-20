@@ -250,6 +250,49 @@
     return isFinite(n) ? n : null;
   }
 
+  // The rows of "the panel's own stored copy of each light": one per light record, with the switch that holds it and that switch's status light,
+  // matched by the ids the panel stores (a switch's id is the start of its light's id), never by name: two records can share a name
+  // (a companion's line record and the real light). `d` is a panel's details; without the full list (an older agent) the plain list is used, by name.
+  function panelLightRows(d) {
+    if (!d) return [];
+    var PREFIX = 'switch_config:';
+    var all = Array.isArray(d.meshAll) ? d.meshAll : [];
+    var vars = function (m) { return Array.isArray(m.vars) ? m.vars : []; };
+    var get = function (m, k) { return vars(m).find(function (v) { return v.k === k; }); };
+    var isSwitch = function (m) { return m && m.device === 'ble_mesh' && String(m.id).indexOf(PREFIX) === 0; };
+    var switches = all.filter(isSwitch);
+    var lights = all.filter(function (m) { return m && m.device === 'ble_mesh' && !isSwitch(m) && (get(m, 'motion_low_threshold') || get(m, 'motion_high_threshold')); });
+    // A number within a range, or null (the panel's text is shown only when it is a plain number).
+    var num = function (v, low, high) {
+      if (!v || typeof v.v !== 'string' || !/^\s*-?\d+(\.\d+)?\s*$/.test(v.v)) return null;
+      var n = Number(v.v);
+      return n >= low && n <= high ? n : null;
+    };
+    var rows = lights.map(function (m) {
+      var owners = switches.filter(function (x) {
+        var prefix = String(x.id).slice(PREFIX.length);
+        return prefix.length >= 16 && String(m.id).indexOf(prefix) === 0;
+      });
+      var owner = owners.length === 1 ? owners[0] : null;
+      var low = get(m, 'motion_low_threshold');
+      var high = get(m, 'motion_high_threshold');
+      return { name: m.name || m.id, owner: owner ? (owner.name || (get(owner, 'display_name') || {}).v || null) : null, low: num(low, 0, 255), high: num(high, 0, 255), led: owner ? num(get(owner, 'status_light_max_brightness'), 0, 1000) : null, lowSet: !!(low && low.s), highSet: !!(high && high.s) };
+    });
+    // The plain list holds every light the panel has; the full list can be cut short by the agent (its size limits), so a light
+    // it lacks is still shown (by name, without its switch), never dropped.
+    var have = {};
+    for (var i = 0; i < rows.length; i++) have[rows[i].name] = (have[rows[i].name] || 0) + 1;
+    var seen = {};
+    var plain = Array.isArray(d.meshLights) ? d.meshLights : [];
+    for (var j = 0; j < plain.length; j++) {
+      var m = plain[j];
+      seen[m.name] = (seen[m.name] || 0) + 1;
+      if (seen[m.name] <= (have[m.name] || 0)) continue;
+      rows.push({ name: m.name, owner: null, low: m.low, high: m.high, led: have[m.name] ? null : panelLedOfLight(d.meshAll, m.name), lowSet: !!m.lowSet, highSet: !!m.highSet });
+    }
+    return rows;
+  }
+
   // The panel's own settings that can be changed from the page, as the panel shows them: the motion thresholds from its sensor
   // readings, the rest from its own entries (`panelAll`). A number is null when the panel didn't show it (an older agent, say).
   var PANEL_SELF = [
@@ -577,6 +620,7 @@
     panelSelfValues: panelSelfValues,
     selfShownCurrent: selfShownCurrent,
     panelLedOfLight: panelLedOfLight,
+    panelLightRows: panelLightRows,
     panelReads: panelReads,
     panelsReadSince: panelsReadSince,
     detailsSummary: detailsSummary,

@@ -298,6 +298,7 @@ interface Edits {
   profileHasSensor(p: unknown, sensor: { name: string; address: number }): boolean;
   panelReads(d: unknown): Record<string, string | null>;
   panelLedOfLight(meshAll: unknown, lightName: string): number | null;
+  panelLightRows(d: unknown): { name: string; owner: string | null; low: number | null; high: number | null; led: number | null; lowSet: boolean; highSet: boolean }[];
   PANEL_SELF: { key: string; min: number; max: number }[];
   panelSelfValues(d: unknown): Record<string, number | null>;
   selfShownCurrent(kept: { value?: number; read?: string | null; until?: number } | undefined, read: string | null): boolean;
@@ -1084,4 +1085,47 @@ test("page edits: a panel's motion now and last motion read in words", () => {
   assert.equal(edits.lastMotionText({ now: true, since: iso(1000), last: iso(1000) }, now), 'now');
   assert.equal(edits.lastMotionText({ now: false, since: iso(1000), last: null }, now), 'none seen since the plugin started');
   assert.match(edits.lastMotionText({ now: false, since: iso(3_600_000 * 2), last: iso(3_600_000 * 2) }, now), /^2 h ago \(/);
+});
+
+test("page edits: the panel's light records are matched to their switches by id, so two records with one name are told apart", () => {
+  const A = 'a'.repeat(32);
+  const B = 'b'.repeat(32);
+  const C = 'c'.repeat(32);
+  const sw = (id: string, name: string, led: string) => ({ device: 'ble_mesh', id: `switch_config:${id}`, name, vars: [{ k: 'status_light_max_brightness', v: led, s: true }] });
+  const light = (id: string, name: string, low: string, high: string) => ({ device: 'ble_mesh', id, name, vars: [{ k: 'motion_low_threshold', v: low, s: true }, { k: 'motion_high_threshold', v: high, s: false }] });
+  // A real light (A) and two companions (B, C) whose records carry the light's name, one of them without " - (Line)".
+  const meshAll = [light(B, 'Hall Lights', '20', '95'), light(C, 'Hall Lights - (Line)', '20', '95'), light(A, 'Hall Lights', '25', '90'), sw(A, 'Hall Living Switch', '500'), sw(B, 'Hall Bedroom Switch', '300'), sw(C, 'Hall Entrance Switch', '')];
+  const rows = JSON.parse(JSON.stringify(edits.panelLightRows({ meshAll, meshLights: [] }))) as ReturnType<Edits['panelLightRows']>;
+  assert.deepEqual(rows.map((r) => [r.name, r.owner, r.low, r.high, r.led, r.lowSet, r.highSet]), [
+    ['Hall Lights', 'Hall Bedroom Switch', 20, 95, 300, true, false],
+    ['Hall Lights - (Line)', 'Hall Entrance Switch', 20, 95, null, true, false],
+    ['Hall Lights', 'Hall Living Switch', 25, 90, 500, true, false],
+  ]);
+  assert.equal(edits.panelLedOfLight(meshAll, 'Hall Lights'), null, 'by name the two records stay ambiguous');
+  // Without the full list (an older agent) the plain list is shown, by name, with no switch.
+  const old = JSON.parse(JSON.stringify(edits.panelLightRows({ meshAll: null, meshLights: [{ name: 'X', low: 1, high: 2, lowSet: true, highSet: true }] }))) as ReturnType<Edits['panelLightRows']>;
+  assert.deepEqual(old, [{ name: 'X', owner: null, low: 1, high: 2, led: null, lowSet: true, highSet: true }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(edits.panelLightRows(null))), []);
+});
+
+test("page edits: a light the full list lacks is still shown, odd values are not numbers, and a light with only a high threshold is kept", () => {
+  const A = 'a'.repeat(32);
+  const sw = { device: 'ble_mesh', id: `switch_config:${A}`, name: 'Hall Living Switch', vars: [{ k: 'status_light_max_brightness', v: ' ', s: true }] };
+  const light = { device: 'ble_mesh', id: A, name: 'Hall Lights', vars: [{ k: 'motion_low_threshold', v: '999', s: true }, { k: 'motion_high_threshold', v: '0x10', s: true }] };
+  const onlyHigh = { device: 'ble_mesh', id: 'b'.repeat(32), name: 'Edge', vars: [{ k: 'motion_high_threshold', v: '80', s: false }] };
+  const rows = JSON.parse(JSON.stringify(edits.panelLightRows({
+    meshAll: [light, onlyHigh, sw],
+    meshLights: [{ name: 'Hall Lights', low: 20, high: 95, lowSet: true, highSet: true }, { name: 'Cut Off', low: 20, high: 95, lowSet: true, highSet: true }, { name: 'Edge', low: null, high: 80, lowSet: false, highSet: false }],
+  }))) as ReturnType<Edits['panelLightRows']>;
+  assert.deepEqual(rows.map((r) => [r.name, r.owner, r.low, r.high, r.led]), [
+    ['Hall Lights', 'Hall Living Switch', null, null, null],
+    ['Edge', null, null, 80, null],
+    ['Cut Off', null, 20, 95, null],
+  ]);
+  // Two records of one name where the full list holds only one: the second still appears, from the plain list.
+  const two = JSON.parse(JSON.stringify(edits.panelLightRows({ meshAll: [light, sw], meshLights: [{ name: 'Hall Lights', low: 1, high: 2 }, { name: 'Hall Lights', low: 3, high: 4 }] }))) as ReturnType<Edits['panelLightRows']>;
+  assert.deepEqual(two.map((r) => [r.name, r.owner, r.low]), [['Hall Lights', 'Hall Living Switch', null], ['Hall Lights', null, 3]]);
+  // A short id prefix is no owner.
+  const short = { ...sw, id: 'switch_config:abc' };
+  assert.equal((JSON.parse(JSON.stringify(edits.panelLightRows({ meshAll: [{ ...light, id: 'abc00000' }, short] }))) as ReturnType<Edits['panelLightRows']>)[0].owner, null);
 });
