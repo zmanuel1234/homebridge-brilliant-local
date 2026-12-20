@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0-beta.4 - 2026-12-20
+
+Tidier start-up and log, and the motion level row says whether the plugin keeps it on.
+
+- No more false warning at start-up for a rule on a panel light ("… isn't the name of a light; this light is left out", followed by the rule starting with it anyway). The rules now start once the panels have put back the lights they had at the last run, so they're worked out once, with those lights known.
+- The "sunset to sunrise follows …" line is logged once, not every time the rules are worked out again.
+- The switches' motion thresholds are read once at start-up and once an hour, not twice: the level log now takes the readings the Sensors & tuning tab makes (it reads them itself only if none come within two minutes).
+- A switch's answer to the plugin's own read of its motion state is logged as "motion now: no (property 0xc, a read)", not as "motion cleared", which looked like an event. Real motion messages are logged as before.
+- Sensors & tuning tab: the Motion level reporting row says whether the plugin keeps it on ("on, kept on while the level log is on"), whether it will turn it on again, or that you paused it by turning it off there (a pause from an earlier visit to the page isn't known to the page, so the row says it may be).
+- Measured on a panel with 0.5.0-beta.3: setting reporting on again restarts the panel's 5-minute timer, so with the level log on it now stays on with no gaps (one write per panel about every 4½ minutes).
+
 ## 0.5.0-beta.3 - 2026-12-20
 
 The panels' motion level is kept on while the level log is on, so it is there all day, not only for 5 minutes.

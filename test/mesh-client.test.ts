@@ -331,6 +331,9 @@ test('timing lines: readable, with names, percent, signal and the reply or its a
   assert.equal(formatTrace({ ...heard, status: { kind: 'property', property: msg.PROP_MOTION_DETECTED, value: 1 } }, names, PLUGIN), 'Mesh heard: "Stairs Top" (35) → everyone: motion, signal -71 dBm.');
   assert.equal(formatTrace({ ...heard, src: 31, dst: PLUGIN, status: { kind: 'level', level: 782 } }, names, PLUGIN), 'Mesh heard: "Main Hallway" (31) → Homebridge: 78 %, signal -71 dBm.');
   assert.equal(formatTrace({ ...heard, src: 77, dst: 41, rssi: null, status: null }, names, PLUGIN), 'Mesh heard: 77 → 41: c12008130c0100.');
+  // The answer to the plugin's own read of a switch's motion is not an event: it says so.
+  assert.equal(formatTrace({ ...heard, dst: PLUGIN, status: { kind: 'property', property: msg.PROP_MOTION_DETECTED, value: 0 } }, names, PLUGIN), 'Mesh heard: "Stairs Top" (35) → Homebridge: motion now: no (property 0xc, a read), signal -71 dBm.');
+  assert.equal(formatTrace({ ...heard, dst: 41, status: { kind: 'property', property: msg.PROP_MOTION_DETECTED, value: 0 } }, names, PLUGIN), 'Mesh heard: "Stairs Top" (35) → 41: motion cleared, signal -71 dBm.');
 });
 
 test('client: a set is confirmed by the switch\'s announcement to everyone when its reply to the plugin is lost', async () => {

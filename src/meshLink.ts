@@ -115,12 +115,13 @@ export class MeshLink {
     this.deviceNames = devices.map((d) => ({ address: d.address, brilliant: appName(d), companion: d.role === 'companion' }));
     if (s.logSensorLevels) {
       const file = join(o.storagePath, 'brilliant-local', 'sensor-levels.csv');
-      this.sensorLog = new SensorLog({ file, sensors, plugin: s.address, client: this.client, isUp: () => this.radio.isUp, log: o.log });
+      // The Sensors & tuning tab's own threshold reads (below) are handed to it, so they aren't read twice.
+      this.sensorLog = new SensorLog({ file, sensors, plugin: s.address, client: this.client, isUp: () => this.radio.isUp, log: o.log, limitsFromElsewhere: sensors.length > 0 });
       o.log.info(`Mesh: logging ${sensors.length} motion sensor(s)' levels to ${file}.`);
     }
     // The settings page's Sensors tab: their thresholds, read and changed here.
     if (sensors.length) {
-      this.limits = new SensorLimits({ dir: join(o.storagePath, LIMITS_FOLDER), sensors, client: this.client, isUp: () => this.radio.isUp, log: o.log, startDelayMs: o.limitsDelayMs, mirror: s.mirrorCompanions ? companionGroups(devices).filter((g) => sensors.some((x) => x.address === g.source)).map((g) => ({ source: g.source, followers: g.followers.filter((a) => sensors.some((x) => x.address === a)) })).filter((g) => g.followers.length) : [], copies: (a, l, h) => (this.copyThresholds ? this.copyThresholds(a, l, h) : Promise.resolve({ ok: true, message: '' })) });
+      this.limits = new SensorLimits({ dir: join(o.storagePath, LIMITS_FOLDER), sensors, client: this.client, isUp: () => this.radio.isUp, log: o.log, startDelayMs: o.limitsDelayMs, mirror: s.mirrorCompanions ? companionGroups(devices).filter((g) => sensors.some((x) => x.address === g.source)).map((g) => ({ source: g.source, followers: g.followers.filter((a) => sensors.some((x) => x.address === a)) })).filter((g) => g.followers.length) : [], copies: (a, l, h) => (this.copyThresholds ? this.copyThresholds(a, l, h) : Promise.resolve({ ok: true, message: '' })), onRead: (a, l, h) => this.sensorLog?.noteLimits(a, l, h) });
     }
 
     // A switch renamed in the Brilliant app: its new name is picked up whenever the radio (re)connects, no restart needed.
@@ -267,7 +268,9 @@ export function formatTrace(e: MeshTrace, nameOf: (address: number) => string | 
       : s.kind === 'level'
         ? `${Math.round(s.level / 10)} %`
         : s.property === PROP_MOTION_DETECTED
-          ? s.value ? 'motion' : 'motion cleared'
+          ? e.dst === plugin
+            ? `motion now: ${s.value ? 'yes' : 'no'} (property 0x${s.property.toString(16)}, a read)` // an answer to the plugin's read, not an event
+            : s.value ? 'motion' : 'motion cleared'
           : `property 0x${s.property.toString(16)} = ${s.value}`;
   const signal = e.rssi === null ? '' : `, signal ${e.rssi} dBm`;
   return `Mesh heard: ${who(e.src)} → ${who(e.dst)}: ${said}${signal}.`;

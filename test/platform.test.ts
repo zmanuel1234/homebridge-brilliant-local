@@ -353,6 +353,23 @@ function definePlatformTests(hap: Hap): void {
     assert.match(text, /,Family room Motion,panel,level,,,,,stopped\n/);
   });
 
+  test('platform: a rule for a panel light from the last run starts with it known: no "isn\'t the name of a light" warning, and the sunset line once', () => {
+    const devices = [{ address: 52, name: 'Hallway Bedroom', role: 'light', motion: true }] as DiscoveredSwitch[];
+    const uuid = hap.uuid.generate('homebridge-brilliant-local:panel-light:Family room:gangbox_peripheral_0');
+    const cached = Object.assign(new hap.Accessory('Office Light', uuid), { context: { kind: 'panel-light', panel: 'Family room', load: 'gangbox_peripheral_0', name: 'Office Light' } }) as unknown as PlatformAccessory;
+    const { lines, platform, api } = homebridge({
+      mesh: MESH,
+      panels: { enabled: true, devices: [{ name: 'Family room', host: '127.0.0.1', port: 1, token: 'fe'.repeat(32) }] },
+      motionRules: { enabled: true, latitude: 40.7, longitude: -74, rules: [{ light: 'Office Light', profiles: [{ sensors: [52], when: 'sun' }] }, { light: 'Hallway Bedroom', profiles: [{ sensors: [52], when: 'sun' }] }] },
+    }, { devices, cached: [cached] });
+    const log = lines.join('\n');
+    assert.doesNotMatch(log, /isn't the name of a light/);
+    assert.match(log, /Motion rules: 2 light\(s\): .*Office Light/);
+    assert.equal(lines.filter((l) => /sunset to sunrise follows/.test(l)).length, 1, 'the sunset line once');
+    platform.mesh?.stop();
+    api.emit('shutdown');
+  });
+
   test('platform: motion rules saved in config.json while the plugin runs are picked up without a restart', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'hb-config-'));
     const configFile = join(dir, 'config.json');

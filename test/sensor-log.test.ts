@@ -85,6 +85,32 @@ test('sensor log: motion starts readings of the thresholds and then the level, e
   assert.equal(levels[0].signal, '-70');
 });
 
+test('sensor log: thresholds handed over by the Sensors & tuning reads are not read again; with none handed over it still reads them itself', async () => {
+  // Handed over: the thresholds are logged from it, and nothing is asked for them at start-up.
+  const asked: number[] = [];
+  const client = { pending: 0, getProperty: async (_a: number, p: number) => (asked.push(p), p === 0x05 ? 8 : p === 0x06 ? 20 : 5) } as unknown as MeshClient;
+  const file = join(mkdtempSync(join(tmpdir(), 'sensor-log-')), 'x.csv');
+  const log = { debug: () => undefined, warn: () => undefined } as unknown as Logging;
+  const sl = new SensorLog({ file, sensors: [{ address: 52, name: 'A' }], plugin: PLUGIN, client, isUp: () => true, log, firstReadMs: 5, flushMs: 5, restEveryMs: 50, limitsFromElsewhere: true, limitsFallbackMs: 400 });
+  sl.start();
+  sl.noteLimits(52, 8, 20);
+  sl.noteLimits(52, 8, 20); // the same again (the hourly read) is not news
+  await wait(150);
+  sl.stop();
+  assert.ok(!asked.includes(0x05) && !asked.includes(0x06), `no threshold reads of its own, asked ${asked.join(',')}`);
+  const limits = rows(file).filter((r) => r.event === 'limits');
+  assert.deepEqual(limits.map((r) => [r.low, r.high, r.why]), [['8', '20', 'start']]);
+  // Nothing handed over: after the fallback wait it reads them itself.
+  const asked2: number[] = [];
+  const client2 = { pending: 0, getProperty: async (_a: number, p: number) => (asked2.push(p), p === 0x05 ? 8 : p === 0x06 ? 20 : 5) } as unknown as MeshClient;
+  const file2 = join(mkdtempSync(join(tmpdir(), 'sensor-log-')), 'x.csv');
+  const sl2 = new SensorLog({ file: file2, sensors: [{ address: 52, name: 'A' }], plugin: PLUGIN, client: client2, isUp: () => true, log, firstReadMs: 5, flushMs: 5, restEveryMs: 50, limitsFromElsewhere: true, limitsFallbackMs: 100 });
+  sl2.start();
+  await until(() => asked2.includes(0x06));
+  sl2.stop();
+  assert.ok(asked2.includes(0x05));
+});
+
 test('sensor log: a command waiting for its answer holds the readings back (Home comes first)', async () => {
   const asked: number[] = [];
   const client = { pending: 1, getProperty: async (a: number, p: number) => void asked.push(p) } as unknown as MeshClient;

@@ -62,6 +62,10 @@ export interface SensorLogOptions {
   flushMs?: number;
   /** After starting: when the first threshold reading is (the first resting level is three times that), staggered per sensor. */
   firstReadMs?: number;
+  /** The thresholds are also read elsewhere and handed over with noteLimits (the Sensors & tuning tab's reads): then this
+   * log's own start-up and hourly reads wait for those, and only happen if none come (`limitsFallbackMs` after starting). */
+  limitsFromElsewhere?: boolean;
+  limitsFallbackMs?: number;
 }
 
 interface State {
@@ -142,8 +146,8 @@ export class SensorLog {
         limitsAt: null,
         burst: false,
         clearedAt: null,
-        // Staggered, so the sensors aren't all read at once.
-        limitsDue: t + first + (i * first) / 3,
+        // Staggered, so the sensors aren't all read at once; later when another part reads them and hands them over.
+        limitsDue: t + (o.limitsFromElsewhere ? (o.limitsFallbackMs ?? 120_000) : 0) + first + (i * first) / 3,
         restDue: t + 3 * first + (i * first) / 2,
         lastRssi: null,
         lastHeard: new Map(),
@@ -285,10 +289,15 @@ export class SensorLog {
     if (value !== null) this.row(st, 'level', { level: value, signal: st.lastRssi, why });
   }
 
-  private async readLimits(st: State, why: string): Promise<void> {
-    const low = await this.read(st, PROP_MOTION_LOW_THRESHOLD);
-    const high = await this.read(st, PROP_MOTION_HIGH_THRESHOLD);
-    if (low === null || high === null) return;
+  /** Thresholds read elsewhere (the Sensors & tuning tab's reads): taken as this log's own reading, so they aren't read twice. */
+  noteLimits(address: number, low: number, high: number): void {
+    const st = this.states.get(address);
+    if (!st || this.stopped) return;
+    this.takeLimits(st, low, high, st.low === null ? 'start' : 'hourly');
+    st.limitsDue = this.now() + this.limitsEveryMs;
+  }
+
+  private takeLimits(st: State, low: number, high: number, why: string): void {
     st.limitsAt = this.now();
     const changed = st.low !== low || st.high !== high;
     const first = st.low === null;
@@ -296,6 +305,13 @@ export class SensorLog {
     st.high = high;
     // Written when first read or changed; a reading that finds the same limits again isn't news.
     if (changed) this.row(st, 'limits', { signal: st.lastRssi, why: first ? why : 'changed' });
+  }
+
+  private async readLimits(st: State, why: string): Promise<void> {
+    const low = await this.read(st, PROP_MOTION_LOW_THRESHOLD);
+    const high = await this.read(st, PROP_MOTION_HIGH_THRESHOLD);
+    if (low === null || high === null) return;
+    this.takeLimits(st, low, high, why);
   }
 
   /** One property read, queued behind the others and skipped while a command is waiting. Null: no value. */

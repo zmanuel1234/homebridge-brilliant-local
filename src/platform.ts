@@ -219,12 +219,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
           return light ? light.command(change) : Promise.reject(new Error('the panel light is gone'));
         } });
       this.rules.inputsExist = this.inputs.length > 0;
-      try {
-        this.rules.start();
-      } catch (err) {
-        this.log.error(`Motion rules: couldn't start (${(err as Error).message}).`);
-      }
-      this.watchRules();
+      // Started below, once the panels have put back the lights they had at the last run: a rule for a panel light
+      // is then worked out once, with that light known (not warned about as unknown first).
     }
 
     if (panels.enabled) {
@@ -238,9 +234,16 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
           this.log.error(`[${panel.name}] couldn't start (${(err as Error).message}).`);
         }
       }
-      this.rules?.refreshPanelLights(); // the lights the panels had at the last run are known now: rules for them can start
     } else {
       this.log.info('Panels: off.');
+    }
+    if (this.rules) {
+      try {
+        this.rules.start(); // the lights the panels had at the last run are known now
+      } catch (err) {
+        this.log.error(`Motion rules: couldn't start (${(err as Error).message}).`);
+      }
+      this.watchRules();
     }
 
     // Off by default: keep the panels in step with the switches. After Home changes a
