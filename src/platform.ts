@@ -285,7 +285,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         panels: () => this.panelClients.map((client, i) => ({ name: this.panelNames[i], client })),
         log: this.log,
         onChanged: () => this.details?.onPanelUp(),
-        onSet: (panel, key, value) => {
+        onBeforeSet: (panel, key, value) => {
           if (key === 'motionScore') this.levelKeeper?.onUserSet(panel, value === 1);
         },
       });

@@ -440,6 +440,14 @@ def report(path, last, switch, show, groups=(), within=10.0):
     if within <= 0:
         sys.exit('--within must be more than 0 seconds.')
     since = rows[-1]['_t'] - timedelta(hours=last)
+    # When each sensor's motion has been in the log, by its 'connected' rows (a panel's; written from 0.5.0-beta.3 on),
+    # including the last one before the window: a panel connected yesterday is in the log from the window's start.
+    connected = {}
+    for r in rows:
+        if r['why'] == 'connected':
+            name = r['switch']
+            if r['_t'] <= since or name not in connected:
+                connected[name] = max(r['_t'], since)
     rows = [r for r in rows if r['_t'] >= since]
     until = rows[-1]['_t']
     every = sorted({r['switch'] for r in rows})
@@ -474,7 +482,10 @@ def report(path, last, switch, show, groups=(), within=10.0):
                 for ev in events[m]:
                     levels = [v for _t, v, _l, _h in ev['levels']]
                     ev['peak'] = max(levels) if levels else None
-        group_report(members, events, within, show, {m: by_name[m][0]['_t'] for m in members if by_name.get(m)})
+        # From its 'connected' row if it has one; for a log from before those rows, its first row (a switch logs every few
+        # minutes, so that is close; a panel's first row is only a guess, and the report says when it used it).
+        first_seen = {m: connected.get(m, by_name[m][0]['_t'] if by_name.get(m) else None) for m in members}
+        group_report(members, events, within, show, first_seen)
 
 
 def main(argv=None):

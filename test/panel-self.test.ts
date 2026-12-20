@@ -124,6 +124,24 @@ test('panel settings: the page\'s routes check the request and write it for the 
   assert.equal(r.panelSelfRequest({ panel: 'P', key: 'brightness', value: 6 }).ok, false);
 });
 
+test('panel settings: the motion level keep-alive is told before the write, not after (so it never undoes a Turn off)', async () => {
+  const order: string[] = [];
+  const warns: string[] = [];
+  const log = { debug: () => undefined, warn: (m: string) => warns.push(m), info: () => undefined, error: () => undefined } as unknown as Logging;
+  const dir = join(mkdtempSync(join(tmpdir(), 'panelself-')), LIMITS_FOLDER);
+  mkdirSync(dir, { recursive: true });
+  const client = { isUp: true, ownConfig: async (k: string, v: number) => (order.push(`write ${k}=${v}`), { before: 1, now: v }) };
+  const self = new PanelSelf({ dir, panels: () => [{ name: 'Hall panel', client }], log, onChanged: () => undefined, onBeforeSet: (p, k, v) => order.push(`before ${p} ${k}=${v}`), pollMs: 10 });
+  self.start();
+  try {
+    writeFileSync(join(dir, PANEL_SELF_REQUEST_FILE), JSON.stringify({ id: 'r1', at: Date.now(), action: 'set', panel: 'Hall panel', key: 'motionScore', value: 0 }));
+    await until(() => order.length === 2);
+    assert.deepEqual(order, ['before Hall panel motionScore=0', 'write motionScore=0']);
+  } finally {
+    self.stop();
+  }
+});
+
 test('panel settings: motion level reporting is said as on or off, and an agent from before it says what to do', async () => {
   const calls: [string, number][] = [];
   let old = false;

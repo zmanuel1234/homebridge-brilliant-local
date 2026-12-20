@@ -26,6 +26,10 @@ export interface PanelLevelKeeperOptions {
   refreshMs?: number;
   /** An "off" this soon after a refresh means the refresh didn't restart the panel's timer. */
   refreshProofMs?: number;
+  /** The panel's own timer (it turns reporting off this long after it was turned on). */
+  panelTimerMs?: number;
+  /** After turning it on, how long to wait for the panel's level before taking it as not working. */
+  levelWaitMs?: number;
   /** How often each panel is looked at. */
   checkMs?: number;
   /** After a failed write, the first wait before trying again (doubled each time, up to `maxBackoffMs`). */
@@ -35,6 +39,10 @@ export interface PanelLevelKeeperOptions {
 
 const REFRESH_MS = 270_000;
 const REFRESH_PROOF_MS = 120_000;
+const PANEL_TIMER_MS = 300_000;
+/** How close to the panel's 5 minutes an "off" must come to be its timer (and not a disconnect or the Brilliant app). */
+const TIMER_SLACK_MS = 30_000;
+const LEVEL_WAIT_MS = 30_000;
 const CHECK_MS = 15_000;
 const BACKOFF_MS = 60_000;
 const MAX_BACKOFF_MS = 15 * 60_000;
@@ -53,6 +61,8 @@ interface Panel {
   refreshedAt: number | null;
   /** null: not known yet; false: a refresh doesn't restart the panel's timer, so only re-arm after it turns off. */
   refreshWorks: boolean | null;
+  /** Turned on at this time and no level has come yet (null: not waiting). */
+  awaitingSince: number | null;
   failures: number;
   nextTryAt: number;
   warnedAt: number;
@@ -69,7 +79,7 @@ export class PanelLevelKeeper {
   }
 
   add(name: string, client: KeeperClient): void {
-    this.panels.set(name, { name, client, paused: false, unsupported: false, busy: false, armedAt: null, refreshedAt: null, refreshWorks: null, failures: 0, nextTryAt: 0, warnedAt: -Infinity });
+    this.panels.set(name, { name, client, paused: false, unsupported: false, busy: false, armedAt: null, refreshedAt: null, refreshWorks: null, awaitingSince: null, failures: 0, nextTryAt: 0, warnedAt: -Infinity });
   }
 
   start(): void {
@@ -93,9 +103,18 @@ export class PanelLevelKeeper {
   onLevel(name: string, level: number | null): void {
     const p = this.panels.get(name);
     if (!p || this.stopped) return;
-    if (level !== null) return;
+    if (level !== null) {
+      // Its level came: it works (a write that succeeds but brings no level doesn't count).
+      p.awaitingSince = null;
+      p.failures = 0;
+      return;
+    }
     const t = this.now();
-    if (p.refreshedAt !== null && p.refreshWorks !== false && t - p.refreshedAt < (this.o.refreshProofMs ?? REFRESH_PROOF_MS)) {
+    // Turned off by the panel's timer (connected, about 5 minutes after it was last turned on) soon after a refresh: the
+    // refresh didn't restart the timer. A disconnect, or the Brilliant app's Motion screen closing, doesn't count.
+    const timer = this.o.panelTimerMs ?? PANEL_TIMER_MS;
+    const atTimer = p.armedAt !== null && Math.abs(t - p.armedAt - timer) <= TIMER_SLACK_MS;
+    if (p.client.isUp && atTimer && p.refreshedAt !== null && p.refreshWorks !== false && t - p.refreshedAt < (this.o.refreshProofMs ?? REFRESH_PROOF_MS)) {
       // Turned off soon after it was set on again: setting it again doesn't restart the panel's timer.
       p.refreshWorks = false;
       this.o.log.info(`[${name}] The panel doesn't restart its 5-minute motion level timer when it is set on again, so it is turned on again each time the panel turns it off (a gap of a few seconds every 5 minutes).`);
@@ -107,7 +126,7 @@ export class PanelLevelKeeper {
   onUp(name: string): void {
     const p = this.panels.get(name);
     if (!p) return;
-    p.nextTryAt = 0;
+    if (p.failures === 0) p.nextTryAt = 0; // after failures the back-off stands, connection or not
     setTimeout(() => this.check(p), 3000).unref();
   }
 
@@ -129,9 +148,19 @@ export class PanelLevelKeeper {
     if (t < p.nextTryAt) return;
     const level = p.client.state.motionLevel;
     if (level === null) {
+      if (p.awaitingSince !== null) {
+        // Turned on, but no level came: a panel that takes the setting but doesn't report (or a level the agent can't
+        // read). Not a reason to write again every check: a failure, with the back-off.
+        if (t - p.awaitingSince < (this.o.levelWaitMs ?? LEVEL_WAIT_MS)) return;
+        p.awaitingSince = null;
+        this.failed(p, 'the panel took the setting but reported no level');
+        return;
+      }
       void this.arm(p, false);
       return;
     }
+    p.awaitingSince = null;
+    p.failures = 0;
     // On: set it again a little before the panel's 5 minutes are up, unless that has been seen not to help.
     const last = p.refreshedAt ?? p.armedAt;
     if (p.refreshWorks !== false && last !== null && t - last >= (this.o.refreshMs ?? REFRESH_MS)) void this.arm(p, true);
@@ -148,8 +177,9 @@ export class PanelLevelKeeper {
       else {
         p.armedAt = t;
         p.refreshedAt = null;
+        // Its level should come within seconds; until then (or until it is taken as a failure) no more writes.
+        p.awaitingSince = p.client.state?.motionLevel === null ? t : null;
       }
-      p.failures = 0;
       p.nextTryAt = 0;
       this.o.log.debug(`[${p.name}] Motion level reporting ${refresh ? 'set on again before the panel\'s 5 minutes were up' : 'turned on again'} (the level log is on).`);
     } catch (err) {
@@ -159,18 +189,24 @@ export class PanelLevelKeeper {
         this.o.log.warn(`[${p.name}] Motion level reporting can't be kept on (${message}). Install the agent again on the Setup tab; until then this panel's levels are logged only when you turn reporting on yourself.`);
         return;
       }
-      p.failures++;
-      const wait = Math.min((this.o.backoffMs ?? BACKOFF_MS) * 2 ** (p.failures - 1), this.o.maxBackoffMs ?? MAX_BACKOFF_MS);
-      const t = this.now();
-      p.nextTryAt = t + wait;
-      if (t - p.warnedAt >= WARN_EVERY_MS) {
-        p.warnedAt = t;
-        this.o.log.warn(`[${p.name}] Couldn't turn motion level reporting on again (${message}); trying again in ${Math.round(wait / 1000)} s.`);
-      } else {
-        this.o.log.debug(`[${p.name}] Couldn't turn motion level reporting on again (${message}); trying again in ${Math.round(wait / 1000)} s.`);
-      }
+      this.failed(p, message);
     } finally {
       p.busy = false;
+    }
+  }
+
+  /** A try that didn't work: wait longer each time; warned about at most once an hour. */
+  private failed(p: Panel, message: string): void {
+    p.failures++;
+    const wait = Math.min((this.o.backoffMs ?? BACKOFF_MS) * 2 ** (p.failures - 1), this.o.maxBackoffMs ?? MAX_BACKOFF_MS);
+    const t = this.now();
+    p.nextTryAt = t + wait;
+    const line = `[${p.name}] Couldn't turn motion level reporting on again (${message}); trying again in ${Math.round(wait / 1000)} s.`;
+    if (t - p.warnedAt >= WARN_EVERY_MS) {
+      p.warnedAt = t;
+      this.o.log.warn(line);
+    } else {
+      this.o.log.debug(line);
     }
   }
 }

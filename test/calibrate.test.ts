@@ -235,6 +235,18 @@ test("calibrate: a panel's 'stopped' row ends its level, and a sensor is not cou
   assert.match(out, /no levels came during these events \(its Motion level reporting was off then\)/);
 });
 
+test("calibrate: a panel connected before the report's window is counted from its start, so a quiet morning still shows its misses", { skip: have ? false : `${PYTHON} isn't available` }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'calibrate-'));
+  const file = join(dir, 'sensor-levels.csv');
+  const P = 'Living Room Panel Motion';
+  const rows = [`2026-11-28T08:00:00.000-05:00,${P},panel,level,,20,60,,connected`]; // two days before: outside --last 24
+  for (const h of ['09', '10', '13']) for (const [n, a] of [['A', '1'], ['B', '2'], ['C', '3']]) rows.push(`${T(`${h}:00:00.000`)},${n},${a},motion,,20,95,-70,`, `${T(`${h}:00:10.000`)},${n},${a},cleared,,20,95,-70,`);
+  rows.push(`${T('13:00:01.000')},${P},panel,motion,,20,60,,`, `${T('13:00:09.000')},${P},panel,cleared,,20,60,,`);
+  writeFileSync(file, [HEADER, ...rows.sort()].join('\n') + '\n');
+  const out = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--last', '24', '--group', 'A,B,C,Living Room Panel'], { encoding: 'utf8' }).stdout;
+  assert.match(out, /Living Room Panel Motion: 1 event\(s\), 0 alone, missed 2 the others saw/, 'connected long before: 09:00 and 10:00 are its misses');
+});
+
 test('calibrate: a log with NUL bytes in it (a write cut short by a power loss) is still read, the damaged line skipped', { skip: have ? false : `${PYTHON} isn't available` }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'calibrate-nul-'));
   const file = join(dir, 'sensor-levels.csv');

@@ -138,8 +138,9 @@ export interface PanelSelfOptions {
   log: Pick<Logging, 'info' | 'warn' | 'debug'>;
   /** The panels' own readings are looked at again after a change. */
   onChanged: () => void;
-  /** A setting of a panel that took, as the panel now shows it (for the motion level keep-alive: the page's on or off). */
-  onSet?: (panel: string, key: PanelSelfKey, value: number) => void;
+  /** A setting of a panel about to be written from the page (for the motion level keep-alive: told before the write, so the
+   * panel turning reporting off isn't taken for its own timer and turned on again). */
+  onBeforeSet?: (panel: string, key: PanelSelfKey, value: number) => void;
   pollMs?: number;
   now?: () => number;
 }
@@ -261,6 +262,7 @@ export class PanelSelf {
     if (req.action === 'load') return this.changeLoad(req, panel, say);
     const label = PANEL_SELF_RANGES[req.key].label;
     try {
+      this.o.onBeforeSet?.(req.panel, req.key, req.value);
       const r = await panel.client.ownConfig(req.key, req.value);
       if ((req.key === 'mediaVolume' || req.key === 'alertVolume') && Object.hasOwn(this.saved, req.panel) && this.saved[req.panel][req.key] !== null) {
         // A volume set by hand replaces what an earlier mute remembered for it.
@@ -270,7 +272,6 @@ export class PanelSelf {
       const shown = (v: number | null): string => (v === null ? 'unknown' : req.key === 'motionScore' ? (v === 1 ? 'on' : 'off') : String(v));
       this.o.log.info(`Panel settings: ${req.panel} ${label} changed from ${shown(r.before)} to ${shown(r.now)} (from the settings page).`);
       say(true, `${req.panel}: ${label} is now ${shown(r.now)}${r.before === null ? '' : ` (was ${shown(r.before)})`}.`, r.now);
-      this.o.onSet?.(req.panel, req.key, r.now);
       this.o.onChanged();
     } catch (err) {
       let message = (err as Error).message;

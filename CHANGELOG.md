@@ -9,6 +9,7 @@ The panels' motion level is kept on while the level log is on, so it is there al
 - `--group`: a sensor is only counted as having missed a moment once it was in the log (from its `connected` row, or its first row in older logs), and the report says so. A panel logged only from this afternoon was counted as missing the whole morning.
 - For a panel whose events have no levels, the report says its reporting was off then (it blamed the radio, as for a switch).
 - The Turn on button's help text says the panel turns it off after 5 minutes and what the log setting does.
+- Safety of the keep-alive: Turn off on the page pauses it before the write (so the panel going off is never taken for its timer and turned on again); a panel that takes the setting but reports no level is treated as a failure, with the back-off, not written to every 15 s; a disconnect is never taken as "the panel doesn't restart its timer"; reconnecting doesn't skip the back-off.
 
 ## 0.5.0-beta.2 - 2026-12-20
 

@@ -8,7 +8,7 @@ import { PanelLevelKeeper } from '../src/panelLevelKeeper.js';
 const MIN = 60_000;
 
 /** A panel with Brilliant's 5-minute timer. `restarts`: whether setting it on again while on restarts the timer. */
-function panel(o: { restarts: boolean; agent?: 'old' | 'locked' | 'flaky' }) {
+function panel(o: { restarts: boolean; agent?: 'old' | 'locked' | 'flaky' | 'silent' }) {
   let t = 0;
   let onSince: number | null = null;
   const writes: number[] = [];
@@ -19,7 +19,8 @@ function panel(o: { restarts: boolean; agent?: 'old' | 'locked' | 'flaky' }) {
       return up;
     },
     get state() {
-      return { motionLevel: onSince !== null ? 7 : null };
+      // 'silent': takes the setting, but no level ever comes (an unreadable level, say)
+      return { motionLevel: onSince !== null && o.agent !== 'silent' ? 7 : null };
     },
     ownConfig: async (key: string, value: number) => {
       assert.deepEqual([key, value], ['motionScore', 1], 'the only write is turning reporting on');
@@ -190,5 +191,66 @@ test('keeper: nothing is written while the panel is not connected; it is looked 
   k.onUp('Living Room Panel');
   await new Promise((r) => setTimeout(r, 3100));
   assert.equal(p.writes.length, 1);
+  k.stop();
+});
+
+test('keeper: the page\'s Turn off is not undone: the keeper is paused before the write, so the panel going off is left alone', async () => {
+  const p = panel({ restarts: true });
+  const { log } = quiet();
+  const k = new PanelLevelKeeper({ log, now: p.now, checkMs: 1e9 });
+  k.add('Living Room Panel', p.client);
+  k.start();
+  await new Promise((r) => setImmediate(r));
+  const writes = p.writes.length;
+  // As PanelSelf does it: told before the write; the agent then pushes the state with no level during its read-back.
+  k.onUserSet('Living Room Panel', false);
+  p.advance(5 * MIN);
+  k.onLevel('Living Room Panel', null);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(p.writes.length, writes, 'not turned on again');
+  k.stop();
+});
+
+test('keeper: a panel that takes the setting but reports no level is not written to every 15 s: it backs off', async () => {
+  const p = panel({ restarts: true, agent: 'silent' });
+  const { log, lines } = quiet();
+  const k = new PanelLevelKeeper({ log, now: p.now, checkMs: 1e9 });
+  k.add('Living Room Panel', p.client);
+  k.start();
+  await run(k, p, 60);
+  k.stop();
+  assert.ok(p.writes.length <= 8, `a few writes an hour, backing off, not 240: got ${p.writes.length}`);
+  assert.equal(lines.filter((l) => l.startsWith('warn')).length, 1);
+  assert.match(lines.find((l) => l.startsWith('warn')) ?? '', /took the setting but reported no level/);
+});
+
+test("keeper: a disconnect soon after a refresh is not taken for the panel's timer", async () => {
+  const p = panel({ restarts: true });
+  const { log, lines } = quiet();
+  const k = new PanelLevelKeeper({ log, now: p.now, checkMs: 1e9 });
+  k.add('Living Room Panel', p.client);
+  k.start();
+  await new Promise((r) => setImmediate(r));
+  await run(k, p, 4.75); // past the first refresh at 4.5 minutes
+  p.setUp(false);
+  k.onLevel('Living Room Panel', null); // the client says "no level" when the connection drops
+  p.setUp(true);
+  await run(k, p, 30);
+  k.stop();
+  assert.doesNotMatch(lines.join('\n'), /doesn't restart/);
+  const gaps = p.writes.slice(1).map((w, i) => w - p.writes[i]);
+  assert.ok(gaps.every((g) => g < 5 * MIN), 'still refreshing before the 5 minutes');
+});
+
+test('keeper: a connection that keeps dropping and coming back does not skip the back-off', async () => {
+  const p = panel({ restarts: true, agent: 'locked' });
+  const { log } = quiet();
+  const k = new PanelLevelKeeper({ log, now: p.now, checkMs: 1e9 });
+  k.add('Living Room Panel', p.client);
+  const inner = (k as unknown as { panels: Map<string, { nextTryAt: number; failures: number }> }).panels.get('Living Room Panel')!;
+  inner.failures = 3;
+  inner.nextTryAt = p.now() + 10 * MIN;
+  k.onUp('Living Room Panel');
+  assert.equal(inner.nextTryAt, p.now() + 10 * MIN);
   k.stop();
 });
