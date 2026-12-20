@@ -1189,7 +1189,11 @@
         section.append(el('p', { class: 'small bl-muted', text: "Check this panel's badge on the Setup tab: its agent may need to be installed again." }));
       }
       const d = p.details;
-      if (!d) continue;
+      if (!d) {
+        // The panel's motion is pushed live: it shows even when its details could not be read.
+        if (p.motion) section.append(table(['', ''], [['Motion now', edits.motionNowText(p.motion, Date.now())], ['Last motion', edits.lastMotionText(p.motion, Date.now())]]));
+        continue;
+      }
       const s = d.sensor;
       const t = d.temps;
       const rows = [

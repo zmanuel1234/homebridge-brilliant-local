@@ -162,7 +162,7 @@ export class DeviceDetails {
     if (was && was.now === motion) return;
     const t = this.now();
     // A start and an end both count as "seen" (the end is the last moment there was motion).
-    this.motions.set(name, { now: motion, since: t, last: motion === null ? (was?.last ?? null) : t });
+    this.motions.set(name, { now: motion, since: t, last: motion === null && was?.now !== true ? (was?.last ?? null) : t });
     const entry = this.state.panels.find((e) => e.name === name);
     if (!entry) return; // before the first read: the read picks it up
     entry.motion = this.motionOf(name);
@@ -249,6 +249,16 @@ export class DeviceDetails {
   }
 
   stop(): void {
+    // The motion kept for the page must not say "yes" for ever after a clean stop.
+    if (!this.stopped) {
+      for (const [name, m] of this.motions) {
+        if (m.now === null) continue;
+        this.onPanelMotion(name, null);
+      }
+      if (this.motionTimer) clearTimeout(this.motionTimer);
+      this.motionTimer = undefined;
+      this.save();
+    }
     this.stopped = true;
     for (const t of [this.timer, this.panelTimer]) if (t) clearInterval(t);
     for (const t of [this.startTimer, this.panelSoon, this.motionTimer]) if (t) clearTimeout(t);
@@ -318,6 +328,8 @@ export class DeviceDetails {
         entries.push({ ...(before ?? { name: p.name, read: null }), error: (err as Error).message, motion: this.motionOf(p.name) });
       }
     }
+    // A push that came while a slower panel was being read went to the old entries: stamp them all again.
+    for (const e of entries) e.motion = this.motionOf(e.name);
     this.state.panels = entries;
     this.save();
     return { failed, total: sources.length };
