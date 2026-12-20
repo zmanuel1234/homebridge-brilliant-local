@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 - 2026-12-19
+
+Gradual change of brightness when a time line changes.
+
+- New rule option, **Change gradually** (Rules tab, a rule's *More options*; setting `rampMinutes`, 1 to 60, off unless set). When the time line that fits a sensor changes to one with another brightness (for example 50 % until 18:00, then 70 %), a light that is on moves to the new brightness over that many minutes, in small steps along a curve that changes the level by the same percentage each time, and ends exactly at the new level. It never outlasts the new line, a light switched on during the change starts part-way through it, and the time lines stay the only thing you set.
+- A level you change yourself (the wall dimmer, Home's brightness slider) is left alone for the rest of that change, with a note on the light's card. A light switched on outside the rules follows the change when it is at the old line's brightness.
+- The card always says when a light came on or went off without the rules, and a false "off" report followed within seconds by "on" is undone and logged.
+- A first "off" answer to the rules' own question is asked once more before it is believed, which ends the false "thought to be on, found off" notes.
+- The documentation of the gradual change has its own section (docs/motion-rules.md). The details of each step of the way are in the beta entries below.
+
 ## 0.3.0-beta.5 - 2026-12-19
 
 A light that answers "off" to the rules' question is asked once more.
