@@ -169,6 +169,8 @@ interface LightState {
   reading: boolean;
   /** An "off" answer to the rules' own question is being checked by asking once more (see `onLightState`). */
   confirming: boolean;
+  /** Numbers the rules' questions, so a late settle of an old one cannot clear the flags of a newer one. */
+  readId: number;
   /** The wait (ms) of a rule with a fixed stay-off time, taken when the light was switched off; null: wait for quiet. */
   blockFixed: number | null;
   busy: boolean;
@@ -299,6 +301,7 @@ export class MotionRules {
           lastRead: 0,
           reading: false,
           confirming: false,
+          readId: 0,
           blockFixed: null,
           busy: false,
           expected: null,
@@ -394,10 +397,11 @@ export class MotionRules {
     if (!read || rule.preview === true || state.on !== true || state.busy || state.reading || now - state.lastRead < READ_EVERY_MS) return false;
     state.lastRead = now;
     state.reading = true;
-    read.call(this.host, rule.light).then(
-      () => { if (!state.confirming) state.reading = false; },
-      () => { if (!state.confirming) state.reading = false; }, // no answer: what the rules believe stays
-    );
+    const id = ++state.readId;
+    const done = (): void => {
+      if (!state.confirming && state.readId === id) state.reading = false; // no answer: what the rules believe stays
+    };
+    Promise.resolve().then(() => read.call(this.host, rule.light)).then(done, done);
     return true;
   }
 
@@ -410,11 +414,13 @@ export class MotionRules {
     const read = this.host.readLight;
     if (!read) return;
     state.confirming = true;
+    const id = ++state.readId;
     const done = (): void => {
+      if (state.readId !== id) return;
       state.confirming = false;
       state.reading = false;
     };
-    read.call(this.host, light).then(done, done);
+    Promise.resolve().then(() => read.call(this.host, light)).then(done, done);
   }
 
   /** Switches the light on if motion at this sensor should; returns what happened, in words (for the Recent motion list). */
