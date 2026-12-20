@@ -1067,7 +1067,7 @@ test('rules tab: the smoothing boxes edit the rule or the default for all rules,
 
 test('rules tab: the card explains a gradual change, with and without "also when I set the level myself"', () => {
   const page = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
-  assert.match(page, /A level you set yourself \(Home, the wall dimmer\) is left alone for that change/);
-  assert.match(page, /from whatever level it has, a level you set yourself or a light you switched on yourself included/);
+  assert.match(page, /A level you set yourself \(Home, the wall dimmer\) is left alone for that change; a light you switched on yourself follows only if it is still at the old line/);
+  assert.match(page, /from whatever level it has, including a level you set yourself or a light you switched on yourself/);
   assert.match(page, /between changes your level stays, and the next change takes it along again/);
 });

@@ -2,7 +2,7 @@
 
 ## 0.4.0-beta.4 - 2026-12-20
 
-- The rule card now explains the gradual change on its own: without the "also when I set the level myself" box it says that a level you set yourself is left alone for that change; with it, that the light moves from whatever level it has, that a change you make during a change stops it for that light, and that between changes your level stays and the next change takes it along again.
+- The rule card now explains the gradual change on its own: without the "also when I set the level myself" box it says that a level you set yourself is left alone for that change and that a light you switched on yourself follows only if it is still at the old line's brightness; with it, that the light moves from whatever level it has, that a change you make during a change stops it for that light, and that between changes your level stays and the next change takes it along again.
 
 ## 0.4.0-beta.3 - 2026-12-20
 
