@@ -539,3 +539,81 @@ test('a step whose read is still out when the light is switched off sends nothin
   await flush();
   assert.equal(f.steps.length, steps, 'nothing sent after the switch-off');
 });
+
+test('a level chosen in Home while a step is reading the light is not overwritten', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  let release: (() => void) | null = null;
+  let hold = false;
+  const read = f.env.readLevel!;
+  f.env.readLevel = async (light) => {
+    if (hold) await new Promise<void>((r) => (release = r));
+    return read(light);
+  };
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  while (f.clock.ms < Date.parse('2026-12-04T18:02:00Z')) {
+    f.clock.ms += SEC;
+    if (f.clock.ms % (20 * SEC) === 0) rules.onMotion(10);
+    rules.tick();
+    await flush();
+  }
+  const steps = f.steps.length;
+  hold = true;
+  while (!release && f.clock.ms < Date.parse('2026-12-04T18:03:00Z')) {
+    f.clock.ms += SEC;
+    rules.onMotion(10);
+    rules.tick();
+    await flush();
+  }
+  assert.ok(release, 'a step is waiting for its read');
+  rules.noteHomeLevel(1); // the slider, during the read; the read itself still returns the level the rules set
+  (release as unknown as () => void)();
+  await flush();
+  assert.equal(f.steps.length, steps, 'the step sends nothing');
+  assert.ok(rules.status()[0].activity.some((a) => /a level was chosen in Home/.test(a)));
+});
+
+test('a light that is really off (its off message was lost) is not switched on by a step of the change', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  const rules = new MotionRules(f.env, [rule()]);
+  const asked: number[] = [];
+  f.env.readLight = async (light) => {
+    asked.push(light);
+    rules.onLightState(light, false); // it was off all along
+  };
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  while (f.clock.ms < Date.parse('2026-12-04T18:04:00Z')) {
+    f.clock.ms += SEC;
+    if (f.clock.ms % (20 * SEC) === 0) rules.onMotion(10);
+    rules.tick();
+    await flush();
+  }
+  assert.ok(asked.length >= 1, 'the light was asked');
+  assert.deepEqual(f.steps, [], 'no level was set on a light that is off');
+  assert.equal(rules.status()[0].on, false);
+});
+
+test('a light that answers "on" keeps getting its steps, and is asked about once a minute at most', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  const rules = new MotionRules(f.env, [rule({ holdSeconds: 3600 })]);
+  let asked = 0;
+  f.env.readLight = async (light) => {
+    asked++;
+    rules.onLightState(light, true);
+  };
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  while (f.clock.ms < Date.parse('2026-12-04T18:12:00Z')) {
+    f.clock.ms += SEC;
+    rules.tick();
+    await flush();
+  }
+  assert.equal(f.lightState.level, 70);
+  assert.ok(f.steps.length >= 20, `many steps, got ${f.steps.length}`);
+  assert.ok(asked >= 1 && asked <= 9, `about once a minute, not every step, got ${asked}`);
+});

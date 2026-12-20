@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 - 2026-12-19
+
+Fixes from the independent review of 0.3.0.
+
+- Fixed: a level chosen with Home's brightness slider while a step of the gradual change was reading the light could be overwritten by that step. The step now checks again before it sends anything.
+- Fixed: when the plugin had missed a light's "off" message, a step of the gradual change could switch that light on again (a level set switches an off light on). About once a minute a step now asks the light whether it is on first, and a first "off" answer is checked once more before the step goes ahead.
+- Documentation: the text on lights dimmed before going off matches what the plugin does (the light comes back at the level it had before the dim, and the change goes on from there).
+
 ## 0.3.0 - 2026-12-19
 
 Gradual change of brightness when a time line changes.
@@ -7,7 +15,7 @@ Gradual change of brightness when a time line changes.
 - New rule option, **Change gradually** (Rules tab, a rule's *More options*; setting `rampMinutes`, 1 to 60, off unless set). When the time line that fits a sensor changes to one with another brightness (for example 50 % until 18:00, then 70 %), a light that is on moves to the new brightness over that many minutes, in small steps along a curve that changes the level by the same percentage each time, and ends exactly at the new level. It never outlasts the new line, a light switched on during the change starts part-way through it, and the time lines stay the only thing you set.
 - A level you change yourself (the wall dimmer, Home's brightness slider) is left alone for the rest of that change, with a note on the light's card. A light switched on outside the rules follows the change when it is at the old line's brightness.
 - The card always says when a light came on or went off without the rules, and a false "off" report followed within seconds by "on" is undone and logged.
-- A first "off" answer to the rules' own question is asked once more before it is believed, which ends the false "thought to be on, found off" notes.
+- A first "off" answer to the rules' own question is asked once more before it is believed, which greatly reduces the false "thought to be on, found off" notes (two "off" answers in a row still count).
 - The documentation of the gradual change has its own section (docs/motion-rules.md). The details of each step of the way are in the beta entries below.
 
 ## 0.3.0-beta.5 - 2026-12-19
