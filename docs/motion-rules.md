@@ -36,7 +36,7 @@ left exactly as it is now: if the rules had switched it on, it stays on until yo
 log says so. If the rule is added again later, it starts from what the light reports then. Only the rules are picked up this way: any other setting, and
 rules on a plugin that started with the mesh switched off, need a restart of the child bridge.
 
-**Notes on a line.** The Rules tab marks a line in red when it is probably not what was meant: a clock window that carries over midnight and runs longer than 12 hours (easy to do by swapping From and Until), days together with a sunrise or sunset window (days there are the calendar day it is now, so the hours after midnight belong to the next day), a line that no earlier line leaves a chance to match, a clock line with a missing or equal time, and a line with no sensor. A window that carries over midnight and is 12 hours or shorter (11 PM to 7 AM) is only mentioned, in grey. The notes do not change what a line does.
+**Notes on a line.** The Rules tab marks a line in red when it is probably not what was meant: a clock window that carries over midnight and runs longer than 12 hours (easy to do by swapping From and Until), days together with a sunrise or sunset window (days there are the calendar day it is now, so the hours after midnight belong to the next day), a line that no earlier line leaves a chance to match, a clock line with a missing or equal time or a line with no sensor (the plugin leaves such a line out and logs an error). A window that carries over midnight and is 12 hours or shorter (11 PM to 7 AM) is only mentioned, in grey. The notes do not change what a line does.
 
 ## A panel's own lights
 

@@ -413,6 +413,18 @@
     if (qf < 0 || qt < 0 || pf < 0 || pt < 0 || qf >= qt || pf >= pt) return false;
     return qf <= pf && pt <= qt;
   }
+  /** Whether the plugin keeps a line: a known "when", two different clock times for a clock line, and at least one sensor (the others are left out, with an error in the log). */
+  function lineKept(p) {
+    var when = p.when || 'always';
+    if (when !== 'always' && when !== 'sun' && when !== 'day' && when !== 'clock') return false;
+    if (list(p.sensors).length === 0) return false;
+    if (when === 'clock') {
+      var f = clockMinutes(p.from);
+      var t = clockMinutes(p.to);
+      if (f < 0 || t < 0 || f === t) return false;
+    }
+    return true;
+  }
   /** Whether an earlier profile always wins over profile j (same or more sensors, a window that covers it), so j can never apply: the place of that profile, or -1. */
   function shadowedBy(config, i, j) {
     var ps = ruleAt(config, i).profiles;
@@ -421,12 +433,14 @@
     var mine = list(p.sensors).map(function (n) { return String(n).trim().toLowerCase(); });
     for (var k = 0; k < j; k++) {
       var q = ps[k];
+      if (!q || !lineKept(q)) continue; // a blank form row, or a line the plugin leaves out, covers nothing
       var theirs = list(q.sensors).map(function (n) { return String(n).trim().toLowerCase(); });
       var qd = list(q.days);
       var pd = list(p.days);
       if (qd.length > 0 && (pd.length === 0 || !pd.every(function (d) { return qd.indexOf(d) >= 0; }))) continue;
       var qw = q.when || 'always';
       var pw = p.when || 'always';
+      if (pw === 'clock' && clockMinutes(p.from) > clockMinutes(p.to) && qd.length > 0) continue; // the days of a window over midnight move to the day it started
       var covers = qw === 'always' || (qw === pw && (qw !== 'clock' || (q.from === p.from && q.to === p.to) || clockHolds(q, p)));
       if (covers && mine.length > 0 && mine.every(function (n) { return theirs.indexOf(n) >= 0; })) return k;
     }
@@ -434,7 +448,8 @@
   }
   /** The minutes of the day (0 to 1439) of an "HH:MM" time, or -1. */
   function clockMinutes(v) {
-    return CLOCK.test(String(v)) ? Number(String(v).slice(0, 2)) * 60 + Number(String(v).slice(3)) : -1;
+    var m = /^\s*([01]?\d|2[0-3]):([0-5]\d)\s*$/.exec(String(v));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
   }
   function clockWords(v) {
     var m = clockMinutes(v);
@@ -451,12 +466,14 @@
     var out = [];
     if (!p) return out;
     var when = p.when || 'always';
-    var days = list(p.days);
+    var days = list(p.days).filter(function (d, k, a) { return a.indexOf(d) === k; });
+    if (days.length >= 7) days = [];
+    if (when !== 'always' && when !== 'sun' && when !== 'day' && when !== 'clock') out.push({ level: 'warn', text: 'The "when" of this line (' + String(when) + ') is not one the plugin knows, so it leaves the line out (and logs an error).' });
     if (when === 'clock') {
       var from = clockMinutes(p.from);
       var to = clockMinutes(p.to);
-      if (from < 0 || to < 0) out.push({ level: 'warn', text: 'This line needs a From and an Until time; until it has both it counts as all day.' });
-      else if (from === to) out.push({ level: 'warn', text: 'From and Until are the same time, so this line counts as all day. Pick two different times, or choose "All day".' });
+      if (from < 0 || to < 0) out.push({ level: 'warn', text: 'This line needs a From and an Until time: until it has both, the plugin leaves it out (and logs an error).' });
+      else if (from === to) out.push({ level: 'warn', text: 'From and Until are the same time, so the plugin leaves this line out (and logs an error). Pick two different times, or choose "All day".' });
       else if (from > to) {
         var hours = (1440 - from + to) / 60;
         var span = clockWords(p.from) + ' until ' + clockWords(p.to) + ' the next day (' + (Math.round(hours * 10) / 10) + ' hours)';
@@ -465,7 +482,7 @@
       }
     }
     if ((when === 'sun' || when === 'day') && days.length > 0) out.push({ level: 'warn', text: 'Days with a sunrise or sunset window count the calendar day it is now: after midnight the new day applies, so the early hours of a day that is not ticked are not covered.' });
-    if (list(p.sensors).length === 0) out.push({ level: 'warn', text: 'No sensor is chosen, so this line never switches the light.' });
+    if (list(p.sensors).length === 0) out.push({ level: 'warn', text: 'No sensor is chosen, so the plugin leaves this line out: it never switches the light.' });
     var cover = shadowedBy(config, i, j);
     if (cover >= 0) out.push({ level: 'warn', text: 'This line is never used: line ' + (cover + 1) + ' above already covers these sensors at these times.' });
     return out;
