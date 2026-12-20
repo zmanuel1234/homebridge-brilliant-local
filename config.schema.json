@@ -144,6 +144,12 @@
             "type": "boolean",
             "default": false
           },
+          "keepPanelLevels": {
+            "title": "Keep the panels' motion level reporting on while logging",
+            "description": "While the log above is on, each panel's own Motion level reporting is kept on, so its level is in the log all day. The panel turns it off by itself 5 minutes after it was turned on; the plugin turns it on again (one write to the panel every few minutes). When the log is turned off, or the plugin stops, the panel turns it off within 5 minutes. Turning it off on the Sensors & tuning tab pauses this for that panel.",
+            "type": "boolean",
+            "default": true
+          },
           "adapter": {
             "title": "Bluetooth adapter",
             "description": "Which Bluetooth the radio service uses. Built-in is this computer's own; USB adapter is one plugged in (for example on an extension cable, for better range). After changing it, run the radio service command again: the Setup tab shows it.",
@@ -634,6 +640,12 @@
         "name",
         "mesh.adapter",
         "mesh.logSensorLevels",
+        {
+          "key": "mesh.keepPanelLevels",
+          "condition": {
+            "functionBody": "return !!(model.mesh && model.mesh.logSensorLevels);"
+          }
+        },
         {
           "key": "mesh.pollSeconds",
           "type": "number"

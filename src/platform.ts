@@ -14,6 +14,7 @@ import { PanelLight, PanelMotion, type PanelAccessoryContext } from './panels/ac
 import { PanelClient, type PanelLoad, type PanelState } from './panels/client.js';
 import { DeviceDetails } from './details.js';
 import { DeviceTuning } from './tuning.js';
+import { PanelLevelKeeper } from './panelLevelKeeper.js';
 import { PanelSelf } from './panelSelf.js';
 import { PanelCopies } from './panelCopies.js';
 import { LIMITS_FOLDER, takeRequestText } from './limits.js';
@@ -67,6 +68,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private readonly rawConfig: Record<string, unknown>;
   private tuning: DeviceTuning | null = null;
   private panelSelf: PanelSelf | null = null;
+  /** Keeps the panels' motion level reporting on while the level log is on (mesh.logSensorLevels, mesh.keepPanelLevels). */
+  private levelKeeper: PanelLevelKeeper | null = null;
   /** Lights whose new state is about to be told to the panels (the last state for a light wins), by mesh address (by name when there is none). */
   private meshTimingShown = 0;
   private readonly meshTell = new Map<string, { timer: NodeJS.Timeout; state: { on: boolean; level?: number } }>();
@@ -282,8 +285,17 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
         panels: () => this.panelClients.map((client, i) => ({ name: this.panelNames[i], client })),
         log: this.log,
         onChanged: () => this.details?.onPanelUp(),
+        onSet: (panel, key, value) => {
+          if (key === 'motionScore') this.levelKeeper?.onUserSet(panel, value === 1);
+        },
       });
       this.panelSelf.start();
+      // The level log only exists with the mesh (it's the switches' log); the panels' levels go in it too.
+      if (link && this.settings.mesh.logSensorLevels && this.settings.mesh.keepPanelLevels && this.panelClients.length) {
+        this.levelKeeper = new PanelLevelKeeper({ log: this.log });
+        this.panelClients.forEach((client, i) => this.levelKeeper?.add(this.panelNames[i], client));
+        this.levelKeeper.start();
+      }
       link?.onRadioUp(() => this.details?.onRadioUp());
       if (link?.isUp) this.details.onRadioUp();
       this.details.start();
@@ -489,6 +501,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     client.on('up', () => {
       this.log.info(`[${panel.name}] Connected to the panel agent.`);
       this.details?.onPanelUp();
+      this.levelKeeper?.onUp(panel.name);
+      this.panelLogRow(panel, 'connected', null); // the level log knows from when this panel's motion is in it
     });
     client.on('down', () => {
       this.panelMotionLast.set(panel.id, null);
@@ -510,11 +524,13 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   /** A panel's motion level arrives (only while its motion level reporting is on): the Details tab and the level log. */
   private panelLevel(panel: PanelSettings, level: number | null): void {
     this.details?.onPanelLevel(panel.name, level);
-    if (level !== null) this.panelLogRow(panel, 'level', level);
+    // A level that stops (the panel turned reporting off, or went away) is a row too, so the report doesn't hold the last one.
+    this.panelLogRow(panel, level === null ? 'stopped' : 'level', level);
+    this.levelKeeper?.onLevel(panel.name, level);
   }
 
   /** A row in the motion level log (mesh.logSensorLevels), with the panel's thresholds as last read for the Details tab. */
-  private panelLogRow(panel: PanelSettings, event: 'motion' | 'cleared' | 'level', level: number | null): void {
+  private panelLogRow(panel: PanelSettings, event: 'motion' | 'cleared' | 'level' | 'stopped' | 'connected', level: number | null): void {
     if (!this.mesh) return;
     const sensor = this.details?.panelsNow().find((e) => e.name === panel.name)?.details?.sensor;
     this.mesh.panelSensorRow(`${panel.name} Motion`, event, level, sensor?.low ?? null, sensor?.high ?? null);
@@ -626,6 +642,7 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     each(() => this.details?.stop());
     each(() => this.tuning?.stop());
     each(() => this.panelSelf?.stop());
+    each(() => this.levelKeeper?.stop());
     for (const client of this.panelClients) each(() => client.close());
     for (const sensor of this.motionSensors) each(() => sensor.stop());
     each(() => this.mesh?.stop());

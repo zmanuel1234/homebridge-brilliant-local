@@ -410,7 +410,10 @@ agent (install it again on the Setup tab). The page and the plugin pass the requ
 pick up within a minute is dropped.
 
 **Motion level reporting** (a row with a *Turn on* / *Turn off* button): off is Brilliant's default, and the Brilliant app
-doesn't show it. When it's on, the panel also reports its motion sensor's **level**, on the same scale as its two
+doesn't show it. The panel turns it off again by itself **5 minutes** after it was turned on (a fixed timer in Brilliant's
+faceplate code, `_on_disable_pir_motion_score_timeout`, measured at 300 s on a panel); Brilliant uses it briefly, for the
+panel's own Motion Sensitivity screen and to confirm a motion (`confirm_motion_score_at_least`). While **Log the motion
+sensors' levels** is on, the plugin keeps it on (see "Tuning the motion sensors"). When it's on, the panel also reports its motion sensor's **level**, on the same scale as its two
 thresholds (in a test, 0 at rest and up to about 90 walking past, with "motion" once it passed 60 and "no motion" once it
 fell to about 20). The plugin then shows it live as **Motion level** on the Details tab, and writes it to the level log
 when **Log the motion sensors' levels** is on (see "Tuning the motion sensors"). It's meant for tuning: turn it on, set the
@@ -450,7 +453,16 @@ they're only ever asked these reads, never a command):
 
 A panel's own motion sensor is in the same file, with `panel` as its address and named "*panel name* Motion": its
 motion and motion-cleared, and, while the panel's **Motion level reporting** is on (Sensors & tuning tab), every level
-the panel pushes (why `pushed`; it changes in steps every few seconds while someone moves). Nothing is asked of the
+the panel pushes (why `pushed`; it changes in steps every few seconds while someone moves), a row when its level stops
+(why `stopped`) and one when the plugin connects to it (why `connected`, from then on its motion is in the log).
+
+While the log is on, **Keep the panels' motion level reporting on while logging** (Advanced, on by default) keeps each
+panel's reporting on, so its level is there all day: the panel turns it off after 5 minutes and the plugin turns it on
+again (a little before, if the panel restarts its timer when it's set on again; otherwise as soon as it goes off, a gap
+of a few seconds). That's one write to the panel every few minutes, through the agent's one allowed write for it. It
+never turns reporting off: when the log is turned off or the plugin stops, the panel's own timer turns it off within 5
+minutes. Turning it off on the Sensors & tuning tab pauses this for that panel until you turn it on there again (or the
+plugin restarts). Nothing is asked of the
 panel for these rows, and its thresholds on them are the ones last read for the Details tab. The log is written only
 when the switches' Bluetooth mesh is set up, since it's the switches' log.
 
@@ -496,7 +508,8 @@ For each group it counts the moments with motion and how many of the sensors saw
 overlap in time, or come within `--within` seconds of each other (10 by default), are one moment, so a sensor still in
 motion from earlier has seen a later start, and the other way round. Per sensor, **alone** is an event no other sensor of the group saw: most likely a false trigger, a reason to
 raise its threshold for motion. With three or more sensors, **missed** counts the moments two or more of the others saw
-and it did not: a reason to lower it. With only two sensors an event on one alone can be either, so look at both.
+and it did not: a reason to lower it (only counted from when that sensor was in the log, so a panel logged from this
+afternoon isn't charged with this morning). With only two sensors an event on one alone can be either, so look at both.
 Nothing is filtered when the log is written: it keeps everything, and the groups are only applied in the report, so the
 same log can be read with other groups. Turn the setting off when you're done.
 

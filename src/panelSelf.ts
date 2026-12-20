@@ -138,6 +138,8 @@ export interface PanelSelfOptions {
   log: Pick<Logging, 'info' | 'warn' | 'debug'>;
   /** The panels' own readings are looked at again after a change. */
   onChanged: () => void;
+  /** A setting of a panel that took, as the panel now shows it (for the motion level keep-alive: the page's on or off). */
+  onSet?: (panel: string, key: PanelSelfKey, value: number) => void;
   pollMs?: number;
   now?: () => number;
 }
@@ -268,6 +270,7 @@ export class PanelSelf {
       const shown = (v: number | null): string => (v === null ? 'unknown' : req.key === 'motionScore' ? (v === 1 ? 'on' : 'off') : String(v));
       this.o.log.info(`Panel settings: ${req.panel} ${label} changed from ${shown(r.before)} to ${shown(r.now)} (from the settings page).`);
       say(true, `${req.panel}: ${label} is now ${shown(r.now)}${r.before === null ? '' : ` (was ${shown(r.before)})`}.`, r.now);
+      this.o.onSet?.(req.panel, req.key, r.now);
       this.o.onChanged();
     } catch (err) {
       let message = (err as Error).message;

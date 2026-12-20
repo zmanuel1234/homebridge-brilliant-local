@@ -10,8 +10,10 @@
 //   motion), "rest" (a regular one while nothing happens), "heard" (somebody else, a panel, asked
 //   and the answer went by); for limits: "start", "motion", "hourly", "heard" or "changed".
 // - A panel's own motion sensor has rows too, with "panel" as its address: its motion and cleared,
-//   and, while the panel's motion level reporting is on, each level it pushes (why "pushed"). Nothing
-//   is asked of the panel for them; low and high are its thresholds as last read for the Details tab.
+//   and, while the panel's motion level reporting is on, each level it pushes (why "pushed"), and a
+//   "level" row with no level and why "stopped" when its level stops (reporting turned off, or the panel
+//   went away), or why "connected" when the plugin connects to it (from then on its motion is logged). Nothing is asked of the panel for them; low and high are its thresholds as last read for
+//   the Details tab.
 //
 // Readings are plain reads of switch properties: nothing is changed on a switch. They're
 // optional work: one at a time, never while a command is waiting for its answer, and with few
@@ -214,9 +216,12 @@ export class SensorLog {
   }
 
   /** A row for a panel's own motion sensor: what the panel pushed (nothing is read for it). `low`/`high`: its thresholds, if known. */
-  panelRow(name: string, event: 'motion' | 'cleared' | 'level', level: number | null, low: number | null, high: number | null): void {
+  panelRow(name: string, event: 'motion' | 'cleared' | 'level' | 'stopped' | 'connected', level: number | null, low: number | null, high: number | null): void {
     if (this.stopped) return;
-    this.push([stamp(this.now()), name, 'panel', event, level ?? '', low ?? '', high ?? '', '', event === 'level' ? 'pushed' : ''].map(csv).join(','));
+    // A stop, and the moment the panel connected (from then on its motion is in the log), are level rows with no level,
+    // so older reports (which skip a level that isn't a number) read them harmlessly.
+    const row = event === 'stopped' || event === 'connected' ? ['level', '', event] : [event, level ?? '', event === 'level' ? 'pushed' : ''];
+    this.push([stamp(this.now()), name, 'panel', row[0], row[1], low ?? '', high ?? '', '', row[2]].map(csv).join(','));
   }
 
   private row(st: State, event: string, f: { level?: number | null; signal?: number | null; why?: string }): void {

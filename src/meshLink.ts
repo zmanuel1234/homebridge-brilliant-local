@@ -178,7 +178,7 @@ export class MeshLink {
   }
 
   /** A panel's own motion sensor, for the level log (if it is on): see SensorLog.panelRow. */
-  panelSensorRow(name: string, event: 'motion' | 'cleared' | 'level', level: number | null, low: number | null, high: number | null): void {
+  panelSensorRow(name: string, event: 'motion' | 'cleared' | 'level' | 'stopped' | 'connected', level: number | null, low: number | null, high: number | null): void {
     this.sensorLog?.panelRow(name, event, level, low, high);
   }
 

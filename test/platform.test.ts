@@ -63,7 +63,9 @@ test('settings: a full mesh section is read as given, with defaults for the rest
     pollSeconds: DEFAULT_POLL_SECONDS,
     adapter: 'builtin',
     logSensorLevels: false,
+    keepPanelLevels: true,
   });
+  assert.equal(parseSettings({ mesh: { keysFile: '/k', keepPanelLevels: false } }).settings.mesh.keepPanelLevels, false);
 });
 
 test('settings: the name suffix is read at the top, trimmed to 20 characters, and reaches the mesh section', () => {
@@ -324,6 +326,31 @@ function definePlatformTests(hap: Hap): void {
     assert.match(text, /,Remote,55,level,9,8,20,/);
     assert.ok(remote.received.every((a) => a[0] === 0xc1 && a[3] === 0x11), 'the companion was only sent property reads');
     assert.doesNotMatch(text, /,Spare,54,/);
+  });
+
+  test("platform: with the level log on, the panels' motion level is kept on and their levels (and when they stop) are logged; not with it off", async () => {
+    const devices = [{ address: 52, name: 'Hallway Bedroom', role: 'light', motion: true }] as DiscoveredSwitch[];
+    const panels = { enabled: true, devices: [{ name: 'Family room', host: '127.0.0.1', port: 1, token: 'fe'.repeat(32), motion: true }] };
+    for (const mesh of [{ ...MESH, logSensorLevels: false }, { ...MESH, logSensorLevels: true, keepPanelLevels: false }]) {
+      const h = homebridge({ mesh, panels }, { devices });
+      assert.doesNotMatch(h.lines.join('\n'), /keeping motion level reporting on/, JSON.stringify(mesh));
+      h.platform.mesh?.stop();
+      h.api.emit('shutdown');
+    }
+    const sim = new SimulatedMesh();
+    sim.addSwitch(52, { properties: { 0x0b: 14, 0x05: 8, 0x06: 20 } });
+    const { lines, platform, api, storage } = homebridge({ mesh: { ...MESH, logSensorLevels: true }, panels }, { sim, devices });
+    assert.match(lines.join('\n'), /Panels: keeping motion level reporting on while the level log is on \(Family room\)/);
+    const client = platform.panelClients[0];
+    client.emit('level', 72);
+    client.emit('level', null);
+    api.emit('shutdown');
+    const file = join(storage, 'brilliant-local', 'sensor-levels.csv');
+    const end = Date.now() + 3000;
+    while (Date.now() < end && !(existsSync(file) && /stopped/.test(readFileSync(file, 'utf8')))) await new Promise((r) => setTimeout(r, 25));
+    const text = readFileSync(file, 'utf8');
+    assert.match(text, /,Family room Motion,panel,level,72,,,,pushed\n/);
+    assert.match(text, /,Family room Motion,panel,level,,,,,stopped\n/);
   });
 
   test('platform: motion rules saved in config.json while the plugin runs are picked up without a restart', async () => {
