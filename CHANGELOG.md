@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0-beta.4 - 2026-12-19
+
+Fixes from an independent review of the whole gradual change.
+
+- Fixed: a step of the gradual change whose level read was still out when the light was switched off (at the wall, or by the quiet time) could still send its level afterwards, and that switches an off light back on. The step now checks the light again after the read and sends nothing when it was switched off, dimmed or commanded meanwhile.
+- Fixed: a light the rules switched on again inside a change that had been left alone (after a dimmer change) stayed part-way, because the pause carried over. A switch-on by the rules now starts the change afresh.
+- A failing level read is not retried every second any more, but about every 10 seconds.
+- The documentation of the gradual change has its own section.
+
 ## 0.3.0-beta.3 - 2026-12-19
 
 - Fixed: a light the rules had just switched on could later be seen as "switched on by someone else" without a note on its card, and the rules then left it alone for a while. The cause was a stale wait for the light's own confirmation: after the rules sent "on", an "off" report (someone at the switch) did not end that wait, so a following "on" was taken for the confirmation and passed without a word. The wait now ends when a report arrives the other way round, and the card always notes a switch-on that isn't the rules'.
@@ -15,7 +24,7 @@ Second beta of the gradual change, after trying it on a real light.
 
 ## 0.3.0-beta.1 - 2026-12-19
 
-A beta: try it on one light first (choose the beta in Homebridge's plugin version list). The steps of several lights that change at the same moment are spread over the half minute, so the mesh isn't hit by a burst (the last step of a change is never held back).
+A beta (the step size and timing described below were changed in beta.2): try it on one light first (choose the beta in Homebridge's plugin version list). The steps of several lights that change at the same moment are spread over the half minute, so the mesh isn't hit by a burst (the last step of a change is never held back).
 
 - New rule option, **Change gradually** (Rules tab, a rule's *More options*; setting `rampMinutes`, 1 to 60, off unless set). Until now a light's brightness was chosen only when it switched on, so a light still on when the time line changed (50 % until 18:00, 70 % after) kept the old level until it went off. With this set, a light the rules switched on moves to the new line's brightness over that many minutes, a step about every half minute and never smaller than 2 %. The change never outlasts the new line (a short line gets a shorter, faster change), a light that switches on during it starts part-way through it, and it does not touch the quiet time: a light still goes off after its usual time without motion. A level you set yourself (Home's slider, the wall dimmer) is left alone for the rest of the change, a light you switched on by hand, a vacancy rule and a preview rule are never changed, and nothing happens unless the setting is used. It follows the line for the sensor that last saw motion.
 

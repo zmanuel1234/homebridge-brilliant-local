@@ -637,7 +637,7 @@ export class MotionRules {
    * Where a gradual change stands now for a light whose motion came from `sensor`: the level it should have, or null
    * when there is none (no ramp set, the line fitting the sensor hasn't just changed, or the change is over). It works
    * from the clock alone: it looks back (at most the ramp time) for the moment the line that fits changed, and ahead for
-   * where the new line ends, so the change never outlasts it. The step is one minute.
+   * where the new line ends, so the change never outlasts it. Its resolution is a minute, refined to about a second.
    */
   private rampAt(rule: LightRule, sensor: number | null, now: number): { level: number; from: number; to: number; start: number; end: number } | null {
     const minutes = rule.rampMinutes;
@@ -712,6 +712,9 @@ export class MotionRules {
           return;
         }
         const have = await read.call(this.host, rule.light); // read before every step: someone else's change is noticed, never overwritten
+        // Switched off, dimmed, or commanded by the rules while the read was out: this step is no longer wanted (and a set
+        // would switch an off light back on).
+        if (this.stopped || state.gen !== gen || state.on !== true || state.busy || state.dimmedAt !== null || this.states.get(rule.light) !== state) return;
         let expectedNow = state.origin === 'rule' ? state.level : state.rampLevel;
         if (expectedNow === null) {
           // A light the rules didn't switch on: it follows the change only when it is at the brightness of the line that
@@ -749,6 +752,7 @@ export class MotionRules {
         this.note(state, `${this.clock(this.host.now())} gradual change: now ${want.level} % on the way from ${want.from} % to ${want.to} %`);
         this.host.log.debug(`Motion rules: "${rule.name}" gradual change, now ${want.level} % (from ${want.from} % to ${want.to} %).`);
       } catch (err) {
+        state.rampOffUntil = Math.max(state.rampOffUntil, this.host.now() + RAMP_EVERY_MS); // no retry every second
         this.host.log.debug(`Motion rules: "${rule.name}" gradual change step failed: ${err instanceof Error ? err.message : 'no answer'}.`);
       } finally {
         state.rampBusy = false;
@@ -913,7 +917,12 @@ export class MotionRules {
       state.on = on;
       state.origin = on ? 'rule' : null;
       if (!on) state.testReal = false; // a test's light is off again: the preview goes back to switching nothing
-      if (on && !dimming) state.onSince = now;
+      if (on && !dimming) {
+        state.onSince = now;
+        state.rampOffUntil = 0; // a new switch-on by the rules starts afresh inside a change
+        state.rampEndAt = 0;
+        state.rampLevel = null;
+      }
       this.track(state, on, brightness, dimming, now);
       this.note(state, `${this.clock(now)} ${dimming ? `dimmed to ${brightness} %` : `switched ${on ? `on at ${brightness} %` : 'off'}`}: ${why}`);
       this.host.log.debug(`Motion rules: "${rule.name}" ${on ? `on at ${brightness} %` : 'off'} (${why}).`);
