@@ -486,4 +486,22 @@ test('a real switch-off by hand (no "on" within seconds) still blocks and is not
   await flush();
   const st = rules.status().find((s) => s.light === 1);
   assert.match(String(st?.lastDecision ?? ''), /on, not switched on by the rules/);
+  assert.ok((st?.activity ?? []).some((n) => /switched off, not by the rules/.test(n)), 'the switch-off is on the card');
+});
+
+test('a late "on" echo does not end the wait for the "off" echo that follows the rules\' own switch-off', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  const rules = new MotionRules(f.env, [rule({ holdSeconds: 60 })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush(); // the rules switched it on; its echo has not come yet
+  f.clock.ms += 61 * SEC;
+  rules.tick(); // quiet: the rules switch it off
+  await flush();
+  assert.equal(f.commands[f.commands.length - 1], 'off 1');
+  rules.onLightState(1, true); // the late echo of the first command
+  rules.onLightState(1, false); // the echo of the switch-off
+  await flush();
+  const notes = (rules.status().find((s) => s.light === 1)?.activity ?? []).filter((n) => /switched off, not by the rules/.test(n));
+  assert.equal(notes.length, 0, 'the rules own switch-off is not taken for someone else\'s');
 });
