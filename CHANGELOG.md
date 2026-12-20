@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-beta.3 - 2026-12-20
+
+- Fixed: right after a rule switched a light on, the plugin could note it as "thought to be on but is off … switched off by something other than the rules", then undo that a second later as a false report. A Brilliant switch fades in and only reports "on" when the fade ends, so a read in that second or two still answered "off". The rules (and the gradual change) now don't ask a light whose switch-on from off they are still waiting to hear (at most 15 s), and an "off" answer in that time is not believed; only the light's "on" ends the wait, not its level. An "off" the light reports by itself, from the wall switch or a panel, still counts at once. This affected every light with a rule, and could briefly mark a light as switched by hand.
+
 ## 0.4.0-beta.2 - 2026-12-19
 
 - New, for power users: the **smoothing** of a gradual change can be chosen. Scale (equal percent steps as before, a straight line in percent, or equal steps of perceived lightness), easing (none, slow start, slow end, both) with a strength, seconds between steps (5 to 120) and a largest step (1 to 20 points). Set it for all rules (Rules tab, *Smoothing of gradual changes*) and override it in a rule's *More options*; every box can be left empty, and with nothing set a change behaves exactly as before. Both places draw the curve as a small graph. Setting `smoothing` in the settings, on `motionRules` and on a rule. Documented in docs/motion-rules.md.

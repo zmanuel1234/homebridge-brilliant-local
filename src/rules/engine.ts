@@ -182,7 +182,7 @@ interface LightState {
   /** The wait (ms) of a rule with a fixed stay-off time, taken when the light was switched off; null: wait for quiet. */
   blockFixed: number | null;
   busy: boolean;
-  expected: { on: boolean; until: number } | null;
+  expected: { on: boolean; until: number; fromOff?: boolean } | null;
   failures: number[];
   warned: boolean;
   lastDecision: string | null;
@@ -410,7 +410,7 @@ export class MotionRules {
    */
   private recheck(rule: LightRule, state: LightState, now: number): boolean {
     const read = this.host.readLight;
-    if (!read || rule.preview === true || state.on !== true || state.busy || state.reading || now - state.lastRead < READ_EVERY_MS) return false;
+    if (!read || rule.preview === true || state.on !== true || state.busy || state.reading || this.awaitingOn(state, now) || now - state.lastRead < READ_EVERY_MS) return false;
     state.lastRead = now;
     state.reading = true;
     const id = ++state.readId;
@@ -437,6 +437,17 @@ export class MotionRules {
       state.reading = false;
     };
     Promise.resolve().then(() => read.call(this.host, light)).then(done, done);
+  }
+
+  /**
+   * The rules switched the light on and its own "on" report hasn't come yet. A Brilliant switch fades in and reports
+   * "on" only when the fade ends, a second or two later: until then a read of its on/off state still answers "off".
+   * Such an answer says nothing, so the light isn't asked meanwhile, and an "off" answer that arrives anyway is not
+   * believed. An "off" the light reports by itself (the wall switch, a panel) is still believed at once.
+   */
+  private awaitingOn(state: LightState, now: number): boolean {
+    // Only a switch-on from off fades in: a dim or a new level on a light already on doesn't.
+    return state.expected !== null && state.expected.on && state.expected.fromOff === true && now <= state.expected.until;
   }
 
   /** Switches the light on if motion at this sensor should; returns what happened, in words (for the Recent motion list). */
@@ -499,6 +510,11 @@ export class MotionRules {
     if (!state || this.rules.get(light)?.preview === true) return; // a preview rule doesn't look at the real light
     const now = this.host.now();
     const before = state.on;
+    if (!on && before === true && state.reading && this.awaitingOn(state, now)) {
+      // An answer to a read sent before the switch-on, or while the light was still fading in: not believed.
+      this.host.log.debug(`Motion rules: "${this.rules.get(light)?.name ?? light}" answered "off" while still switching on: not believed.`);
+      return;
+    }
     if (!on && before === true && state.reading && !state.confirming && this.host.readLight) {
       this.confirmOff(light, state); // an "off" answer to our own question: ask once more before believing it
       return;
@@ -759,7 +775,7 @@ export class MotionRules {
         // A light the rules believe is on may really be off (its "off" message was lost), and a level set switches an off
         // light on: about once a minute the light is asked whether it is on, and the step waits for a first "off" answer to be checked.
         const ask = this.host.readLight;
-        if (ask && this.host.now() - state.lastRead >= RAMP_ASK_EVERY_MS && !state.reading) {
+        if (ask && this.host.now() - state.lastRead >= RAMP_ASK_EVERY_MS && !state.reading && !this.awaitingOn(state, this.host.now())) {
           state.lastRead = this.host.now();
           state.reading = true;
           const id = ++state.readId;
@@ -959,7 +975,7 @@ export class MotionRules {
     const startedAt = this.host.now();
     const gen = state.gen;
     state.busy = true;
-    state.expected = { on, until: startedAt + this.opts.echoMs };
+    state.expected = { on, until: startedAt + this.opts.echoMs, fromOff: on && state.on !== true };
     const pauses = [0, ...this.opts.retryPausesMs];
     let error: unknown = null;
     try {
