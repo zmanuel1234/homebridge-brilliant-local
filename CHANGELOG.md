@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-beta.3 - 2026-12-19
+
+- Fixed: a light the rules had just switched on could later be seen as "switched on by someone else" without a note on its card, and the rules then left it alone for a while. The cause was a stale wait for the light's own confirmation: after the rules sent "on", an "off" report (someone at the switch) did not end that wait, so a following "on" was taken for the confirmation and passed without a word. The wait now ends when a report arrives the other way round, and the card always notes a switch-on that isn't the rules'.
+- Fixed: a false "off" report. Several lights reported "off" and then "on" again one to three seconds later with nobody at the switch (seen in the Homebridge log at 18:49 and 18:52), and the rules took each pair for someone switching the light off and on by hand, so they stopped controlling it and blocked motion for 2 minutes. An "off" for a light the rules switched on, followed by "on" within 3 seconds, is now taken for a false report: everything goes back as it was, and one line in the log says so.
+
 ## 0.3.0-beta.2 - 2026-12-19
 
 Second beta of the gradual change, after trying it on a real light.

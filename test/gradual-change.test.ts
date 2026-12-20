@@ -453,3 +453,55 @@ test('a wall-dimmer change between two steps is noticed, not overwritten, and th
   const notes = (rules.status().find((s) => s.light === 1)?.activity ?? []).filter((n) => /left alone/.test(n));
   assert.equal(notes.length, 1, `one note, got ${notes.length}`);
 });
+
+test('a false "off" followed at once by "on" is undone: the rules still own the light and nothing is blocked', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands, ['on 1 50']);
+  const notes = (rules.status().find((s) => s.light === 1)?.activity ?? []).length;
+  rules.onLightState(1, false); // a report with nobody at the switch...
+  f.clock.ms += 1500;
+  rules.onLightState(1, true); // ...and the light is on again
+  await flush();
+  const st = rules.status().find((s) => s.light === 1);
+  assert.equal((st?.activity ?? []).length, notes, 'no note left behind');
+  rules.onMotion(10);
+  await run(f, rules, 17);
+  assert.equal(f.lightState.level, 70, 'still ours: the change goes on');
+  assert.deepEqual(f.commands, ['on 1 50'], 'nothing was switched again');
+});
+
+test('a real switch-off by hand (no "on" within seconds) still blocks and is noted', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, false);
+  f.clock.ms += 10 * SEC;
+  rules.onLightState(1, true);
+  await flush();
+  const st = rules.status().find((s) => s.light === 1);
+  assert.match(String(st?.lastDecision ?? ''), /on, not switched on by the rules/);
+  assert.ok((st?.activity ?? []).some((n) => /switched off, not by the rules/.test(n)), 'the switch-off is on the card');
+});
+
+test('a late "on" echo does not end the wait for the "off" echo that follows the rules\' own switch-off', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  const rules = new MotionRules(f.env, [rule({ holdSeconds: 60 })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush(); // the rules switched it on; its echo has not come yet
+  f.clock.ms += 61 * SEC;
+  rules.tick(); // quiet: the rules switch it off
+  await flush();
+  assert.equal(f.commands[f.commands.length - 1], 'off 1');
+  rules.onLightState(1, true); // the late echo of the first command
+  rules.onLightState(1, false); // the echo of the switch-off
+  await flush();
+  const notes = (rules.status().find((s) => s.light === 1)?.activity ?? []).filter((n) => /switched off, not by the rules/.test(n));
+  assert.equal(notes.length, 0, 'the rules own switch-off is not taken for someone else\'s');
+});
