@@ -920,6 +920,7 @@
   // The panel's own settings (motion thresholds, screen brightness, volumes): typed values kept across redraws, one change at a time.
   const selfEdits = new Map(); // panel:key -> typed
   const selfSays = new Map(); // panel:key -> { ok, text }
+  const levelPaused = new Map(); // panel -> true when its motion level reporting was turned off on this page (the plugin then stops keeping it on)
   const selfShown = new Map(); // panel:key -> { value, read }: what a change that took made it, shown until the panel is read again
   let selfBusy = false;
   // What "Mute off" will put back, per panel: kept by the plugin (so it works from any browser), read with each answer.
@@ -1086,10 +1087,13 @@
         btn.disabled = selfBusy;
         btn.addEventListener('click', () => {
           selfClearSays(name);
+          // Turning it off here pauses the plugin's keep-alive for this panel (until it's turned on here again, or a restart).
+          if (r.key === 'motionScore') levelPaused.set(name, on);
           void selfChange(name, r.key, on ? 0 : 1);
         });
         const say = selfSays.get(id);
-        body.append(el('tr', {}, el('td', { text: r.label }), el('td', { text: on ? 'on' : 'off' }),
+        const state = r.key === 'motionScore' ? edits.motionLevelStateText(on, config, levelPaused.get(name) === true) : on ? 'on' : 'off';
+        body.append(el('tr', {}, el('td', { text: r.label }), el('td', { text: state }),
           el('td', {}, btn,
             el('div', { class: 'small bl-muted', text: 'Off is Brilliant\'s default. On: the panel also reports its motion level (the scale of its "no motion below" and "motion above"), shown live as Motion level on the Details tab. The panel turns it off again by itself after 5 minutes. While "Log the motion sensors\' levels" is on (Settings, Advanced), the plugin keeps it on so the log has the panel\'s levels all day; turning it off here pauses that for this panel.' }),
             say ? el('div', { class: 'small ' + (say.ok ? 'bl-muted' : 'text-danger'), text: say.text }) : null)));

@@ -215,6 +215,17 @@
     return 'not reported';
   }
 
+  // A panel's motion level reporting as its row on the Sensors & tuning tab says it: whether the plugin keeps it on
+  // (the level log and "keep the panels' motion level reporting on" are on in the settings), and whether you paused that
+  // by turning it off on this page.
+  function motionLevelStateText(on, config, pausedHere) {
+    var mesh = (config && config.mesh) || {};
+    var keeping = mesh.logSensorLevels === true && mesh.keepPanelLevels !== false;
+    if (on) return keeping ? 'on, kept on while the level log is on' : 'on (the panel turns it off after 5 minutes)';
+    if (!keeping) return 'off';
+    return pausedHere ? 'off, paused: you turned it off here (Turn on keeps it on again)' : 'off (the plugin turns it on again within seconds)';
+  }
+
   function detailsSummary(d) {
     var panels = d && Array.isArray(d.panels) ? d.panels : [];
     var switches = d && Array.isArray(d.switches) ? d.switches : [];
@@ -711,6 +722,7 @@
     motionNowText: motionNowText,
     lastMotionText: lastMotionText,
     panelLevelText: panelLevelText,
+    motionLevelStateText: motionLevelStateText,
     DEFAULT_PORT: DEFAULT_PORT,
     freePanelName: freePanelName,
     nameTaken: nameTaken,

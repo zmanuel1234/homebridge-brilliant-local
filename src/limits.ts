@@ -224,6 +224,8 @@ export interface SensorLimitsOptions {
   mirror?: { source: number; followers: number[] }[];
   /** After a change went through on the switch: also change the panels' copy; returns what happened (never throws). */
   copies?: (address: number, low: number, high: number) => Promise<{ ok: boolean; message: string }>;
+  /** Every threshold reading, as it comes (the level log takes them instead of reading them again). */
+  onRead?: (address: number, low: number, high: number) => void;
   now?: () => number;
 }
 
@@ -403,6 +405,11 @@ export class SensorLimits {
   private async readLimits(address: number, attempts: number): Promise<Limits> {
     const low = await this.o.client.getProperty(address, PROP_MOTION_LOW_THRESHOLD, attempts);
     const high = await this.o.client.getProperty(address, PROP_MOTION_HIGH_THRESHOLD, attempts);
+    try {
+      this.o.onRead?.(address, low, high);
+    } catch {
+      // the level log's trouble is never the thresholds'
+    }
     return { low, high };
   }
 

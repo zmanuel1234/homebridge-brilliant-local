@@ -273,6 +273,7 @@ interface Edits {
   motionNowText(m: unknown, now: number): string;
   lastMotionText(m: unknown, now: number): string;
   panelLevelText(m: unknown, sensor: unknown, now: number): string;
+  motionLevelStateText(on: boolean, config: unknown, pausedHere: boolean): string;
   setRulesEnabled(c: Config, on: boolean): void;
   addRule(c: Config, light: string): void;
   removeRule(c: Config, i: number): void;
@@ -1091,6 +1092,17 @@ test("page edits: a panel's motion now and last motion read in words", () => {
   assert.equal(edits.lastMotionText({ now: true, since: iso(1000), last: iso(1000) }, now), 'now');
   assert.equal(edits.lastMotionText({ now: false, since: iso(1000), last: null }, now), 'none seen since the plugin started');
   assert.match(edits.lastMotionText({ now: false, since: iso(3_600_000 * 2), last: iso(3_600_000 * 2) }, now), /^2 h ago \(/);
+});
+
+test("page edits: a panel's motion level reporting row says whether the plugin keeps it on, or why not", () => {
+  const keeping = { mesh: { logSensorLevels: true } };
+  assert.equal(edits.motionLevelStateText(true, keeping, false), 'on, kept on while the level log is on');
+  assert.equal(edits.motionLevelStateText(false, keeping, false), 'off (the plugin turns it on again within seconds)');
+  assert.match(edits.motionLevelStateText(false, keeping, true), /^off, paused: you turned it off here/);
+  for (const c of [{}, { mesh: { logSensorLevels: false } }, { mesh: { logSensorLevels: true, keepPanelLevels: false } }, null]) {
+    assert.equal(edits.motionLevelStateText(true, c, false), 'on (the panel turns it off after 5 minutes)', JSON.stringify(c));
+    assert.equal(edits.motionLevelStateText(false, c, true), 'off', JSON.stringify(c));
+  }
 });
 
 test("page edits: a panel's motion level reads as the number and how long it has been there, or why there is none", () => {

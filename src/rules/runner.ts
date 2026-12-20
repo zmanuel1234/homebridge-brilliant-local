@@ -84,6 +84,8 @@ export class MotionRulesRunner {
   private place: Place | null = null;
   private readonly listeners: Array<() => void> = [];
   private problems: string[] = [];
+  /** The last "sunset to sunrise" line logged (it is logged again only when it changes). */
+  private sunLine = '';
   private sun: string | null = null;
   private publishTimer: NodeJS.Timeout | null = null;
   private readonly warnedBrilliant = new Set<number>();
@@ -279,10 +281,12 @@ export class MotionRulesRunner {
       if (this.place) {
         const { sunrise, sunset } = sunEvents(now(), this.place);
         this.sun = override ? 'the latitude and longitude from the Rules tab' : `the time zone ${zone}`;
-        log.info(
+        const line =
           `Motion rules: sunset to sunrise follows ${override ? 'the latitude and longitude from the Rules tab' : `the time zone ${zone}`}; ` +
-            `next sunset ${sunset ? clock(sunset) : 'none'}, next sunrise ${sunrise ? clock(sunrise) : 'none'}.`,
-        );
+          `next sunset ${sunset ? clock(sunset) : 'none'}, next sunrise ${sunrise ? clock(sunrise) : 'none'}.`;
+        // Only when it says something new (the rules are worked out again when a panel's lights change, for one).
+        if (line !== this.sunLine) log.info(line);
+        this.sunLine = line;
       } else {
         this.sun = 'unknown: sunset to sunrise and sunrise to sunset count as always';
         log.warn(`Motion rules: where this computer is isn't known (time zone ${zone ?? 'unknown'}), so "sunset to sunrise" and "sunrise to sunset" count as always. Set the latitude and longitude on the Rules tab.`);
