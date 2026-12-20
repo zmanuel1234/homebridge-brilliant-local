@@ -1205,10 +1205,11 @@
         ...(t.modules || []).map((m) => ['Module: ' + m.name, degrees(m.c)]),
       ];
       section.append(table(['', ''], rows));
-      if (Array.isArray(d.meshLights) && d.meshLights.length) {
-        section.append(el('p', { class: 'small bl-muted mb-1', text: "The panel's own stored copy of each light's motion thresholds and of its switch's status light (read only). Compare with the switches below." }));
-        section.append(table(['Light on the panel', 'No motion below', 'Motion above', 'Status light', 'Can be changed'],
-          d.meshLights.map((m) => [m.name, show(m.low), show(m.high), show(appLevel(edits.panelLedOfLight(d.meshAll, m.name))), m.lowSet && m.highSet ? 'yes' : m.lowSet || m.highSet ? 'partly' : 'no'])));
+      const lightRows = edits.panelLightRows(d);
+      if (lightRows.length) {
+        section.append(el('p', { class: 'small bl-muted mb-1', text: "The panel's own stored copy of each light record's motion thresholds and of its switch's status light (read only), with the switch that holds the record. A companion switch keeps a record named after the light it forwards to (sometimes with \" - (Line)\" added), so the same name can appear more than once. Compare with the switches below." }));
+        section.append(table(['Light on the panel', 'Held by switch', 'No motion below', 'Motion above', 'Status light', 'Can be changed'],
+          lightRows.map((m) => [m.name, m.owner || '–', show(m.low), show(m.high), show(appLevel(m.led)), m.lowSet && m.highSet ? 'yes' : m.lowSet || m.highSet ? 'partly' : 'no'])));
       } else if (d.meshLights === null) {
         section.append(el('p', { class: 'small bl-muted', text: "The panel's stored light thresholds weren't read this time (or this agent is older: install it again on the Setup tab)." }));
       }
