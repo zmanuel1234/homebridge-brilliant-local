@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0-beta.5 - 2026-12-19
+
+A light that answers "off" to the rules' question is asked once more.
+
+- Fixed: the mesh sometimes answers "off" for a light that is on, which made the rules treat it as switched off by hand (the card said "thought to be on, found off when its state was asked for") and wait for quiet. A first "off" answer to the rules' own question is no longer believed at once: the light is asked again, and only a second "off" counts. If the second question gets no answer, the light is still believed on.
+
 ## 0.3.0-beta.4 - 2026-12-19
 
 Fixes from an independent review of the whole gradual change.
