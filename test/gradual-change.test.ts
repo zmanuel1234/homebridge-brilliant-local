@@ -568,12 +568,11 @@ test('a level chosen in Home while a step is reading the light is not overwritte
     await flush();
   }
   assert.ok(release, 'a step is waiting for its read');
-  f.lightState.level = 40;
-  rules.noteHomeLevel(1); // the slider, during the read
+  rules.noteHomeLevel(1); // the slider, during the read; the read itself still returns the level the rules set
   (release as unknown as () => void)();
   await flush();
   assert.equal(f.steps.length, steps, 'the step sends nothing');
-  assert.equal(f.lightState.level, 40);
+  assert.ok(rules.status()[0].activity.some((a) => /a level was chosen in Home/.test(a)));
 });
 
 test('a light that is really off (its off message was lost) is not switched on by a step of the change', async () => {
@@ -616,5 +615,5 @@ test('a light that answers "on" keeps getting its steps, and is asked about once
   }
   assert.equal(f.lightState.level, 70);
   assert.ok(f.steps.length >= 20, `many steps, got ${f.steps.length}`);
-  assert.ok(asked >= 1 && asked <= 18, `about once a minute, not every step, got ${asked}`);
+  assert.ok(asked >= 1 && asked <= 9, `about once a minute, not every step, got ${asked}`);
 });

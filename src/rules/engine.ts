@@ -761,7 +761,7 @@ export class MotionRules {
         }
         // Switched off, dimmed, or commanded by the rules while the read was out: this step is no longer wanted (and a set
         // would switch an off light back on).
-        if (this.stopped || state.gen !== gen || state.on !== true || state.busy || state.dimmedAt !== null || this.states.get(rule.light) !== state) return;
+        if (this.stopped || state.gen !== gen || state.on !== true || state.busy || state.confirming || state.dimmedAt !== null || this.states.get(rule.light) !== state) return;
         let expectedNow = state.origin === 'rule' ? state.level : state.rampLevel;
         if (expectedNow === null) {
           // A light the rules didn't switch on: it follows the change only when it is at the brightness of the line that
