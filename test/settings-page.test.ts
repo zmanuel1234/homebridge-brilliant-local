@@ -1097,7 +1097,7 @@ test("page edits: a panel's motion now and last motion read in words", () => {
 test("page edits: a panel's motion level reporting row says whether the plugin keeps it on, or why not", () => {
   const keeping = { mesh: { logSensorLevels: true } };
   assert.equal(edits.motionLevelStateText(true, keeping, false), 'on, kept on while the level log is on');
-  assert.equal(edits.motionLevelStateText(false, keeping, false), 'off (the plugin turns it on again within seconds)');
+  assert.equal(edits.motionLevelStateText(false, keeping, false), 'off (the plugin turns it on again within seconds, unless it was turned off on this tab; Turn on keeps it on)');
   assert.match(edits.motionLevelStateText(false, keeping, true), /^off, paused: you turned it off here/);
   for (const c of [{}, { mesh: { logSensorLevels: false } }, { mesh: { logSensorLevels: true, keepPanelLevels: false } }, null]) {
     assert.equal(edits.motionLevelStateText(true, c, false), 'on (the panel turns it off after 5 minutes)', JSON.stringify(c));

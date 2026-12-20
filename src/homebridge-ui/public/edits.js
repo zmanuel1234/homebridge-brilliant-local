@@ -223,7 +223,9 @@
     var keeping = mesh.logSensorLevels === true && mesh.keepPanelLevels !== false;
     if (on) return keeping ? 'on, kept on while the level log is on' : 'on (the panel turns it off after 5 minutes)';
     if (!keeping) return 'off';
-    return pausedHere ? 'off, paused: you turned it off here (Turn on keeps it on again)' : 'off (the plugin turns it on again within seconds)';
+    // Paused is only known for a Turn off pressed on this page since it was opened (the plugin pauses at the press, as here):
+    // otherwise it may still be paused from an earlier visit, so that is said too.
+    return pausedHere ? 'off, paused: you turned it off here (Turn on keeps it on again)' : 'off (the plugin turns it on again within seconds, unless it was turned off on this tab; Turn on keeps it on)';
   }
 
   function detailsSummary(d) {
