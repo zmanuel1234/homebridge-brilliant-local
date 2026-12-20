@@ -505,3 +505,37 @@ test('a late "on" echo does not end the wait for the "off" echo that follows the
   const notes = (rules.status().find((s) => s.light === 1)?.activity ?? []).filter((n) => /switched off, not by the rules/.test(n));
   assert.equal(notes.length, 0, 'the rules own switch-off is not taken for someone else\'s');
 });
+
+test('a step whose read is still out when the light is switched off sends nothing (it must not switch the light back on)', async () => {
+  const f = fake('2026-12-04T17:55:00Z');
+  let release: (() => void) | null = null;
+  let hold = false;
+  const read = f.env.readLevel!;
+  f.env.readLevel = async (light) => {
+    if (hold) await new Promise<void>((r) => (release = r));
+    return read(light);
+  };
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  while (f.clock.ms < Date.parse('2026-12-04T18:02:00Z')) {
+    f.clock.ms += SEC;
+    if (f.clock.ms % (20 * SEC) === 0) rules.onMotion(10);
+    rules.tick();
+    await flush();
+  }
+  const steps = f.steps.length;
+  hold = true; // the next step's read will wait
+  while (!release && f.clock.ms < Date.parse('2026-12-04T18:03:00Z')) {
+    f.clock.ms += SEC;
+    rules.onMotion(10);
+    rules.tick();
+    await flush();
+  }
+  assert.ok(release, 'a step is waiting for its read');
+  rules.onLightState(1, false); // switched off at the wall meanwhile
+  (release as unknown as () => void)();
+  await flush();
+  assert.equal(f.steps.length, steps, 'nothing sent after the switch-off');
+});
