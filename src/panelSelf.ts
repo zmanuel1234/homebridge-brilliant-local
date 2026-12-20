@@ -1,5 +1,5 @@
-// Changes to the settings of the panel itself (not of a switch): its motion thresholds, screen
-// brightness and volumes (volume 0 is mute). The settings page asks, the plugin asks the panel's agent, which
+// Changes to the settings of the panel itself (not of a switch): its motion thresholds, whether it
+// reports its motion level, screen brightness and volumes (volume 0 is mute). The settings page asks, the plugin asks the panel's agent, which
 // only writes the settings listed here, within their ranges, reads back and puts the old value
 // back if it did not take (agent OWN_CONFIG_KEYS: the same list, checked again there).
 //
@@ -20,12 +20,13 @@ export const PANEL_SELF_REQUEST_FILE = 'panel-self-request.json';
 /** The volumes a panel had before "Mute on", kept here (not in a browser) so "Mute off" works from any browser or after a restart. */
 export const PANEL_VOLUMES_FILE = 'panel-volumes.json';
 
-export const PANEL_SELF_KEYS = ['motionLow', 'motionHigh', 'brightness', 'mediaVolume', 'alertVolume'] as const;
+export const PANEL_SELF_KEYS = ['motionLow', 'motionHigh', 'motionScore', 'brightness', 'mediaVolume', 'alertVolume'] as const;
 export type PanelSelfKey = (typeof PANEL_SELF_KEYS)[number];
 
 export const PANEL_SELF_RANGES: Record<PanelSelfKey, { min: number; max: number; label: string }> = {
   motionLow: { ...RANGES.motionThreshold, label: 'motion: no motion below' },
   motionHigh: { ...RANGES.motionThreshold, label: 'motion: motion above' },
+  motionScore: RANGES.motionLevelReporting,
   brightness: RANGES.screenBrightness,
   mediaVolume: { ...RANGES.volume, label: 'media volume' },
   alertVolume: { ...RANGES.volume, label: 'alert volume' },
@@ -263,11 +264,15 @@ export class PanelSelf {
         // A volume set by hand replaces what an earlier mute remembered for it.
         this.keepSaved(req.panel, { ...this.saved[req.panel], [req.key]: null });
       }
-      this.o.log.info(`Panel settings: ${req.panel} ${label} changed from ${r.before ?? 'unknown'} to ${r.now} (from the settings page).`);
-      say(true, `${req.panel}: ${label} is now ${r.now}${r.before === null ? '' : ` (was ${r.before})`}.`, r.now);
+      // An on/off setting says on or off, not 1 or 0.
+      const shown = (v: number | null): string => (v === null ? 'unknown' : req.key === 'motionScore' ? (v === 1 ? 'on' : 'off') : String(v));
+      this.o.log.info(`Panel settings: ${req.panel} ${label} changed from ${shown(r.before)} to ${shown(r.now)} (from the settings page).`);
+      say(true, `${req.panel}: ${label} is now ${shown(r.now)}${r.before === null ? '' : ` (was ${shown(r.before)})`}.`, r.now);
       this.o.onChanged();
     } catch (err) {
-      const message = (err as Error).message;
+      let message = (err as Error).message;
+      // An agent installed before this setting existed refuses it by name: say what to do.
+      if (message === 'not a setting this agent changes') message = 'the agent on this panel is too old for this setting: install it again on the Setup tab';
       this.o.log.warn(`Panel settings: ${req.panel} ${label} not changed: ${message}.`);
       say(false, `${req.panel}: ${label} was not changed (${message}).`);
     }

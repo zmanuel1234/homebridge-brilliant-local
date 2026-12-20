@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0-beta.1 - 2026-12-20
+
+A panel's own motion sensor can now report its level, for tuning its thresholds.
+
+- New row on the Sensors & tuning tab, **The panels' own settings**: **Motion level reporting**, with a *Turn on* / *Turn off* button. It is the panel's own `enable_pir_motion_score`, off by default in Brilliant and not shown in the Brilliant app. While it is on, the panel also reports its motion sensor's level, on the scale of its "no motion below" and "motion above" (a test on a Living Room panel: 0 at rest, up to about 90 walking past, motion once past 60, no motion again near 20). Like the other settings there, the agent writes it, reads it back and puts it back if it did not take. Turn it off when you are done tuning.
+- Details tab: **Motion level** now shows that level live, with how long it has been at that value (it changes in steps every few seconds while someone moves), or why there is none. It replaces the "Motion level (snapshot)" and "Motion level reporting on" rows, which showed a number the panel was not updating.
+- The level log (**Log the motion sensors' levels**, Advanced) now has rows for each panel's own motion sensor too, with `panel` as the address: its motion and motion-cleared, and each level it pushes while its reporting is on (why `pushed`). Nothing is asked of the panel for them. `brilliant-calibrate.py report` lists the panel like a switch: the levels it pushed during each motion event, and the ones it pushed outside them as its resting level.
+- A level that changes on its own is kept apart from the panel's report of its lights, so the motion rules and Home see nothing new when only the level moves.
+- **Install the agent again on each panel** (Setup tab) to use this. An older agent refuses the new setting and the page says to reinstall it; nothing else changes until then. The agent's only new write is that one setting, 0 or 1.
+
 ## 0.4.1 - 2026-12-20
 
 Rule lines that are probably not what you meant are now marked on the card, in red or grey.

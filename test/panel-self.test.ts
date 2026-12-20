@@ -44,9 +44,10 @@ function setup(client: { isUp: boolean; ownConfig(key: string, value: number): P
 }
 
 test('panel settings: only the listed settings, within their ranges', () => {
-  for (const [k, v] of [['motionLow', 0], ['motionHigh', 100], ['brightness', 1], ['brightness', 15], ['mediaVolume', 0], ['alertVolume', 100]]) assert.equal(panelSelfProblem(k, v), null, `${k}=${v}`);
-  for (const [k, v] of [['motionLow', 256], ['brightness', 0], ['brightness', 16], ['muted', 1], ['mediaVolume', 5.5], ['mediaVolume', '5'], ['reboot', 1], ['screen_on_config', 1], ['', 1]]) assert.ok(panelSelfProblem(k, v), `${k}=${v}`);
-  assert.deepEqual([...PANEL_SELF_KEYS], ['motionLow', 'motionHigh', 'brightness', 'mediaVolume', 'alertVolume']);
+  for (const [k, v] of [['motionLow', 0], ['motionHigh', 100], ['brightness', 1], ['brightness', 15], ['mediaVolume', 0], ['alertVolume', 100], ['motionScore', 0], ['motionScore', 1]]) assert.equal(panelSelfProblem(k, v), null, `${k}=${v}`);
+  for (const [k, v] of [['motionLow', 256], ['brightness', 0], ['brightness', 16], ['muted', 1], ['mediaVolume', 5.5], ['mediaVolume', '5'], ['reboot', 1], ['screen_on_config', 1], ['', 1],
+    ['motionScore', 2], ['motionScore', -1], ['motionScore', true], ['enable_pir_motion_score', 1], ['confirmMotion', 0]]) assert.ok(panelSelfProblem(k, v), `${k}=${v}`);
+  assert.deepEqual([...PANEL_SELF_KEYS], ['motionLow', 'motionHigh', 'motionScore', 'brightness', 'mediaVolume', 'alertVolume']);
 });
 
 test('panel settings request: only a valid, recent one is taken', () => {
@@ -123,6 +124,31 @@ test('panel settings: the page\'s routes check the request and write it for the 
   assert.equal(r.panelSelfRequest({ panel: 'P', key: 'brightness', value: 6 }).ok, false);
 });
 
+test('panel settings: motion level reporting is said as on or off, and an agent from before it says what to do', async () => {
+  const calls: [string, number][] = [];
+  let old = false;
+  const t = setup({ isUp: true, ownConfig: async (k, v) => { if (old) throw new Error('not a setting this agent changes'); calls.push([k, v]); return { before: 1 - v, now: v }; } });
+  t.self.start();
+  try {
+    const on = await t.send({ panel: 'Hall panel', key: 'motionScore', value: 1 });
+    assert.equal(on.ok, true);
+    assert.equal(on.value, 1);
+    assert.equal(on.message, 'Hall panel: motion level reporting is now on (was off).');
+    assert.match(t.infos.join('\n'), /Hall panel motion level reporting changed from off to on/);
+    const off = await t.send({ panel: 'Hall panel', key: 'motionScore', value: 0 });
+    assert.equal(off.message, 'Hall panel: motion level reporting is now off (was on).');
+    assert.deepEqual(calls, [['motionScore', 1], ['motionScore', 0]]);
+    assert.equal((await t.send({ panel: 'Hall panel', key: 'motionScore', value: 2 })).ok, false, 'out of range: refused before the panel');
+    assert.equal(calls.length, 2);
+    old = true;
+    const refused = await t.send({ panel: 'Hall panel', key: 'motionScore', value: 1 });
+    assert.equal(refused.ok, false);
+    assert.match(refused.message, /too old for this setting: install it again on the Setup tab/);
+  } finally {
+    t.self.stop();
+  }
+});
+
 test("panel settings: an agent from before this existed says so, at once, instead of timing out", async () => {
   const client = new PanelClient({ host: '127.0.0.1', port: 1, token: 'a'.repeat(64) });
   const inner = client as unknown as { up: boolean; send: (b: unknown) => void; body: (b: Record<string, unknown>) => void };
@@ -136,6 +162,39 @@ test("panel settings: an agent from before this existed says so, at once, instea
   assert.equal(settled, false);
   inner.body({ ev: 'error', message: 'unknown request' });
   await assert.rejects(other, /agent is too old for this: install it again on the Setup tab/);
+});
+
+test('panel client: a change of only the motion level is a "level", not a new report of the lights; the first state after connecting always is', () => {
+  const client = new PanelClient({ host: '127.0.0.1', port: 1, token: 'a'.repeat(64) });
+  const inner = client as unknown as { body: (b: Record<string, unknown>) => void; stateSinceUp: boolean; up: boolean; markDown(reason: string): void };
+  const seen: string[] = [];
+  client.on('state', (s) => seen.push(`state ${s.motion} ${s.motionLevel}`));
+  client.on('level', (l) => seen.push(`level ${l}`));
+  const loads = [{ id: 'gangbox_peripheral_0', name: 'L', kind: 'light', on: true, level: 500, max: 1000, dimmable: true, online: true }];
+  const state = (motion: boolean, motionLevel?: unknown) => inner.body({ ev: 'state', panel: 'p', loads, motion, ...(motionLevel === undefined ? {} : { motionLevel }) });
+  state(false); // an older agent: no level at all
+  assert.deepEqual(seen.splice(0), ['state false null']);
+  state(false, 60);
+  assert.deepEqual(seen.splice(0), ['level 60'], 'only the level moved');
+  state(false, 89);
+  state(false, 89);
+  assert.deepEqual(seen.splice(0), ['level 89', 'state false 89'], 'the same again is a state as before (the agent only sends changes)');
+  state(true, 74);
+  assert.deepEqual(seen.splice(0), ['state true 74', 'level 74'], 'motion changed with it: both, the state first');
+  for (const silly of [-1, 'x', null, Infinity, 1e9]) {
+    state(true, silly);
+    state(true, 74);
+  }
+  assert.deepEqual(seen.splice(0).filter((x) => x.startsWith('level')), Array(5).fill(['level null', 'level 74']).flat(), 'a silly level is no level');
+  // The panel goes away: its level says nothing now (once), and the first state after it is a full one even if only the level differs.
+  inner.up = true;
+  inner.markDown('test');
+  inner.markDown('test');
+  assert.deepEqual(seen.splice(0).filter((x) => x.startsWith('level')), ['level null']);
+  assert.equal(client.state?.motionLevel, null);
+  inner.stateSinceUp = false; // as when the connection comes up again
+  state(true, 74);
+  assert.deepEqual(seen.splice(0), ['state true 74', 'level 74'], 'a full state after reconnecting, though only the level differs from before');
 });
 
 // A panel stand-in that keeps its two volumes, so "Mute on" and "Mute off" can be followed through.
@@ -537,9 +596,9 @@ test('ranges: the plugin, the page and the panel agent all follow the one table 
   // The panel agent keeps its own table (a second check, on the panel): it must say the same.
   const agent = readFileSync(fileURLToPath(new URL('../agent/brilliant_local_agent.py', import.meta.url)), 'utf8');
   const entries = new Map<string, string[]>();
-  for (const m of agent.matchAll(/'(motionLow|motionHigh|led|dimMin|dimMax|brightness)': \('[a-z_]+', '[a-z_]+', (\d+), (\d+)\)/g)) entries.set(m[1], [...(entries.get(m[1]) ?? []), `${m[2]}-${m[3]}`]);
+  for (const m of agent.matchAll(/'(motionLow|motionHigh|motionScore|led|dimMin|dimMax|brightness)': \('[a-z_]+', '[a-z_]+', (\d+), (\d+)\)/g)) entries.set(m[1], [...(entries.get(m[1]) ?? []), `${m[2]}-${m[3]}`]);
   const want = (r: { min: number; max: number }) => `${r.min}-${r.max}`;
-  const expected: Record<string, string> = { motionLow: want(RANGES.motionThreshold), motionHigh: want(RANGES.motionThreshold), led: want(RANGES.statusLight), dimMin: want(RANGES.dimMin), dimMax: want(RANGES.dimMax), brightness: want(RANGES.screenBrightness) };
+  const expected: Record<string, string> = { motionLow: want(RANGES.motionThreshold), motionHigh: want(RANGES.motionThreshold), led: want(RANGES.statusLight), dimMin: want(RANGES.dimMin), dimMax: want(RANGES.dimMax), brightness: want(RANGES.screenBrightness), motionScore: want(RANGES.motionLevelReporting) };
   for (const [key, range] of Object.entries(expected)) {
     assert.ok((entries.get(key) ?? []).length > 0, `the agent has ${key}`);
     for (const got of entries.get(key)!) assert.equal(got, range, `the agent's ${key}`);

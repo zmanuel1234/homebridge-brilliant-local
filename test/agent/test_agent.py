@@ -47,6 +47,22 @@ class Snapshot(unittest.TestCase):
                                          'level': 1000, 'max': 1000, 'dimmable': True, 'online': True})
         self.assertEqual((s['loads'][1]['on'], s['loads'][1]['level'], s['loads'][1]['online']), (True, 420, False))
         self.assertEqual((s['loads'][2]['kind'], s['loads'][2]['on'], s['loads'][2]['level']), ('always_on', None, None))
+        self.assertIsNone(s['motionLevel'], 'no level when the panel does not report one')
+
+    def test_the_motion_level_only_while_level_reporting_is_on(self):
+        def dev(**fp):
+            return NS(id='own', peripherals={'faceplate_peripheral': periph(5, movement_detected='1', **fp)})
+        self.assertEqual(a.snapshot_from_device(dev(enable_pir_motion_score='1', pir_motion_score='89'))['motionLevel'], 89.0)
+        self.assertEqual(a.snapshot_from_device(dev(enable_pir_motion_score='1', pir_motion_score='0'))['motionLevel'], 0.0)
+        # Off (Brilliant's default): the panel doesn't update the level, so a stale number is not passed on.
+        self.assertIsNone(a.snapshot_from_device(dev(enable_pir_motion_score='0', pir_motion_score='57'))['motionLevel'])
+        self.assertIsNone(a.snapshot_from_device(dev(pir_motion_score='57'))['motionLevel'])
+        for silly in ('', 'abc', 'nan', '-5', '1e99'):
+            self.assertIsNone(a.snapshot_from_device(dev(enable_pir_motion_score='1', pir_motion_score=silly))['motionLevel'], silly)
+        self.assertIsNone(a.snapshot_from_device(dev(enable_pir_motion_score='1'))['motionLevel'])
+        # Only the faceplate's motion sensor counts.
+        other = NS(id='own', peripherals={'faceplate_peripheral': periph(22, enable_pir_motion_score='1', pir_motion_score='40')})
+        self.assertIsNone(a.snapshot_from_device(other)['motionLevel'])
 
 
 # Shaped like the owner's panel (probe of firmware v26.11.18.1): the faceplate's own motion sensor and temperatures.
@@ -332,10 +348,11 @@ class OwnConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
         self.bus._obs.request_set_variables_in_peripheral = set_vars
 
     def test_only_the_allowlist_and_its_ranges(self):
-        for key, value in (('motionLow', 0), ('motionHigh', 100), ('brightness', 1), ('brightness', 15), ('mediaVolume', 0), ('alertVolume', 100)):
+        for key, value in (('motionLow', 0), ('motionHigh', 100), ('brightness', 1), ('brightness', 15), ('mediaVolume', 0), ('alertVolume', 100), ('motionScore', 0), ('motionScore', 1)):
             self.assertIsNone(a.check_own_config(key, value)[1], (key, value))
         for key, value in (('motionLow', 256), ('motionLow', -1), ('brightness', 0), ('brightness', 16), ('muted', 1), ('mediaVolume', True), ('mediaVolume', '5'), ('mediaVolume', 5.5),
-                           ('reboot', 1), ('reboot_timeout_seconds', 1), ('', 1), (None, 1)):
+                           ('reboot', 1), ('reboot_timeout_seconds', 1), ('', 1), (None, 1),
+                           ('motionScore', 2), ('motionScore', -1), ('motionScore', True), ('motionScore', '1'), ('enable_pir_motion_score', 1), ('confirm_motion_score_at_least', 0)):
             self.assertIsNotNone(a.check_own_config(key, value)[1], (key, value))
 
     async def test_writes_the_right_variable_on_the_panels_own_device_and_reads_back(self):
@@ -344,6 +361,23 @@ class OwnConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.bus.own_config('mediaVolume', 50), {'before': 49, 'now': 50})
         self.assertEqual(self.sets, [('hardware_peripheral', {'screen_brightness': '9'}, 'own-device'), ('faceplate_peripheral', {'pir_motion_detection_low_threshold': '20'}, 'own-device'),
                                      ('hardware_peripheral', {'output_volume': '50'}, 'own-device')])
+
+    async def test_motion_level_reporting_writes_only_its_one_variable_and_reads_back(self):
+        self.dev.peripherals['faceplate_peripheral'].variables.update({'enable_pir_motion_score': var('0', True), 'pir_motion_score': var('0', False),
+                                                                       'confirm_motion_score_at_least': var('0', True)})
+        self.assertEqual(await self.bus.own_config('motionScore', 1), {'before': 0, 'now': 1})
+        self.assertEqual(await self.bus.own_config('motionScore', 0), {'before': 1, 'now': 0})
+        self.assertEqual(self.sets, [('faceplate_peripheral', {'enable_pir_motion_score': '1'}, 'own-device'), ('faceplate_peripheral', {'enable_pir_motion_score': '0'}, 'own-device')])
+        with self.assertRaises(RuntimeError):
+            await self.bus.own_config('motionScore', 2)
+        self.assertEqual(len(self.sets), 2, 'nothing written out of range')
+
+    async def test_motion_level_reporting_refused_when_the_panel_does_not_let_it_be_changed(self):
+        self.dev.peripherals['faceplate_peripheral'].variables['enable_pir_motion_score'] = var('0', False)
+        with self.assertRaises(RuntimeError) as e:
+            await self.bus.own_config('motionScore', 1)
+        self.assertIn('does not let', str(e.exception))
+        self.assertEqual(self.sets, [])
 
     async def test_low_must_stay_below_high_and_high_above_low(self):
         with self.assertRaisesRegex(RuntimeError, 'must stay below'):
@@ -689,6 +723,14 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         c.send({'op': 'set', 'id': 2, 'load': 'gangbox_peripheral_2', 'on': True})
         self.assertEqual(await c.recv(), {'ev': 'result', 'id': 2, 'ok': False, 'error': 'not a switchable light'})
         self.assertEqual(len(self.bus.writes), 1, 'nothing written for a refused request')
+
+    async def test_the_motion_level_is_pushed_with_the_state(self):
+        c = await self.connect()
+        await c.login()
+        self.assertIsNone((await c.recv())['motionLevel'])
+        self.bus.external({'motionLevel': 72.0})
+        pushed = await c.recv()
+        self.assertEqual((pushed['ev'], pushed['motionLevel'], pushed['motion']), ('state', 72.0, False))
 
     async def test_wrong_token_is_refused_and_learns_nothing(self):
         c = await self.connect()

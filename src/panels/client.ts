@@ -26,6 +26,8 @@ export interface PanelState {
   panel: string;
   loads: PanelLoad[];
   motion: boolean | null;
+  /** The motion sensor's level, on the scale of its thresholds; null unless the panel's own motion level reporting is on (an older agent never says). */
+  motionLevel: number | null;
 }
 
 /** One of the panel's own lights, with the dim range the panel keeps for it. */
@@ -163,7 +165,11 @@ export function parsePanelDetails(data: unknown): PanelDetails | null {
 }
 
 export interface PanelClientEvents {
+  /** The panel's lights or motion changed, or the first state after connecting. A change of only the motion level is not one of these. */
   state: [state: PanelState];
+  /** The motion level changed (null: no longer reported, or the panel went away). Kept apart from "state" so a level that moves every
+   * second or so never looks like a new report of the lights to the motion rules. */
+  level: [level: number | null];
   up: [];
   down: [reason: string];
 }
@@ -220,6 +226,8 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
   private readonly commandTimeoutMs: number;
   private readonly pingMs: number;
   state: PanelState | null = null;
+  /** A state has arrived since the connection came up: until then every state is a full one, whatever changed. */
+  private stateSinceUp = false;
 
   constructor(private readonly o: PanelClientOptions) {
     super();
@@ -439,6 +447,11 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
       this.reportedReasons.add(reason);
       this.emit('down', reason);
     }
+    // A level from a panel that is gone says nothing now.
+    if (this.state && this.state.motionLevel !== null) {
+      this.state.motionLevel = null;
+      this.emit('level', null);
+    }
   }
 
   private fail(reason: string): void {
@@ -501,6 +514,7 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
       this.lastReason = '';
       this.retryMs = 2000;
       this.pingTimer = setInterval(() => this.keepalive(), this.pingMs);
+      this.stateSinceUp = false;
       this.emit('up');
       return;
     }
@@ -519,11 +533,21 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
 
   private body(body: Record<string, unknown>): void {
     switch (body.ev) {
-      case 'state':
+      case 'state': {
         if (typeof body.panel !== 'string' || !Array.isArray(body.loads)) return;
-        this.state = { panel: body.panel, loads: (body.loads as unknown[]).filter((l): l is PanelLoad => typeof l === 'object' && l !== null && typeof (l as PanelLoad).id === 'string' && typeof (l as PanelLoad).name === 'string'), motion: typeof body.motion === 'boolean' ? body.motion : null };
-        this.emit('state', this.state);
+        const lv = body.motionLevel;
+        const motionLevel = typeof lv === 'number' && Number.isFinite(lv) && lv >= 0 && lv <= 100_000 ? lv : null;
+        const next: PanelState = { panel: body.panel, loads: (body.loads as unknown[]).filter((l): l is PanelLoad => typeof l === 'object' && l !== null && typeof (l as PanelLoad).id === 'string' && typeof (l as PanelLoad).name === 'string'), motion: typeof body.motion === 'boolean' ? body.motion : null, motionLevel };
+        const prev = this.state;
+        const levelChanged = (prev?.motionLevel ?? null) !== motionLevel;
+        // Only the level moved: the lights and motion are what they were, so it is not a new report of them.
+        const onlyLevel = this.stateSinceUp && prev !== null && levelChanged && JSON.stringify([prev.panel, prev.loads, prev.motion]) === JSON.stringify([next.panel, next.loads, next.motion]);
+        this.state = next;
+        this.stateSinceUp = true;
+        if (!onlyLevel) this.emit('state', next);
+        if (levelChanged) this.emit('level', motionLevel);
         return;
+      }
       case 'result': {
         const w = typeof body.id === 'number' ? this.waiting.get(body.id) : undefined;
         if (!w) return;

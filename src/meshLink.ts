@@ -177,6 +177,11 @@ export class MeshLink {
     return this.radio.isUp;
   }
 
+  /** A panel's own motion sensor, for the level log (if it is on): see SensorLog.panelRow. */
+  panelSensorRow(name: string, event: 'motion' | 'cleared' | 'level', level: number | null, low: number | null, high: number | null): void {
+    this.sensorLog?.panelRow(name, event, level, low, high);
+  }
+
   /** Calls `f` whenever the radio comes up (for the Details tab's reads). */
   onRadioUp(f: () => void): void {
     this.upListeners.push(f);

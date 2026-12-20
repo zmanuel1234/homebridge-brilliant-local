@@ -34,6 +34,10 @@ export interface PanelMotionInfo {
   now: boolean | null;
   since: string | null;
   last: string | null;
+  /** The motion level as the panel last pushed it, on the scale of its thresholds; null when the panel doesn't report it (its motion level reporting is off) or isn't connected. */
+  level?: number | null;
+  /** When that level arrived (ISO); null with no level. */
+  levelAt?: string | null;
 }
 
 /** What the page shows of a switch, read over the mesh (all reads; nothing here is ever written). */
@@ -145,14 +149,14 @@ export class DeviceDetails {
     return this.state.panels.filter((p) => !p.error);
   }
 
-  private readonly motions = new Map<string, { now: boolean | null; since: number | null; last: number | null }>();
+  private readonly motions = new Map<string, { now: boolean | null; since: number | null; last: number | null; level: number | null; levelAt: number | null }>();
   private motionTimer: NodeJS.Timeout | undefined;
 
   private motionOf(name: string): PanelMotionInfo | undefined {
     const m = this.motions.get(name);
     if (!m) return undefined;
     const at = (t: number | null) => (t === null ? null : new Date(t).toISOString());
-    return { now: m.now, since: at(m.since), last: at(m.last) };
+    return { now: m.now, since: at(m.since), last: at(m.last), level: m.level, levelAt: at(m.levelAt) };
   }
 
   /** What a panel's motion sensor says now (null: not reported, or the panel went away). Called as the panel pushes it; the Details tab shows it. */
@@ -162,7 +166,20 @@ export class DeviceDetails {
     if (was && was.now === motion) return;
     const t = this.now();
     // A start and an end both count as "seen" (the end is the last moment there was motion).
-    this.motions.set(name, { now: motion, since: t, last: motion === true || was?.now === true ? t : (was?.last ?? null) });
+    this.motions.set(name, { now: motion, since: t, last: motion === true || was?.now === true ? t : (was?.last ?? null), level: was?.level ?? null, levelAt: was?.levelAt ?? null });
+    this.motionChanged(name);
+  }
+
+  /** A panel's motion level, as the panel pushes it (null: not reported, or the panel went away). Only while its motion level reporting is on. */
+  onPanelLevel(name: string, level: number | null): void {
+    if (this.stopped) return;
+    const was = this.motions.get(name);
+    if ((was?.level ?? null) === level) return;
+    this.motions.set(name, { now: was?.now ?? null, since: was?.since ?? null, last: was?.last ?? null, level, levelAt: level === null ? null : this.now() });
+    this.motionChanged(name);
+  }
+
+  private motionChanged(name: string): void {
     const entry = this.state.panels.find((e) => e.name === name);
     if (!entry) return; // before the first read: the read picks it up
     entry.motion = this.motionOf(name);
@@ -252,6 +269,7 @@ export class DeviceDetails {
     // The motion kept for the page must not say "yes" for ever after a clean stop.
     if (!this.stopped) {
       for (const [name, m] of this.motions) {
+        if (m.level !== null) this.onPanelLevel(name, null);
         if (m.now === null) continue;
         this.onPanelMotion(name, null);
       }

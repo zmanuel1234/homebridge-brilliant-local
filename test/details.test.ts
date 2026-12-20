@@ -233,14 +233,34 @@ test("details: a panel's live motion is kept (now, since, last) and written to t
   timed.start();
   timed.onPanelUp();
   await until(() => existsSync(join(dir, DETAILS_FILE)) && state().panels.length === 1);
-  assert.deepEqual(state().panels[0].motion, { now: true, since: '2026-12-20T10:00:00.000Z', last: '2026-12-20T10:00:00.000Z' });
+  assert.deepEqual(state().panels[0].motion, { now: true, since: '2026-12-20T10:00:00.000Z', last: '2026-12-20T10:00:00.000Z', level: null, levelAt: null });
   t += 30_000;
   timed.onPanelMotion('Hall', false);
   t += 60_000;
   timed.onPanelMotion('Hall', null); // the panel went away: no answer, but the last motion stays known
   await until(() => state().panels[0].motion?.now === null, 7000);
-  assert.deepEqual(state().panels[0].motion, { now: null, since: '2026-12-20T10:01:30.000Z', last: '2026-12-20T10:00:30.000Z' });
+  assert.deepEqual(state().panels[0].motion, { now: null, since: '2026-12-20T10:01:30.000Z', last: '2026-12-20T10:00:30.000Z', level: null, levelAt: null });
   timed.stop();
+});
+
+test("details: a panel's live motion level is kept with when it arrived, beside its motion, and cleared when the panel goes or the plugin stops", async () => {
+  let t = Date.parse('2026-12-20T10:00:00.000Z');
+  const { dir, state } = setup();
+  const d = new DeviceDetails({ dir, panels: () => [{ name: 'Hall', client: { isUp: true, details: async () => PANEL } }], switches: [], client: null, isUp: () => false, log: { info() {}, warn() {}, debug() {} }, now: () => t, panelDelayMs: 10 });
+  d.onPanelLevel('Hall', 60); // before the first read: kept, and put in by the read
+  d.start();
+  d.onPanelUp();
+  await until(() => existsSync(join(dir, DETAILS_FILE)) && state().panels.length === 1);
+  assert.deepEqual(state().panels[0].motion, { now: null, since: null, last: null, level: 60, levelAt: '2026-12-20T10:00:00.000Z' });
+  t += 2000;
+  d.onPanelMotion('Hall', true);
+  t += 1000;
+  d.onPanelLevel('Hall', 89);
+  d.onPanelLevel('Hall', 89); // the same again changes nothing (not even its time)
+  await until(() => state().panels[0].motion?.level === 89, 7000);
+  assert.deepEqual(state().panels[0].motion, { now: true, since: '2026-12-20T10:00:02.000Z', last: '2026-12-20T10:00:02.000Z', level: 89, levelAt: '2026-12-20T10:00:03.000Z' });
+  d.stop();
+  assert.deepEqual([state().panels[0].motion?.now, state().panels[0].motion?.level, state().panels[0].motion?.levelAt], [null, null, null], 'a clean stop leaves no level behind');
 });
 
 test("details: a motion push that comes while another panel is being read is not lost, and a clean stop clears 'now'", async () => {

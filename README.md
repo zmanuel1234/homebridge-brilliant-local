@@ -409,6 +409,14 @@ agent (install it again on the Setup tab). The page and the plugin pass the requ
 `panel-self-request.json` and `panel-self.json` in the plugin's folder; a request the plugin doesn't
 pick up within a minute is dropped.
 
+**Motion level reporting** (a row with a *Turn on* / *Turn off* button): off is Brilliant's default, and the Brilliant app
+doesn't show it. When it's on, the panel also reports its motion sensor's **level**, on the same scale as its two
+thresholds (in a test, 0 at rest and up to about 90 walking past, with "motion" once it passed 60 and "no motion" once it
+fell to about 20). The plugin then shows it live as **Motion level** on the Details tab, and writes it to the level log
+when **Log the motion sensors' levels** is on (see "Tuning the motion sensors"). It's meant for tuning: turn it on, set the
+thresholds from what you see, and turn it off again. The panel needs the agent of this version (install it again on the
+Setup tab); an older one refuses the setting and says so.
+
 **Mute on / Mute off** (one button per panel, above the table): mute is simply volume 0, which the panel and the app
 both show. It covers the panel's own speaker only, not Sonos or other speakers. *Mute on* sets media and alert volume
 to 0 and the plugin remembers what they were in `panel-volumes.json` (private, in its storage folder, so it works from
@@ -439,6 +447,12 @@ they're only ever asked these reads, never a command):
 - the switch's motion level, read about once a second from a motion message until a few seconds
   after it clears, and once every 5 minutes at rest;
 - its two thresholds, read at the start of each motion and hourly, noted when they change.
+
+A panel's own motion sensor is in the same file, with `panel` as its address and named "*panel name* Motion": its
+motion and motion-cleared, and, while the panel's **Motion level reporting** is on (Sensors & tuning tab), every level
+the panel pushes (why `pushed`; it changes in steps every few seconds while someone moves). Nothing is asked of the
+panel for these rows, and its thresholds on them are the ones last read for the Details tab. The log is written only
+when the switches' Bluetooth mesh is set up, since it's the switches' log.
 
 Every row carries the thresholds in force, so a level is read against the right limits. The
 readings are plain reads (nothing on a switch is changed), they wait while a command from Home is

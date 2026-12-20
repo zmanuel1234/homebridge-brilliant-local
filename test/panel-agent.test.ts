@@ -91,6 +91,33 @@ test('agent: the plugin\'s client logs in, reads, switches and dims, and follows
   }
 });
 
+test('agent: the panel\'s motion level comes as its own "level" event, not as a new report of the lights; reporting is switched by its own setting', { skip, timeout: 30_000 }, async () => {
+  const port = await freePort();
+  const agent = await startAgent(port);
+  const client = new PanelClient({ host: '127.0.0.1', port, token: TOKEN });
+  try {
+    const first = once(client, 'state') as Promise<[PanelState]>;
+    client.start();
+    const [state] = await first;
+    assert.equal(state.motionLevel, null, 'nothing while the panel does not report it');
+    const states: PanelState[] = [];
+    client.on('state', (s) => states.push(s));
+    let level = once(client, 'level') as Promise<[number | null]>;
+    atThePanel(client, { motionLevel: 72 });
+    assert.deepEqual(await level, [72]);
+    level = once(client, 'level') as Promise<[number | null]>;
+    atThePanel(client, { motion: true, motionLevel: 89 });
+    assert.deepEqual(await level, [89]);
+    await sleep(50);
+    assert.deepEqual(states.map((s) => [s.motion, s.motionLevel]), [[true, 89]], 'only the change with motion in it is a state');
+    assert.deepEqual(await client.ownConfig('motionScore', 1), { before: 16, now: 1 });
+    await assert.rejects(client.ownConfig('motionScore', 2), /bad value \(0 to 1\)/);
+  } finally {
+    client.close();
+    agent.kill();
+  }
+});
+
 test('agent: details are a read: the panel\'s own sensor and temperatures, nothing else', { skip, timeout: 30_000 }, async () => {
   const port = await freePort();
   const agent = await startAgent(port);
@@ -268,7 +295,7 @@ test('agent: through the platform, the panel\'s lights appear in Home and work; 
     // the missing light shows No Response, and comes back with the next full state.
     const client = platform.panelClients[0];
     const full = client.state as PanelState;
-    client.emit('state', { panel: full.panel, loads: [], motion: null });
+    client.emit('state', { panel: full.panel, loads: [], motion: null, motionLevel: null });
     assert.deepEqual(unregistered, [], 'nothing removed');
     await assert.rejects(on.handleGetRequest(), (err: unknown) => err === h.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
     client.emit('state', full);

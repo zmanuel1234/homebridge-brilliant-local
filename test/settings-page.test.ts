@@ -272,6 +272,7 @@ interface Edits {
   detailsSummary(d: unknown): { text: string; missing: string[] };
   motionNowText(m: unknown, now: number): string;
   lastMotionText(m: unknown, now: number): string;
+  panelLevelText(m: unknown, sensor: unknown, now: number): string;
   setRulesEnabled(c: Config, on: boolean): void;
   addRule(c: Config, light: string): void;
   removeRule(c: Config, i: number): void;
@@ -300,7 +301,7 @@ interface Edits {
   panelReads(d: unknown): Record<string, string | null>;
   panelLedOfLight(meshAll: unknown, lightName: string): number | null;
   panelLightRows(d: unknown): { name: string; owner: string | null; low: number | null; high: number | null; led: number | null; lowSet: boolean; highSet: boolean }[];
-  PANEL_SELF: { key: string; min: number; max: number }[];
+  PANEL_SELF: { key: string; min: number; max: number; toggle?: boolean }[];
   panelSelfValues(d: unknown): Record<string, number | null>;
   selfShownCurrent(kept: { value?: number; read?: string | null; until?: number } | undefined, read: string | null): boolean;
   panelsReadSince(before: Record<string, string | null>, d: unknown): boolean;
@@ -450,9 +451,13 @@ test('page edits: the status light the panel stores for a light\'s switch is fou
 
 test("page edits: the panel's own settings as the panel shows them, and the ranges the page offers match the plugin's", () => {
   const d = { sensor: { low: 16, high: 42 }, panelAll: [{ id: 'hardware_peripheral', vars: [{ k: 'screen_brightness', v: '7' }, { k: 'output_volume', v: '49' }, { k: 'alert_volume', v: '' }, { k: 'muted', v: '0' }, { k: 'reboot_timeout_seconds', v: '-1' }] }, { id: 'faceplate_peripheral', vars: [{ k: 'screen_brightness', v: '3' }] }] };
-  assert.deepEqual(JSON.parse(JSON.stringify(edits.panelSelfValues(d))), { motionLow: 16, motionHigh: 42, brightness: 7, mediaVolume: 49, alertVolume: null });
-  assert.deepEqual(JSON.parse(JSON.stringify(edits.panelSelfValues({ sensor: {} }))), { motionLow: null, motionHigh: null, brightness: null, mediaVolume: null, alertVolume: null });
-  assert.deepEqual(JSON.parse(JSON.stringify(edits.panelSelfValues(null))), { motionLow: null, motionHigh: null, brightness: null, mediaVolume: null, alertVolume: null });
+  assert.deepEqual(JSON.parse(JSON.stringify(edits.panelSelfValues(d))), { motionLow: 16, motionHigh: 42, motionScore: null, brightness: 7, mediaVolume: 49, alertVolume: null });
+  assert.deepEqual(JSON.parse(JSON.stringify(edits.panelSelfValues({ sensor: {} }))), { motionLow: null, motionHigh: null, motionScore: null, brightness: null, mediaVolume: null, alertVolume: null });
+  assert.deepEqual(JSON.parse(JSON.stringify(edits.panelSelfValues(null))), { motionLow: null, motionHigh: null, motionScore: null, brightness: null, mediaVolume: null, alertVolume: null });
+  // Motion level reporting is the panel's levelOn, as 1 or 0 (unknown from an older agent: not shown).
+  assert.equal(edits.panelSelfValues({ sensor: { levelOn: true } }).motionScore, 1);
+  assert.equal(edits.panelSelfValues({ sensor: { levelOn: false } }).motionScore, 0);
+  assert.equal(edits.PANEL_SELF.find((r) => r.key === 'motionScore')?.toggle, true);
   assert.deepEqual(JSON.parse(JSON.stringify(edits.PANEL_SELF.map((r) => [r.key, r.min, r.max]))), PANEL_SELF_KEYS.map((k) => [k, PANEL_SELF_RANGES[k].min, PANEL_SELF_RANGES[k].max]));
 });
 
@@ -1086,6 +1091,19 @@ test("page edits: a panel's motion now and last motion read in words", () => {
   assert.equal(edits.lastMotionText({ now: true, since: iso(1000), last: iso(1000) }, now), 'now');
   assert.equal(edits.lastMotionText({ now: false, since: iso(1000), last: null }, now), 'none seen since the plugin started');
   assert.match(edits.lastMotionText({ now: false, since: iso(3_600_000 * 2), last: iso(3_600_000 * 2) }, now), /^2 h ago \(/);
+});
+
+test("page edits: a panel's motion level reads as the number and how long it has been there, or why there is none", () => {
+  const now = Date.parse('2026-12-20T10:10:00.000Z');
+  const iso = (ms: number) => new Date(now - ms).toISOString();
+  assert.equal(edits.panelLevelText({ now: true, level: 57, levelAt: iso(7000) }, { levelOn: true }, now), '57, for 7 s');
+  assert.equal(edits.panelLevelText({ now: true, level: 72.5, levelAt: null }, { levelOn: true }, now), '72.5');
+  assert.match(edits.panelLevelText({ now: false, level: null }, { levelOn: false }, now), /^not reported: Motion level reporting is off/);
+  assert.match(edits.panelLevelText({ now: false, level: null }, { levelOn: true }, now), /install the agent again/);
+  // Not connected: no advice to reinstall, whatever the last read said.
+  assert.equal(edits.panelLevelText({ now: null, since: iso(1000), last: null, level: null }, { levelOn: true }, now), 'not reported (the panel is not connected, or does not say)');
+  assert.match(edits.panelLevelText(undefined, { levelOn: true }, now), /^not reported yet/);
+  assert.equal(edits.panelLevelText(undefined, {}, now), 'not reported');
 });
 
 test("page edits: the panel's light records are matched to their switches by id, so two records with one name are told apart", () => {

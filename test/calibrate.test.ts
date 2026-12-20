@@ -67,6 +67,44 @@ test('calibrate: events, resting level, thresholds and the events never read abo
   assert.match(missing.stderr, /No rows/);
 });
 
+test("calibrate: a panel's own motion sensor is reported like a switch, from the levels it pushed", { skip: have ? false : `${PYTHON} isn't available` }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'calibrate-'));
+  const file = join(dir, 'sensor-levels.csv');
+  const P = 'Living Room Panel Motion';
+  writeFileSync(file, [HEADER,
+    `${T('15:20:00.000')},${P},panel,level,35,20,60,,pushed`, // a level between events is not an event's
+    `${T('15:20:21.000')},${P},panel,motion,60,20,60,,`,
+    `${T('15:20:21.600')},${P},panel,level,89,20,60,,pushed`,
+    `${T('15:20:26.000')},${P},panel,level,57,20,60,,pushed`,
+    `${T('15:20:35.000')},${P},panel,cleared,25,20,60,,`,
+    `${T('15:20:35.600')},${P},panel,level,9,20,60,,pushed`,
+    `${T('15:21:00.000')},${P},panel,motion,,20,60,,`,
+    `${T('15:21:01.000')},${P},panel,level,40,20,60,,pushed`,
+    `${T('15:21:04.000')},${P},panel,cleared,,20,60,,`,
+  ].join('\n') + '\n');
+  const run = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--last', '48'], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Living Room Panel Motion\n {2}thresholds 20 \/ 60/);
+  assert.match(run.stdout, /motion events: 2/);
+  assert.match(run.stdout, /read above the threshold for motion in 1, never in 1/);
+  assert.match(run.stdout, /15:20:21 {2}lasted 14 s {2}peak 89 {2}levels \[89, 57, 9\]/);
+  // Its levels outside events are its resting level (35 came 25 below "motion above").
+  assert.match(run.stdout, /resting level \(1 readings\): lowest 35, typical 35, highest 35; the highest came 25 below the threshold for motion/);
+
+  // The panel went away during motion (no "cleared"): its later pushed levels at rest don't join that event for ever.
+  const gone = join(dir, 'gone.csv');
+  writeFileSync(gone, [HEADER,
+    `${T('16:00:00.000')},${P},panel,motion,,20,60,,`,
+    `${T('16:00:01.000')},${P},panel,level,80,20,60,,pushed`,
+    `${T('16:30:00.000')},${P},panel,level,12,20,60,,pushed`,
+    `${T('16:45:00.000')},${P},panel,level,30,20,60,,pushed`,
+  ].join('\n') + '\n');
+  const goneRun = spawnSync(PYTHON, ['-I', script, 'report', '--file', gone, '--last', '48'], { encoding: 'utf8' });
+  assert.equal(goneRun.status, 0, goneRun.stderr);
+  assert.match(goneRun.stdout, /16:00:00 {2}no end heard {2}peak 80 {2}levels \[80\]/);
+  assert.match(goneRun.stdout, /resting level \(2 readings\): lowest 12, typical 21, highest 30/);
+});
+
 test('calibrate: a log with NUL bytes in it (a write cut short by a power loss) is still read, the damaged line skipped', { skip: have ? false : `${PYTHON} isn't available` }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'calibrate-nul-'));
   const file = join(dir, 'sensor-levels.csv');

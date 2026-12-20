@@ -83,6 +83,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
   private readonly panelMotion = new Map<string, PanelMotion>();
   /** What each panel's motion sensor showed last (a rule is told only when it goes from false to true; null: not known since it connected). */
   private readonly panelMotionLast = new Map<string, boolean | null>();
+  /** Each panel's motion as last written to the level log (only changes are rows). */
+  private readonly panelMotionLogged = new Map<string, boolean | null>();
 
   constructor(
     public readonly log: Logging,
@@ -490,8 +492,10 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     });
     client.on('down', () => {
       this.panelMotionLast.set(panel.id, null);
+      this.panelMotionLogged.set(panel.id, null);
       this.details?.onPanelMotion(panel.name, null);
     });
+    client.on('level', (level) => this.panelLevel(panel, level));
     client.on('down', (reason) => this.log.warn(`[${panel.name}] Not connected to the panel agent (${reason}); its lights show as not responding until it's back.`));
     client.on('state', (state) => this.panelState(panel, client, state));
     client.start();
@@ -503,8 +507,27 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
     return light;
   }
 
+  /** A panel's motion level arrives (only while its motion level reporting is on): the Details tab and the level log. */
+  private panelLevel(panel: PanelSettings, level: number | null): void {
+    this.details?.onPanelLevel(panel.name, level);
+    if (level !== null) this.panelLogRow(panel, 'level', level);
+  }
+
+  /** A row in the motion level log (mesh.logSensorLevels), with the panel's thresholds as last read for the Details tab. */
+  private panelLogRow(panel: PanelSettings, event: 'motion' | 'cleared' | 'level', level: number | null): void {
+    if (!this.mesh) return;
+    const sensor = this.details?.panelsNow().find((e) => e.name === panel.name)?.details?.sensor;
+    this.mesh.panelSensorRow(`${panel.name} Motion`, event, level, sensor?.low ?? null, sensor?.high ?? null);
+  }
+
   private panelState(panel: PanelSettings, client: PanelClient, state: PanelState): void {
     this.details?.onPanelMotion(panel.name, state.motion);
+    if (state.motion !== null) {
+      // Only a change is a row (a state also arrives on connect and with every change to a light).
+      const logged = this.panelMotionLogged.get(panel.id);
+      if (typeof logged === 'boolean' && logged !== state.motion) this.panelLogRow(panel, state.motion ? 'motion' : 'cleared', state.motionLevel);
+      this.panelMotionLogged.set(panel.id, state.motion);
+    }
     const present = new Set<string>();
     const added: PlatformAccessory[] = [];
     const hidden: PlatformAccessory[] = [];

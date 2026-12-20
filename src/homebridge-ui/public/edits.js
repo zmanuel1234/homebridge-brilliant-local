@@ -201,6 +201,20 @@
     return spanText(now - last) + ' ago (' + new Date(last).toLocaleTimeString() + ')';
   }
 
+  // A panel's motion level as it pushes it (`m`: its live motion, `sensor`: the last read of its settings). The panel only
+  // reports it while its own motion level reporting is on; the level steps, so it shows how long it has been at this value.
+  function panelLevelText(m, sensor, now) {
+    if (m && typeof m.level === 'number' && isFinite(m.level)) {
+      var at = m.levelAt ? Date.parse(m.levelAt) : NaN;
+      return String(Math.round(m.level * 10) / 10) + (isNaN(at) ? '' : ', for ' + spanText(Math.max(0, now - at)));
+    }
+    // Its live motion says the panel is not connected: the last read's settings say nothing about why there is no level now.
+    if (m && (m.now === null || m.now === undefined)) return 'not reported (the panel is not connected, or does not say)';
+    if (sensor && sensor.levelOn === true) return 'not reported yet (if this stays, install the agent again on the Setup tab)';
+    if (sensor && sensor.levelOn === false) return 'not reported: Motion level reporting is off (Sensors & tuning tab, The panels\' own settings)';
+    return 'not reported';
+  }
+
   function detailsSummary(d) {
     var panels = d && Array.isArray(d.panels) ? d.panels : [];
     var switches = d && Array.isArray(d.switches) ? d.switches : [];
@@ -298,6 +312,8 @@
   var PANEL_SELF = [
     { key: 'motionLow', label: 'Motion: no motion below', min: R.motionThreshold.min, max: R.motionThreshold.max },
     { key: 'motionHigh', label: 'Motion: motion above', min: R.motionThreshold.min, max: R.motionThreshold.max },
+    // On or off (1 or 0): shown with a button, not a number box.
+    { key: 'motionScore', label: 'Motion level reporting', min: R.motionLevelReporting.min, max: R.motionLevelReporting.max, toggle: true },
     { key: 'brightness', label: 'Screen brightness', min: R.screenBrightness.min, max: R.screenBrightness.max, entry: 'hardware_peripheral', variable: 'screen_brightness' },
     { key: 'mediaVolume', label: 'Media volume', min: R.volume.min, max: R.volume.max, entry: 'hardware_peripheral', variable: 'output_volume' },
     { key: 'alertVolume', label: 'Alert volume', min: R.volume.min, max: R.volume.max, entry: 'hardware_peripheral', variable: 'alert_volume' },
@@ -316,6 +332,7 @@
       var v = null;
       if (r.key === 'motionLow') v = sensor.low;
       else if (r.key === 'motionHigh') v = sensor.high;
+      else if (r.key === 'motionScore') v = sensor.levelOn === true ? 1 : sensor.levelOn === false ? 0 : null;
       else if (d && Array.isArray(d.panelAll)) {
         d.panelAll.forEach(function (e) {
           if (e && e.id === r.entry && Array.isArray(e.vars)) e.vars.forEach(function (x) { if (x && x.k === r.variable) { var n = Number(x.v); v = x.v !== '' && Number.isFinite(n) ? n : null; } });
@@ -693,6 +710,7 @@
     detailsSummary: detailsSummary,
     motionNowText: motionNowText,
     lastMotionText: lastMotionText,
+    panelLevelText: panelLevelText,
     DEFAULT_PORT: DEFAULT_PORT,
     freePanelName: freePanelName,
     nameTaken: nameTaken,
