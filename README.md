@@ -466,12 +466,39 @@ To read it, on the Homebridge computer:
 python3 /var/lib/homebridge/node_modules/homebridge-brilliant-local/tools/brilliant-calibrate.py report
 ```
 
-(`--last 6` for the last six hours, `--switch Hallway` for one switch.) It prints, per switch, its
-thresholds, its resting level (and how far below the threshold for motion the highest reading
+(`--last 6` for the last six hours, `--switch Hallway` for one switch, `--events 20` to list more events.) It prints, per switch, its
+thresholds (a line each time they changed), its resting level (and how far below the threshold for motion the highest reading
 came), and its motion events: how long each lasted and the highest level read, with the ones
 never read above the threshold for motion marked (a level can rise above it and fall again between
 two readings a second apart). The level is the switch's property `0x0b`, taken to be its motion level (its values move
-as someone walks past). Turn the setting off when you're done.
+as someone walks past).
+
+A panel sends its level only when it changes, so for a panel the report weighs each level by how long it held: the
+share of time at 0 and above its threshold for no motion, and its typical and highest level at rest. It also lists its
+**near misses** (each time the level rose above the threshold for no motion at rest without reporting motion, with how
+high it went; marked `!` when it went past the threshold for motion too, the clearest sign of a motion it didn't
+report), and the level at the moment it reported motion and at the moment it cleared (which shows the panel
+switching at its own thresholds). A level the panel sends in the few seconds before it reports motion counts as that
+motion's rise, not as a near miss, and time with nothing at all in the log (the plugin restarting, or off) is not
+counted as rest.
+
+**Sensors in one place.** Sensors that sit together should see the same person within seconds, so they check each
+other. Name each group once with `--group` (names, or a part of a name that only one sensor has, separated by commas;
+a panel can be in a group too):
+
+```
+brilliant-calibrate.py report \
+  --group "Stairway Chandelier Upstairs,Stairway Ceiling Lights Upstairs" \
+  --group "Stairway Chandelier Downstairs,Stairway Ceiling Lights Downstairs,Hallway Corridor,Hallway Ceiling Lights Living,Living Room Panel"
+```
+
+For each group it counts the moments with motion and how many of the sensors saw each. Events of the group that
+overlap in time, or come within `--within` seconds of each other (10 by default), are one moment, so a sensor still in
+motion from earlier has seen a later start, and the other way round. Per sensor, **alone** is an event no other sensor of the group saw: most likely a false trigger, a reason to
+raise its threshold for motion. With three or more sensors, **missed** counts the moments two or more of the others saw
+and it did not: a reason to lower it. With only two sensors an event on one alone can be either, so look at both.
+Nothing is filtered when the log is written: it keeps everything, and the groups are only applied in the report, so the
+same log can be read with other groups. Turn the setting off when you're done.
 
 ## Motion rules
 
