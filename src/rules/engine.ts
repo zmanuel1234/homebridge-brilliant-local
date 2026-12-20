@@ -13,6 +13,8 @@
 //    the area has been quiet for the quiet time, so a light you just turned off doesn't come back.
 //  - A command that fails is tried again a few times; a light that keeps failing is flagged.
 
+import { DEFAULT_SMOOTHING, curveLevel, type Smoothing } from './curve.js';
+
 /** However the settings were edited, a quiet time is kept between these: shorter would make lights flap, longer would leave them on all day. */
 export const MIN_HOLD_SECONDS = 30;
 /** The rules ask a light for its state at most this often (ms), when they act on a light they think is on. */
@@ -83,6 +85,8 @@ export interface LightRule {
   rampMinutes?: number;
   /** With `rampMinutes`: a light follows each change of the time line from wherever it is (a level set by hand included), over the same minutes. */
   rampHand?: boolean;
+  /** How the change moves (scale, easing, step interval, largest step); undefined: the defaults of `DEFAULT_SMOOTHING`. */
+  smoothing?: Smoothing;
   /** Dim before off: when the quiet time is up, go to `percent` for `seconds` first (motion then brings the light back). Only for a light the rules switched on. */
   dim?: { percent: number; seconds: number };
   profiles: Profile[];
@@ -706,9 +710,7 @@ export class MotionRules {
     const fraction = end > start ? Math.min(1, Math.max(0, (now - start) / (end - start))) : 1;
     // The eye sees brightness by ratio, not by difference: each step changes the level by the same percentage, so the
     // change looks even (a straight line in % looks fast at the dim end and slow at the bright end).
-    const a = Math.max(1, prev.brightness);
-    const b = Math.max(1, cur.brightness);
-    return { level: Math.round(a * Math.pow(b / a, fraction)), from: prev.brightness, to: cur.brightness, start, end, fraction };
+    return { level: curveLevel(rule.smoothing ?? DEFAULT_SMOOTHING, prev.brightness, cur.brightness, fraction), from: prev.brightness, to: cur.brightness, start, end, fraction };
   }
 
   /**
@@ -719,7 +721,8 @@ export class MotionRules {
   private rampStep(rule: LightRule, state: LightState, now: number): void {
     if (rule.rampMinutes === undefined || rule.preview === true || rule.mode === 'vacancy' || state.origin === null || (state.origin === 'rule' && state.level === null)) return;
     if (state.busy || state.rampBusy || now < state.rampOffUntil) return;
-    if (now - state.rampAt < RAMP_EVERY_MS && !(state.rampEndAt > 0 && now >= state.rampEndAt)) return;
+    const every = (rule.smoothing ?? DEFAULT_SMOOTHING).stepSeconds * 1000;
+    if (now - state.rampAt < every && !(state.rampEndAt > 0 && now >= state.rampEndAt)) return;
     const read = this.host.readLevel;
     const set = this.host.setLevel;
     if (!read || !set) return;
@@ -809,8 +812,12 @@ export class MotionRules {
         // From the light's own starting level, on the same curve (the same percentage each step), ending on the new line's level.
         const progress = wantRamp ? (state.handAt >= 1 ? 1 : Math.min(1, Math.max(0, (wantRamp.fraction - state.handAt) / (1 - state.handAt)))) : 0;
         const want = wantRamp && rule.rampHand === true && state.handChange === Math.round(wantRamp.start / 60_000)
-          ? { ...wantRamp, from: Math.round(state.handFrom), level: progress >= 1 ? wantRamp.to : Math.round(state.handFrom * Math.pow(Math.max(1, wantRamp.to) / state.handFrom, progress)) }
+          ? { ...wantRamp, from: Math.round(state.handFrom), level: curveLevel(rule.smoothing ?? DEFAULT_SMOOTHING, state.handFrom, wantRamp.to, progress) }
           : wantRamp;
+        const cap = (rule.smoothing ?? DEFAULT_SMOOTHING).maxStep;
+        if (want && cap !== undefined && want.fraction < 1 && Math.abs(want.level - expectedNow) > cap) {
+          want.level = expectedNow + Math.sign(want.level - expectedNow) * cap; // the last step (at the end) always lands on the new level
+        }
         if (!want || want.level === expectedNow) {
           if (state.origin !== 'rule') state.rampLevel = expectedNow;
           return;

@@ -193,6 +193,18 @@
             "type": "boolean",
             "default": false
           },
+          "smoothing": {
+            "title": "Default smoothing of gradual changes (advanced)",
+            "description": "The same settings as a rule's own smoothing, used by every rule that doesn't set its own: scale (geometric, linear, lightness), easing (none, in, out, inOut) and its strength, seconds between steps and largest step.",
+            "type": "object",
+            "properties": {
+              "scale": { "title": "Scale", "type": "string", "enum": ["geometric", "linear", "lightness"] },
+              "ease": { "title": "Easing", "type": "string", "enum": ["none", "in", "out", "inOut"] },
+              "power": { "title": "Easing strength (1 to 6)", "type": "number", "minimum": 1, "maximum": 6 },
+              "stepSeconds": { "title": "Seconds between steps (5 to 120)", "type": "integer", "minimum": 5, "maximum": 120 },
+              "maxStep": { "title": "Largest step (percentage points, 1 to 20)", "type": "integer", "minimum": 1, "maximum": 20 }
+            }
+          },
           "latitude": {
             "title": "Latitude (optional)",
             "description": "Only for \"sunset to sunrise\". Leave empty to use this computer's time zone (accurate to within about a quarter of an hour for most of the world). Enter both latitude and longitude, or neither. Your latitude and longitude are never logged or sent anywhere (the log names only the time zone).",
@@ -254,6 +266,18 @@
                   "title": "Change gradually also when I set the level myself",
                   "description": "Needs a change time above. Off: a light whose level you set (the wall dimmer, Home, a light you switched on yourself) is left alone. On: at each change of the time line it moves from the level it has to the new line's brightness, over the same minutes and in the same way, whoever set it and whoever switched it on. A level you set during a change stops that change; between changes your level stays.",
                   "type": "boolean"
+                },
+                "smoothing": {
+                  "title": "Smoothing of the gradual change (advanced)",
+                  "description": "Scale: geometric (equal percent steps, the default), linear (a straight line in percent) or lightness (equal steps of perceived lightness). Easing: none (default), in (slow start), out (slow end) or inOut (both), bent by the strength. Seconds between steps: 5 to 120, default 10. Largest step: the most one step may move the light, in percentage points (the last step always lands on the new level). Anything left empty comes from the default for all rules, then the built-in one. Needs a change time.",
+                  "type": "object",
+                  "properties": {
+                    "scale": { "title": "Scale", "type": "string", "enum": ["geometric", "linear", "lightness"] },
+                    "ease": { "title": "Easing", "type": "string", "enum": ["none", "in", "out", "inOut"] },
+                    "power": { "title": "Easing strength (1 to 6)", "type": "number", "minimum": 1, "maximum": 6 },
+                    "stepSeconds": { "title": "Seconds between steps (5 to 120)", "type": "integer", "minimum": 5, "maximum": 120 },
+                    "maxStep": { "title": "Largest step (percentage points, 1 to 20)", "type": "integer", "minimum": 1, "maximum": 20 }
+                  }
                 },
                 "dimPercent": {
                   "title": "Dim before off: dim to (%)",

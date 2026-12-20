@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-beta.2 - 2026-12-19
+
+- New, for power users: the **smoothing** of a gradual change can be chosen. Scale (equal percent steps as before, a straight line in percent, or equal steps of perceived lightness), easing (none, slow start, slow end, both) with a strength, seconds between steps (5 to 120) and a largest step (1 to 20 points). Set it for all rules (Rules tab, *Smoothing of gradual changes*) and override it in a rule's *More options*; every box can be left empty, and with nothing set a change behaves exactly as before. Both places draw the curve as a small graph. Setting `smoothing` in the settings, on `motionRules` and on a rule. Documented in docs/motion-rules.md.
+
 ## 0.4.0-beta.1 - 2026-12-19
 
 - New rule option, **Also when I set the level myself** (Rules tab, *More options*, under the change time; setting `rampHand`, off unless ticked, needs a change time). With it, a light follows each change of the time line from wherever it is: a level set at the wall, in Home or on a panel, and a light switched on outside the rules, included. At the first step of a change the light's own level is the start; it moves to the new line's brightness over the same minutes, in the same smooth way, and ends exactly on it. A level set during a change stops that change; between changes a level you set stays, and the next change takes the light along again.

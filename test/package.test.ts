@@ -73,6 +73,16 @@ test('settings form: every setting the plugin reads can be changed in the form (
     'motionRules.rules[].profiles': /addProfile/,
     'motionRules.rules[].profiles[].sensors': /setProfileSensor/,
     'motionRules.rules[].profiles[].days': /setProfileDays/,
+    'motionRules.smoothing.scale': /select\('scale'/,
+    'motionRules.smoothing.ease': /select\('ease'/,
+    'motionRules.smoothing.power': /number\('power'/,
+    'motionRules.smoothing.stepSeconds': /number\('stepSeconds'/,
+    'motionRules.smoothing.maxStep': /number\('maxStep'/,
+    'motionRules.rules[].smoothing.scale': /select\('scale'/,
+    'motionRules.rules[].smoothing.ease': /select\('ease'/,
+    'motionRules.rules[].smoothing.power': /number\('power'/,
+    'motionRules.rules[].smoothing.stepSeconds': /number\('stepSeconds'/,
+    'motionRules.rules[].smoothing.maxStep': /number\('maxStep'/,
   };
   for (const k of onRulesTab) {
     const field = k.split('.').pop()?.replace('[]', '') ?? k;

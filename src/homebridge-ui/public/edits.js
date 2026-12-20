@@ -333,6 +333,11 @@
     if (key === 'dimPercent') return /^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 99 ? '' : 'Dim level is a whole number from 1 to 99.';
     if (key === 'rampMinutes') return v === '' || (/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 60) ? '' : 'The change time is a whole number of minutes from 1 to 60 (or empty).';
     if (key === 'dimSeconds') return v !== '' && isFinite(Number(v)) && Number(v) >= 5 && Number(v) <= 300 ? '' : 'Dim time is from 5 to 300 seconds.';
+    if (key === 'smoothing.scale') return v === '' || ['geometric', 'linear', 'lightness'].indexOf(v) >= 0 ? '' : 'Pick one of the scales.';
+    if (key === 'smoothing.ease') return v === '' || ['none', 'in', 'out', 'inOut'].indexOf(v) >= 0 ? '' : 'Pick one of the easings.';
+    if (key === 'smoothing.power') return v === '' || (isFinite(Number(v)) && Number(v) >= 1 && Number(v) <= 6) ? '' : 'The strength is a number from 1 to 6 (or empty).';
+    if (key === 'smoothing.stepSeconds') return v === '' || (/^\d+$/.test(v) && Number(v) >= 5 && Number(v) <= 120) ? '' : 'Seconds between steps: a whole number from 5 to 120 (or empty).';
+    if (key === 'smoothing.maxStep') return v === '' || (/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 20) ? '' : 'The largest step is a whole number from 1 to 20 (or empty).';
     if (key === 'from' || key === 'to') return CLOCK.test(v) ? '' : 'Pick a time.';
     return '';
   }
@@ -417,6 +422,60 @@
     if (left.length) cfg.inputs = left;
     else delete cfg.inputs;
   }
+  // The shape of a gradual change (the same maths as src/rules/curve.ts; a test keeps the two equal).
+  var SMOOTHING_KEYS = ['scale', 'ease', 'power', 'stepSeconds', 'maxStep'];
+  var SMOOTHING_DEFAULT = { scale: 'geometric', ease: 'none', power: 2, stepSeconds: 10 };
+  function easeTime(ease, power, t) {
+    var x = Math.min(1, Math.max(0, t));
+    var p = Math.min(6, Math.max(1, power));
+    if (ease === 'in') return Math.pow(x, p);
+    if (ease === 'out') return 1 - Math.pow(1 - x, p);
+    if (ease === 'inOut') return x < 0.5 ? 0.5 * Math.pow(2 * x, p) : 1 - 0.5 * Math.pow(2 * (1 - x), p);
+    return x;
+  }
+  function toLightness(percent) {
+    var y = Math.max(0, percent) / 100;
+    return y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y;
+  }
+  function fromLightness(l) {
+    return (l > 8 ? Math.pow((l + 16) / 116, 3) : l / 903.3) * 100;
+  }
+  function curveLevel(sm, from, to, fraction) {
+    if (fraction >= 1) return to;
+    var t = easeTime(sm.ease, sm.power, fraction);
+    var a = Math.max(1, from);
+    var b = Math.max(1, to);
+    var level;
+    if (sm.scale === 'linear') level = a + (b - a) * t;
+    else if (sm.scale === 'lightness') level = fromLightness(toLightness(a) + (toLightness(b) - toLightness(a)) * t);
+    else level = a * Math.pow(b / a, t);
+    return Math.min(100, Math.max(1, Math.round(level)));
+  }
+  /** What a rule's change really uses: its own settings, then the default for all rules, then the built-in one. */
+  function effectiveSmoothing(config, i) {
+    var out = Object.assign({}, SMOOTHING_DEFAULT);
+    var layers = [rulesCfg(config).smoothing, i === null || i === undefined ? undefined : ruleAt(config, i).smoothing];
+    layers.forEach(function (layer) {
+      if (!layer) return;
+      SMOOTHING_KEYS.forEach(function (k) { if (layer[k] !== undefined && layer[k] !== '') out[k] = layer[k]; });
+    });
+    return out;
+  }
+  /** One setting of the smoothing, for a rule (i = its place) or for all rules (i = null); empty takes it out, and an empty block goes too. */
+  function setSmoothing(config, i, key, value) {
+    if (SMOOTHING_KEYS.indexOf(key) < 0) throw new Error('not a smoothing setting');
+    var bad = checkField('smoothing.' + key, value);
+    if (bad) throw new Error(bad);
+    var target = i === null ? rulesCfg(config) : ruleAt(config, i);
+    var v = value === null || value === undefined ? '' : String(value).trim();
+    if (v === '') {
+      if (target.smoothing) delete target.smoothing[key];
+    } else {
+      if (!target.smoothing || typeof target.smoothing !== 'object') target.smoothing = {};
+      target.smoothing[key] = key === 'scale' || key === 'ease' ? v : Number(v);
+    }
+    if (target.smoothing && !Object.keys(target.smoothing).length) delete target.smoothing;
+  }
   /** The place for sunset and sunrise: both numbers or neither (empty boxes take the setting out). */
   function setLocation(config, latitude, longitude) {
     var cfg = rulesCfg(config);
@@ -483,6 +542,9 @@
     removeInput: removeInput,
     linesUsing: linesUsing,
     setLocation: setLocation,
+    setSmoothing: setSmoothing,
+    effectiveSmoothing: effectiveSmoothing,
+    curveLevel: curveLevel,
     setProfileDay: setProfileDay,
     setProfileDays: setProfileDays,
     addAlsoLight: addAlsoLight,
