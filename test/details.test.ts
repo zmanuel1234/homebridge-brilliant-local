@@ -267,3 +267,16 @@ test("details: a motion push that comes while another panel is being read is not
   const b = state().panels.find((p) => p.name === 'B')!;
   assert.equal(b.motion?.now, null, 'a clean stop leaves no "yes" behind');
 });
+
+test("details: a first 'no motion' is not a motion, and a clean stop before any panel was read keeps the old file", async () => {
+  const { dir, state } = setup();
+  const a = new DeviceDetails({ dir, panels: () => [], switches: [], client: null, isUp: () => false, log: { info() {}, warn() {}, debug() {} }, now: () => Date.parse('2026-12-20T10:00:00.000Z'), panelDelayMs: 10 });
+  a.onPanelMotion('Hall', false);
+  a.onPanelMotion('Hall', null);
+  a.onPanelMotion('Hall', false); // after a reconnect
+  const p = (a as unknown as { motionOf(n: string): { last: string | null } | null }).motionOf('Hall');
+  assert.equal(p?.last, null, 'no motion seen yet');
+  writeFileSync(join(dir, DETAILS_FILE), JSON.stringify({ updated: 'x', panels: [{ name: 'Old' }], switches: [] }));
+  a.stop();
+  assert.equal((state() as { panels: unknown[] }).panels.length, 1, 'the previous panels are not wiped');
+});

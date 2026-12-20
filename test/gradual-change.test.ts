@@ -732,3 +732,27 @@ test('rampHand: a change downwards from a hand-set level ends on the new line', 
   assert.equal(f.lightState.level, 20);
   assert.deepEqual([...f.steps].sort((a, b) => b - a), f.steps, 'only downwards');
 });
+
+test('rampHand: a light that goes off and comes on again in the same change carries on from the level it came on at, with no drop', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule({ rampHand: true, holdSeconds: 120 })]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await run(f, rules, 5); // 17:55, on at 50
+  f.lightState.level = 20; // dimmed at the wall
+  await run(f, rules, 7); // 18:01:30: the change adopted 20 and is under way
+  await run(f, rules, 4, false); // no motion: off
+  assert.equal(rules.status()[0].on, false);
+  f.steps.length = 0;
+  rules.onMotion(10); // on again, part-way through the same change
+  await flush();
+  const first = f.lightState.level;
+  await run(f, rules, 3);
+  assert.ok(f.steps.every((x) => x >= first - 1), `no drop after switch-on at ${first}: ${f.steps.join(',')}`);
+});
+
+test('rampHand and smoothing without a change time are reported, not dropped silently', () => {
+  const errors: string[] = [];
+  parseMotionRules({ enabled: true, rules: [{ light: 'Hall', rampHand: true, profiles: [{ sensors: [7] }] }] }, errors);
+  assert.ok(errors.some((e) => /rampMinutes/.test(e)), errors.join(' | '));
+});

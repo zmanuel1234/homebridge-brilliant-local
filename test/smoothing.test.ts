@@ -81,7 +81,8 @@ test('the default for all rules and a rule\'s own settings reach the rule the en
     ],
   };
   const settings = parseMotionRules(raw, errors);
-  assert.deepEqual(errors, []);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /rules\[2\].*only work with "rampMinutes"/);
   const dir = { lights: ['Hall', 'Kitchen', 'Study'].map((name, k) => ({ address: 10 + k, name })), sensors: [{ address: 7, name: '7' }] };
   const { rules } = resolveRules(settings, dir as never);
   assert.deepEqual(rules.find((r) => r.name === 'Hall')?.smoothing, { scale: 'linear', ease: 'out', power: 2, stepSeconds: 30 });

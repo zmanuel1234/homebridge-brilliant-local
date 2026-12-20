@@ -546,7 +546,7 @@ Home app so each light appears once.
 
 ## Updates and compatibility
 
-- **Betas** (versions like `0.2.0-beta.1`) are on npm's `beta` tag: in the Homebridge UI, the
+- **Betas** (versions like `0.5.0-beta.1`) are on npm's `beta` tag: in the Homebridge UI, the
   plugin's menu → **Install Alternate Version**.
 - Until 1.0, names and settings may still change; each change is in the [CHANGELOG](https://github.com/zmanuel1234/homebridge-brilliant-local/blob/main/CHANGELOG.md).
 - **Homebridge and Node.js.** Works with Homebridge 2 (2.0.0 or later), on Node.js 22, 24 or 26.
