@@ -279,6 +279,7 @@ interface Edits {
   duplicateRule(c: Config, i: number): void;
   checkField(key: string, value: unknown): string;
   shadowedBy(c: Config, i: number, j: number): number;
+  lineNotes(c: Config, i: number, j: number): Array<{ level: string; text: string }>;
   setRuleField(c: Config, i: number, key: string, value: unknown): void;
   addProfile(c: Config, i: number, from?: number): void;
   setProfileDay(c: Config, i: number, j: number, day: number, on: boolean): void;
@@ -1128,4 +1129,68 @@ test("page edits: a light the full list lacks is still shown, odd values are not
   // A short id prefix is no owner.
   const short = { ...sw, id: 'switch_config:abc' };
   assert.equal((JSON.parse(JSON.stringify(edits.panelLightRows({ meshAll: [{ ...light, id: 'abc00000' }, short] }))) as ReturnType<Edits['panelLightRows']>)[0].owner, null);
+});
+
+test('lineNotes: a line that carries over midnight, days with a sun window, a line never used, a missing time or sensor are said in plain words', () => {
+  type Line = { sensors?: string[]; when?: string; from?: string; to?: string; days?: number[] };
+  const make = (...profiles: Line[]) => ({ motionRules: { rules: [{ light: 'Hall', profiles }] } }) as unknown as Config;
+  const probs = (c: Config, i: number, j: number): string[] => (JSON.parse(JSON.stringify(edits.lineNotes(c, i, j))) as Array<{ level: string; text: string }>).map((n) => n.level + ': ' + n.text);
+  const ok: Line = { sensors: ['A'], when: 'clock', from: '08:00', to: '18:00' };
+  assert.deepEqual(probs(make(ok), 0, 0), [], 'a plain window within a day is fine');
+  assert.deepEqual(probs(make({ sensors: ['A'], when: 'sun' }), 0, 0), [], 'a sun window without days is fine');
+  // Carries over midnight: the hours are said, and a window of more than 12 hours gets the "wrong way round" hint.
+  const night = probs(make({ ...ok, from: '22:00', to: '06:00', days: [1, 2] }), 0, 0);
+  assert.equal(night.length, 1);
+  assert.match(night[0], /^info: Carries over midnight: 10 PM until 6 AM the next day \(8 hours\)/, 'up to 12 hours is only told, in grey');
+  assert.match(night[0], /count for the day it started/);
+  assert.doesNotMatch(night[0], /wrong way round/);
+  const swapped = probs(make({ ...ok, from: '20:00', to: '18:00', days: [1, 2, 3, 4, 5] }), 0, 0);
+  assert.match(swapped[0], /^warn: This line carries over midnight: 8 PM until 6 PM the next day \(22 hours\)/, 'more than 12 hours is a warning');
+  assert.match(swapped[0], /wrong way round/);
+  // Days with a sunrise or sunset window.
+  for (const when of ['sun', 'day']) assert.match(probs(make({ sensors: ['A'], when, days: [1] }), 0, 0).join(' '), /calendar day it is now/);
+  // A missing or equal time, and no sensor.
+  assert.match(probs(make({ sensors: ['A'], when: 'clock', from: '08:00' }), 0, 0)[0], /needs a From and an Until time: until it has both, the plugin leaves it out/);
+  assert.match(probs(make({ sensors: ['A'], when: 'clock', from: '08:00', to: '08:00' }), 0, 0)[0], /same time, so the plugin leaves this line out/);
+  assert.match(probs(make({ when: 'always' }), 0, 0)[0], /No sensor is chosen, so the plugin leaves this line out/);
+  // Never used: an earlier line that always matches first, also a wider clock window that holds it.
+  assert.match(probs(make({ sensors: ['A'], when: 'always' }, ok), 0, 1)[0], /never used: line 1 above/);
+  assert.match(probs(make({ ...ok, from: '07:00', to: '20:00' }, ok), 0, 1)[0], /never used/);
+  assert.deepEqual(probs(make(ok, { ...ok, from: '07:00', to: '20:00' }), 0, 1), [], 'a wider later window is still used');
+  assert.deepEqual(probs(make({ ...ok, from: '09:00', to: '12:00' }, { ...ok, from: '10:00', to: '14:00' }), 0, 1), [], 'a partly overlapping window is used');
+  assert.deepEqual(probs(make({ ...ok, from: '22:00', to: '06:00' }, { ...ok, from: '23:00', to: '05:00' }), 0, 1).filter((t) => /never used/.test(t)), [], 'a window over midnight is not judged: its days would shift');
+  // Several things at once.
+  assert.equal(probs(make({ sensors: [], when: 'sun', days: [1] }), 0, 0).length, 2);
+});
+
+test('lineNotes: edge cases from the review (12 hours exactly, days with a window over midnight, blank rows, odd times, seven days, unknown when)', () => {
+  type Line = { sensors?: string[]; when?: string; from?: string; to?: string; days?: number[] } | null;
+  const make = (...profiles: Line[]) => ({ motionRules: { rules: [{ light: 'Hall', profiles }] } }) as unknown as Config;
+  const probs = (c: Config, i: number, j: number): string[] => (JSON.parse(JSON.stringify(edits.lineNotes(c, i, j))) as Array<{ level: string; text: string }>).map((n) => n.level + ': ' + n.text);
+  const base = { sensors: ['A'], when: 'clock' };
+  assert.match(probs(make({ ...base, from: '18:00', to: '06:00' }), 0, 0)[0], /^info:/, 'exactly 12 hours is only told');
+  assert.match(probs(make({ ...base, from: '17:59', to: '06:00' }), 0, 0)[0], /^warn:/, 'just over 12 hours is a warning');
+  // An earlier all-day line with days does not cover a window over midnight (its days move to the day it started).
+  const friday = probs(make({ sensors: ['A'], when: 'always', days: [5] }, { ...base, from: '22:00', to: '06:00', days: [5] }), 0, 1);
+  assert.equal(friday.filter((t) => /never used/.test(t)).length, 0);
+  // A blank form row, and a line the plugin leaves out, shadow nothing.
+  assert.deepEqual(probs(make(null, { ...base, from: '08:00', to: '18:00' }), 0, 1), []);
+  assert.equal(probs(make({ sensors: [], when: 'always' }, { ...base, from: '08:00', to: '18:00' }), 0, 1).filter((t) => /never used/.test(t)).length, 0);
+  assert.equal(probs(make({ ...base, from: '08:00', to: '08:00' }, { ...base, from: '08:00', to: '08:00' }), 0, 1).filter((t) => /never used/.test(t)).length, 0);
+  // A time the plugin reads (8:00, with spaces) is not a missing one.
+  assert.deepEqual(probs(make({ ...base, from: ' 8:00', to: '18:00' }), 0, 0), []);
+  // All seven days are every day; an unknown "when" is said.
+  assert.deepEqual(probs(make({ sensors: ['A'], when: 'sun', days: [0, 1, 2, 3, 4, 5, 6] }), 0, 0), []);
+  assert.match(probs(make({ sensors: ['A'], when: 'bogus' }), 0, 0)[0], /not one the plugin knows/);
+});
+
+test('the rule card shows the notes of each line, red with a warning mark or grey with an info mark', () => {
+  const page = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
+  assert.match(page, /edits\.lineNotes\(config, i, j\)/);
+  assert.match(page, /n\.level === 'warn' \? 'bl-flag' : 'bl-muted'/);
+  assert.match(page, /role: 'note'/);
+  assert.match(page, /u26A0/);
+  assert.match(page, /u2139/);
+  assert.equal((page.match(/\.\.\.lineFlags\(i, j\)/g) ?? []).length, 2, 'the closed card and the edit view');
+  assert.match(readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8'), /\.bl-flag \{ color: #b02a37/);
 });

@@ -404,6 +404,27 @@
     if (key === 'from' || key === 'to') return CLOCK.test(v) ? '' : 'Pick a time.';
     return '';
   }
+  /** Whether clock window q holds every minute of clock window p (only checked when neither carries over midnight, so a day never changes under it). */
+  function clockHolds(q, p) {
+    var qf = clockMinutes(q.from);
+    var qt = clockMinutes(q.to);
+    var pf = clockMinutes(p.from);
+    var pt = clockMinutes(p.to);
+    if (qf < 0 || qt < 0 || pf < 0 || pt < 0 || qf >= qt || pf >= pt) return false;
+    return qf <= pf && pt <= qt;
+  }
+  /** Whether the plugin keeps a line: a known "when", two different clock times for a clock line, and at least one sensor (the others are left out, with an error in the log). */
+  function lineKept(p) {
+    var when = p.when || 'always';
+    if (when !== 'always' && when !== 'sun' && when !== 'day' && when !== 'clock') return false;
+    if (list(p.sensors).length === 0) return false;
+    if (when === 'clock') {
+      var f = clockMinutes(p.from);
+      var t = clockMinutes(p.to);
+      if (f < 0 || t < 0 || f === t) return false;
+    }
+    return true;
+  }
   /** Whether an earlier profile always wins over profile j (same or more sensors, a window that covers it), so j can never apply: the place of that profile, or -1. */
   function shadowedBy(config, i, j) {
     var ps = ruleAt(config, i).profiles;
@@ -412,14 +433,59 @@
     var mine = list(p.sensors).map(function (n) { return String(n).trim().toLowerCase(); });
     for (var k = 0; k < j; k++) {
       var q = ps[k];
+      if (!q || !lineKept(q)) continue; // a blank form row, or a line the plugin leaves out, covers nothing
       var theirs = list(q.sensors).map(function (n) { return String(n).trim().toLowerCase(); });
       var qd = list(q.days);
       var pd = list(p.days);
       if (qd.length > 0 && (pd.length === 0 || !pd.every(function (d) { return qd.indexOf(d) >= 0; }))) continue;
-      var covers = (q.when || 'always') === 'always' || ((q.when || 'always') === (p.when || 'always') && ((q.when || 'always') !== 'clock' || (q.from === p.from && q.to === p.to)));
+      var qw = q.when || 'always';
+      var pw = p.when || 'always';
+      if (pw === 'clock' && clockMinutes(p.from) > clockMinutes(p.to) && qd.length > 0) continue; // the days of a window over midnight move to the day it started
+      var covers = qw === 'always' || (qw === pw && (qw !== 'clock' || (q.from === p.from && q.to === p.to) || clockHolds(q, p)));
       if (covers && mine.length > 0 && mine.every(function (n) { return theirs.indexOf(n) >= 0; })) return k;
     }
     return -1;
+  }
+  /** The minutes of the day (0 to 1439) of an "HH:MM" time, or -1. */
+  function clockMinutes(v) {
+    var m = /^\s*([01]?\d|2[0-3]):([0-5]\d)\s*$/.exec(String(v));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
+  }
+  function clockWords(v) {
+    var m = clockMinutes(v);
+    var h = Math.floor(m / 60);
+    return (h % 12 === 0 ? 12 : h % 12) + (m % 60 ? ':' + String(m % 60).padStart(2, '0') : '') + (h < 12 ? ' AM' : ' PM');
+  }
+  /**
+   * What is wrong, or probably not meant, in one line of a rule, as plain sentences for the card: level 'warn' (shown in red) or 'info' (grey): a window that carries
+   * over midnight, days next to a sunrise or sunset window, a line no earlier line leaves a chance, a clock window missing a time, a line
+   * with no sensor. Nothing here stops a line from working as it does today; it only says what it will do.
+   */
+  function lineNotes(config, i, j) {
+    var p = ruleAt(config, i).profiles[j];
+    var out = [];
+    if (!p) return out;
+    var when = p.when || 'always';
+    var days = list(p.days).filter(function (d, k, a) { return a.indexOf(d) === k; });
+    if (days.length >= 7) days = [];
+    if (when !== 'always' && when !== 'sun' && when !== 'day' && when !== 'clock') out.push({ level: 'warn', text: 'The "when" of this line (' + String(when) + ') is not one the plugin knows, so it leaves the line out (and logs an error).' });
+    if (when === 'clock') {
+      var from = clockMinutes(p.from);
+      var to = clockMinutes(p.to);
+      if (from < 0 || to < 0) out.push({ level: 'warn', text: 'This line needs a From and an Until time: until it has both, the plugin leaves it out (and logs an error).' });
+      else if (from === to) out.push({ level: 'warn', text: 'From and Until are the same time, so the plugin leaves this line out (and logs an error). Pick two different times, or choose "All day".' });
+      else if (from > to) {
+        var hours = (1440 - from + to) / 60;
+        var span = clockWords(p.from) + ' until ' + clockWords(p.to) + ' the next day (' + (Math.round(hours * 10) / 10) + ' hours)';
+        if (hours > 12) out.push({ level: 'warn', text: 'This line carries over midnight: ' + span + '. If you meant a window within one day, From and Until are probably the wrong way round.' + (days.length ? ' Its days count for the day it started.' : '') });
+        else out.push({ level: 'info', text: 'Carries over midnight: ' + span + '.' + (days.length ? ' Its days count for the day it started.' : '') });
+      }
+    }
+    if ((when === 'sun' || when === 'day') && days.length > 0) out.push({ level: 'warn', text: 'Days with a sunrise or sunset window count the calendar day it is now: after midnight the new day applies, so the early hours of a day that is not ticked are not covered.' });
+    if (list(p.sensors).length === 0) out.push({ level: 'warn', text: 'No sensor is chosen, so the plugin leaves this line out: it never switches the light.' });
+    var cover = shadowedBy(config, i, j);
+    if (cover >= 0) out.push({ level: 'warn', text: 'This line is never used: line ' + (cover + 1) + ' above already covers these sensors at these times.' });
+    return out;
   }
   /** Ticks or unticks a day (0 Sunday to 6 Saturday) in a profile; all seven or none is the same as every day, so the setting is taken out. */
   function setProfileDay(config, i, j, day, on) {
@@ -600,6 +666,7 @@
     duplicateRule: duplicateRule,
     checkField: checkField,
     shadowedBy: shadowedBy,
+    lineNotes: lineNotes,
     removeProfile: removeProfile,
     addInput: addInput,
     removeInput: removeInput,

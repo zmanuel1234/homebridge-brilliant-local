@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 - 2026-12-20
+
+Rule lines that are probably not what you meant are now marked on the card, in red or grey.
+
+- Each line of a rule shows a note, on the closed card and when editing: in red for what is probably not meant, in grey for what is only worth knowing. A clock window that carries over midnight is grey up to 12 hours (with its length) and red beyond (as "8 PM to 6 PM" is, with a hint that From and Until may be the wrong way round), days next to a sunrise or sunset window (which count the calendar day it is now), a line that is never used because an earlier line already covers it (now also when an earlier clock window holds the later one), a clock line with a missing or equal time or a line with no sensor (the plugin leaves both out), and a "when" the plugin doesn't know. Nothing about how lines work changed; the notes only say what a line will do.
+
 ## 0.4.0 - 2026-12-20
 
 Gradual brightness changes can now be shaped, a false "off" after a switch-on is fixed, and the Details tab shows more about each panel.
