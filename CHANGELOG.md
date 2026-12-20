@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-beta.4 - 2026-12-20
+
+- The rule card now explains the gradual change on its own: without the "also when I set the level myself" box it says that a level you set yourself is left alone for that change; with it, that the light moves from whatever level it has, that a change you make during a change stops it for that light, and that between changes your level stays and the next change takes it along again.
+
 ## 0.4.0-beta.3 - 2026-12-20
 
 - Fixed: right after a rule switched a light on, the plugin could note it as "thought to be on but is off … switched off by something other than the rules", then undo that a second later as a false report. A Brilliant switch fades in and only reports "on" when the fade ends, so a read in that second or two still answered "off". The rules (and the gradual change) now don't ask a light whose switch-on from off they are still waiting to hear (at most 15 s), and an "off" answer in that time is not believed; only the light's "on" ends the wait, not its level. An "off" the light reports by itself, from the wall switch or a panel, still counts at once. This affected every light with a rule, and could briefly mark a light as switched by hand.
