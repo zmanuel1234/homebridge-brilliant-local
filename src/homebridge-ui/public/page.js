@@ -1881,6 +1881,8 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     return (w === 'sun' ? 'At night (sunset to sunrise)' : w === 'day' ? 'In daylight (sunrise to sunset)' : w === 'clock' ? 'From ' + clock12(p.from) + ' to ' + clock12(p.to) : first && !days ? 'At any time' : days ? 'At any time' : 'Any other time') + days;
   }
   // One line in plain words: [when, the rest] so the first part can be shown in bold.
+  // What is wrong, or probably not meant, in a line: in red with a warning mark, or (what is only worth knowing) in grey with an info mark. The marks keep the difference from resting on colour alone.
+  const lineFlags = (i, j) => edits.lineNotes(config, i, j).map((n) => el('div', { class: 'small mt-1 ' + (n.level === 'warn' ? 'bl-flag' : 'bl-muted'), role: 'note', text: (n.level === 'warn' ? '\u26A0 ' : '\u2139 ') + n.text }));
   function lineWords(r, p, j, sensors) {
     const names = sensorNames(p, sensors);
     const own = p.holdMinutes !== undefined && r.mode !== 'onOnly' ? ' It turns off after ' + minutesText(Number(p.holdMinutes)) + '.' : '';
@@ -1944,7 +1946,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     if (open || !/^Not running/.test(status.textContent)) card.append(status);
     const profiles = Array.isArray(r.profiles) ? r.profiles : [];
     if (!open) {
-      for (let j = 0; j < profiles.length; j++) { const [a, b] = lineWords(r, profiles[j], j, sensors); card.append(el('div', { class: 'small mt-1' }, profiles.length > 1 ? el('span', { class: 'bl-muted', text: (j + 1) + '. ' }) : null, el('strong', { text: a }), b)); }
+      for (let j = 0; j < profiles.length; j++) { const [a, b] = lineWords(r, profiles[j], j, sensors); card.append(el('div', { class: 'small mt-1' }, profiles.length > 1 ? el('span', { class: 'bl-muted', text: (j + 1) + '. ' }) : null, el('strong', { text: a }), b)); card.append(...lineFlags(i, j)); }
       if (profiles.length > 1) card.append(el('div', { class: 'small bl-muted mt-1', text: 'Checked top to bottom: the first line that matches wins. Press Edit / reorder to change the order.' }));
       const alsoNames = (Array.isArray(r.alsoLights) ? r.alsoLights : []).map((n) => { const f = findLight(String(n)); return f ? f.name : String(n); });
       if (alsoNames.length) card.append(el('div', { class: 'small mt-1', text: 'Also controls: ' + alsoNames.join(', ') + '.' }));
@@ -2108,8 +2110,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     const move = (by, label, text) => el('button', { type: 'button', class: 'btn btn-secondary btn-sm m-0', 'aria-label': label + ': ' + a, text, onclick: () => mutate((c) => edits.moveProfile(c, i, j, by)) });
     box.append(el('div', {}, el('span', { class: 'badge bg-secondary me-1', text: j === 0 ? 'First' : 'Then' }), typeof p.name === 'string' && p.name.trim() ? el('span', { class: 'me-1', text: '\u201c' + p.name.trim() + '\u201d' }) : null, el('strong', { text: a }), b),
       el('div', { class: 'd-flex flex-wrap gap-1 mt-2' }, change, j > 0 ? move(-1, 'Move this line up', '↑ Move up') : null, j < count - 1 ? move(1, 'Move this line down', '↓ Move down') : null));
-    const cover = edits.shadowedBy(config, i, j);
-    if (cover >= 0) box.append(el('div', { class: 'small text-warning-emphasis mt-1', text: 'This line is never used: the line above it already covers these sensors at these times.' }));
+    box.append(...lineFlags(i, j));
     if (editing) box.append(lineForm(r, p, i, j, id, sensors, count, union));
     return box;
   }

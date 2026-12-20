@@ -404,6 +404,15 @@
     if (key === 'from' || key === 'to') return CLOCK.test(v) ? '' : 'Pick a time.';
     return '';
   }
+  /** Whether clock window q holds every minute of clock window p (only checked when neither carries over midnight, so a day never changes under it). */
+  function clockHolds(q, p) {
+    var qf = clockMinutes(q.from);
+    var qt = clockMinutes(q.to);
+    var pf = clockMinutes(p.from);
+    var pt = clockMinutes(p.to);
+    if (qf < 0 || qt < 0 || pf < 0 || pt < 0 || qf >= qt || pf >= pt) return false;
+    return qf <= pf && pt <= qt;
+  }
   /** Whether an earlier profile always wins over profile j (same or more sensors, a window that covers it), so j can never apply: the place of that profile, or -1. */
   function shadowedBy(config, i, j) {
     var ps = ruleAt(config, i).profiles;
@@ -416,10 +425,50 @@
       var qd = list(q.days);
       var pd = list(p.days);
       if (qd.length > 0 && (pd.length === 0 || !pd.every(function (d) { return qd.indexOf(d) >= 0; }))) continue;
-      var covers = (q.when || 'always') === 'always' || ((q.when || 'always') === (p.when || 'always') && ((q.when || 'always') !== 'clock' || (q.from === p.from && q.to === p.to)));
+      var qw = q.when || 'always';
+      var pw = p.when || 'always';
+      var covers = qw === 'always' || (qw === pw && (qw !== 'clock' || (q.from === p.from && q.to === p.to) || clockHolds(q, p)));
       if (covers && mine.length > 0 && mine.every(function (n) { return theirs.indexOf(n) >= 0; })) return k;
     }
     return -1;
+  }
+  /** The minutes of the day (0 to 1439) of an "HH:MM" time, or -1. */
+  function clockMinutes(v) {
+    return CLOCK.test(String(v)) ? Number(String(v).slice(0, 2)) * 60 + Number(String(v).slice(3)) : -1;
+  }
+  function clockWords(v) {
+    var m = clockMinutes(v);
+    var h = Math.floor(m / 60);
+    return (h % 12 === 0 ? 12 : h % 12) + (m % 60 ? ':' + String(m % 60).padStart(2, '0') : '') + (h < 12 ? ' AM' : ' PM');
+  }
+  /**
+   * What is wrong, or probably not meant, in one line of a rule, as plain sentences for the card: level 'warn' (shown in red) or 'info' (grey): a window that carries
+   * over midnight, days next to a sunrise or sunset window, a line no earlier line leaves a chance, a clock window missing a time, a line
+   * with no sensor. Nothing here stops a line from working as it does today; it only says what it will do.
+   */
+  function lineNotes(config, i, j) {
+    var p = ruleAt(config, i).profiles[j];
+    var out = [];
+    if (!p) return out;
+    var when = p.when || 'always';
+    var days = list(p.days);
+    if (when === 'clock') {
+      var from = clockMinutes(p.from);
+      var to = clockMinutes(p.to);
+      if (from < 0 || to < 0) out.push({ level: 'warn', text: 'This line needs a From and an Until time; until it has both it counts as all day.' });
+      else if (from === to) out.push({ level: 'warn', text: 'From and Until are the same time, so this line counts as all day. Pick two different times, or choose "All day".' });
+      else if (from > to) {
+        var hours = (1440 - from + to) / 60;
+        var span = clockWords(p.from) + ' until ' + clockWords(p.to) + ' the next day (' + (Math.round(hours * 10) / 10) + ' hours)';
+        if (hours > 12) out.push({ level: 'warn', text: 'This line carries over midnight: ' + span + '. If you meant a window within one day, From and Until are probably the wrong way round.' + (days.length ? ' Its days count for the day it started.' : '') });
+        else out.push({ level: 'info', text: 'Carries over midnight: ' + span + '.' + (days.length ? ' Its days count for the day it started.' : '') });
+      }
+    }
+    if ((when === 'sun' || when === 'day') && days.length > 0) out.push({ level: 'warn', text: 'Days with a sunrise or sunset window count the calendar day it is now: after midnight the new day applies, so the early hours of a day that is not ticked are not covered.' });
+    if (list(p.sensors).length === 0) out.push({ level: 'warn', text: 'No sensor is chosen, so this line never switches the light.' });
+    var cover = shadowedBy(config, i, j);
+    if (cover >= 0) out.push({ level: 'warn', text: 'This line is never used: line ' + (cover + 1) + ' above already covers these sensors at these times.' });
+    return out;
   }
   /** Ticks or unticks a day (0 Sunday to 6 Saturday) in a profile; all seven or none is the same as every day, so the setting is taken out. */
   function setProfileDay(config, i, j, day, on) {
@@ -600,6 +649,7 @@
     duplicateRule: duplicateRule,
     checkField: checkField,
     shadowedBy: shadowedBy,
+    lineNotes: lineNotes,
     removeProfile: removeProfile,
     addInput: addInput,
     removeInput: removeInput,

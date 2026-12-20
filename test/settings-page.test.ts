@@ -279,6 +279,7 @@ interface Edits {
   duplicateRule(c: Config, i: number): void;
   checkField(key: string, value: unknown): string;
   shadowedBy(c: Config, i: number, j: number): number;
+  lineNotes(c: Config, i: number, j: number): Array<{ level: string; text: string }>;
   setRuleField(c: Config, i: number, key: string, value: unknown): void;
   addProfile(c: Config, i: number, from?: number): void;
   setProfileDay(c: Config, i: number, j: number, day: number, on: boolean): void;
@@ -1128,4 +1129,36 @@ test("page edits: a light the full list lacks is still shown, odd values are not
   // A short id prefix is no owner.
   const short = { ...sw, id: 'switch_config:abc' };
   assert.equal((JSON.parse(JSON.stringify(edits.panelLightRows({ meshAll: [{ ...light, id: 'abc00000' }, short] }))) as ReturnType<Edits['panelLightRows']>)[0].owner, null);
+});
+
+test('lineNotes: a line that carries over midnight, days with a sun window, a line never used, a missing time or sensor are said in plain words', () => {
+  type Line = { sensors?: string[]; when?: string; from?: string; to?: string; days?: number[] };
+  const make = (...profiles: Line[]) => ({ motionRules: { rules: [{ light: 'Hall', profiles }] } }) as unknown as Config;
+  const probs = (c: Config, i: number, j: number): string[] => (JSON.parse(JSON.stringify(edits.lineNotes(c, i, j))) as Array<{ level: string; text: string }>).map((n) => n.level + ': ' + n.text);
+  const ok: Line = { sensors: ['A'], when: 'clock', from: '08:00', to: '18:00' };
+  assert.deepEqual(probs(make(ok), 0, 0), [], 'a plain window within a day is fine');
+  assert.deepEqual(probs(make({ sensors: ['A'], when: 'sun' }), 0, 0), [], 'a sun window without days is fine');
+  // Carries over midnight: the hours are said, and a window of more than 12 hours gets the "wrong way round" hint.
+  const night = probs(make({ ...ok, from: '22:00', to: '06:00', days: [1, 2] }), 0, 0);
+  assert.equal(night.length, 1);
+  assert.match(night[0], /^info: Carries over midnight: 10 PM until 6 AM the next day \(8 hours\)/, 'up to 12 hours is only told, in grey');
+  assert.match(night[0], /count for the day it started/);
+  assert.doesNotMatch(night[0], /wrong way round/);
+  const swapped = probs(make({ ...ok, from: '20:00', to: '18:00', days: [1, 2, 3, 4, 5] }), 0, 0);
+  assert.match(swapped[0], /^warn: This line carries over midnight: 8 PM until 6 PM the next day \(22 hours\)/, 'more than 12 hours is a warning');
+  assert.match(swapped[0], /wrong way round/);
+  // Days with a sunrise or sunset window.
+  for (const when of ['sun', 'day']) assert.match(probs(make({ sensors: ['A'], when, days: [1] }), 0, 0).join(' '), /calendar day it is now/);
+  // A missing or equal time, and no sensor.
+  assert.match(probs(make({ sensors: ['A'], when: 'clock', from: '08:00' }), 0, 0)[0], /needs a From and an Until/);
+  assert.match(probs(make({ sensors: ['A'], when: 'clock', from: '08:00', to: '08:00' }), 0, 0)[0], /same time/);
+  assert.match(probs(make({ when: 'always' }), 0, 0)[0], /No sensor/);
+  // Never used: an earlier line that always matches first, also a wider clock window that holds it.
+  assert.match(probs(make({ sensors: ['A'], when: 'always' }, ok), 0, 1)[0], /never used: line 1 above/);
+  assert.match(probs(make({ ...ok, from: '07:00', to: '20:00' }, ok), 0, 1)[0], /never used/);
+  assert.deepEqual(probs(make(ok, { ...ok, from: '07:00', to: '20:00' }), 0, 1), [], 'a wider later window is still used');
+  assert.deepEqual(probs(make({ ...ok, from: '09:00', to: '12:00' }, { ...ok, from: '10:00', to: '14:00' }), 0, 1), [], 'a partly overlapping window is used');
+  assert.deepEqual(probs(make({ ...ok, from: '22:00', to: '06:00' }, { ...ok, from: '23:00', to: '05:00' }), 0, 1).filter((t) => /never used/.test(t)), [], 'a window over midnight is not judged: its days would shift');
+  // Several things at once.
+  assert.equal(probs(make({ sensors: [], when: 'sun', days: [1] }), 0, 0).length, 2);
 });
