@@ -167,6 +167,10 @@ interface LightState {
   /** When the rules last asked the light for its state, and whether that read is still out (a "found off" then means a missed message). */
   lastRead: number;
   reading: boolean;
+  /** An "off" answer to the rules' own question is being checked by asking once more (see `onLightState`). */
+  confirming: boolean;
+  /** Numbers the rules' questions, so a late settle of an old one cannot clear the flags of a newer one. */
+  readId: number;
   /** The wait (ms) of a rule with a fixed stay-off time, taken when the light was switched off; null: wait for quiet. */
   blockFixed: number | null;
   busy: boolean;
@@ -296,6 +300,8 @@ export class MotionRules {
           blocked: false,
           lastRead: 0,
           reading: false,
+          confirming: false,
+          readId: 0,
           blockFixed: null,
           busy: false,
           expected: null,
@@ -391,11 +397,30 @@ export class MotionRules {
     if (!read || rule.preview === true || state.on !== true || state.busy || state.reading || now - state.lastRead < READ_EVERY_MS) return false;
     state.lastRead = now;
     state.reading = true;
-    read.call(this.host, rule.light).then(
-      () => { state.reading = false; },
-      () => { state.reading = false; }, // no answer: what the rules believe stays
-    );
+    const id = ++state.readId;
+    const done = (): void => {
+      if (!state.confirming && state.readId === id) state.reading = false; // no answer: what the rules believe stays
+    };
+    Promise.resolve().then(() => read.call(this.host, rule.light)).then(done, done);
     return true;
+  }
+
+  /**
+   * The first "off" answer to the rules' own question is not believed at once (the mesh sometimes answers "off" for a
+   * light that is on): the light is asked once more, and only a second "off" counts. No answer to the second question
+   * leaves the light believed on.
+   */
+  private confirmOff(light: number, state: LightState): void {
+    const read = this.host.readLight;
+    if (!read) return;
+    state.confirming = true;
+    const id = ++state.readId;
+    const done = (): void => {
+      if (state.readId !== id) return;
+      state.confirming = false;
+      state.reading = false;
+    };
+    Promise.resolve().then(() => read.call(this.host, light)).then(done, done);
   }
 
   /** Switches the light on if motion at this sensor should; returns what happened, in words (for the Recent motion list). */
@@ -458,6 +483,10 @@ export class MotionRules {
     if (!state || this.rules.get(light)?.preview === true) return; // a preview rule doesn't look at the real light
     const now = this.host.now();
     const before = state.on;
+    if (!on && before === true && state.reading && !state.confirming && this.host.readLight) {
+      this.confirmOff(light, state); // an "off" answer to our own question: ask once more before believing it
+      return;
+    }
     state.on = on;
     // An "off" after the rules sent "on" means the light changed since: the wait for that echo is over, so a later
     // "on" is not mistaken for it. (Only this way round: a late "on" echo must not end the wait for a later "off" echo.)

@@ -927,7 +927,7 @@ test('rules: motion at a light thought to be on asks it; a light found off count
   advance(f, 40 * SEC);
   rules.onMotion(10);
   await flush();
-  assert.deepEqual(reads, [1]);
+  assert.deepEqual(reads, [1, 1]);
   assert.equal(rules.status()[0].on, false);
   assert.equal(rules.status()[0].waitingForQuiet, true);
   assert.ok(rules.status()[0].activity.some((a) => /found off when its state was asked for/.test(a)), rules.status()[0].activity.join(' | '));
@@ -972,7 +972,7 @@ test('rules: before the quiet time switches a light off it is asked; found off, 
   advance(f, 301 * SEC);
   rules.tick();
   await flush();
-  assert.deepEqual(reads, [1]);
+  assert.deepEqual(reads, [1, 1]);
   assert.equal(f.commands.filter((c) => c.startsWith('off')).length, 0, 'it was off already: nothing sent');
   assert.equal(rules.status()[0].on, false);
   off = false;
@@ -1016,4 +1016,50 @@ test('rules: a rule in test mode and an environment that cannot read lights neve
   plain.tick();
   await flush();
   assert.equal(g.commands.at(-1), 'off 1', 'no readLight: as before');
+});
+
+test('rules: a first "off" answer is not believed: asked once more, an "on" answer changes nothing', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  let n = 0;
+  const reads = withReads(f, () => rules.onLightState(1, ++n === 1 ? false : true)); // the first answer is false
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true);
+  advance(f, 40 * SEC);
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(reads, [1, 1], 'asked twice');
+  const st = rules.status()[0];
+  assert.equal(st.on, true, 'still on');
+  assert.equal(st.waitingForQuiet, false, 'not counted as switched off by hand');
+  assert.ok(!st.activity.some((a) => /found off|switched off, not by the rules/.test(a)), st.activity.join(' | '));
+});
+
+test('rules: two "off" answers in a row count as off; no answer to the second ask leaves the light believed on', async () => {
+  const f = fake();
+  const rules = new MotionRules(f.env, [rule()]);
+  let n = 0;
+  const reads = withReads(f, () => {
+    if (++n === 1) rules.onLightState(1, false);
+    else throw new Error('no reply');
+  });
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  rules.onLightState(1, true);
+  advance(f, 40 * SEC);
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(reads, [1, 1]);
+  assert.equal(rules.status()[0].on, true, 'no second answer: still believed on');
+  // and a later pair of real offs does count
+  advance(f, 40 * SEC);
+  n = -10;
+  const again = withReads(f, () => rules.onLightState(1, false));
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(again, [1, 1]);
+  assert.equal(rules.status()[0].on, false);
 });
