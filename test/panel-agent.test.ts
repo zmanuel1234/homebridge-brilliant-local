@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -309,6 +309,51 @@ test('agent: through the platform, the panel\'s lights appear in Home and work; 
     for (let i = 0; i < 200 && !platform.panelClients[0].isUp; i++) await sleep(50);
     assert.equal(platform.panelClients[0].isUp, true, 'reconnected after the agent restarted');
     assert.match(lines.join('\n'), /\[Family Room\] Connected to the panel agent/);
+  } finally {
+    api.emit('shutdown');
+    agent.kill();
+  }
+});
+
+test('agent: through the platform, the panel\'s motion level reaches the Details tab without touching its lights in Home', { skip: skip || !hap, timeout: 40_000 }, async () => {
+  const h = hap as Hap;
+  const port = await freePort();
+  const agent = await startAgent(port);
+  const storage = mkdtempSync(join(tmpdir(), 'hb-'));
+  const api = new EventEmitter() as EventEmitter & Record<string, unknown>;
+  const registered: PlatformAccessory[] = [];
+  api.hap = h;
+  api.user = { storagePath: () => storage };
+  api.platformAccessory = function (name: string, uuid: string): PlatformAccessory {
+    return Object.assign(new h.Accessory(name, uuid), { context: {} }) as unknown as PlatformAccessory;
+  };
+  api.registerPlatformAccessories = (_p: string, _n: string, list: PlatformAccessory[]) => registered.push(...list);
+  api.updatePlatformAccessories = () => {};
+  api.unregisterPlatformAccessories = () => {};
+  const log = Object.fromEntries(['info', 'warn', 'error', 'debug'].map((l) => [l, () => {}])) as unknown as Logging;
+  const config = { platform: PLATFORM_NAME, panels: { enabled: true, devices: [{ name: 'Family Room', host: '127.0.0.1', port, token: TOKEN, motion: true }] } };
+  const platform = new BrilliantLocalPlatform(log, config as unknown as PlatformConfig, api as unknown as API);
+  const file = join(storage, 'brilliant-local', 'device-details.json');
+  const panelMotion = (): { level?: number | null; now?: boolean | null } | undefined => {
+    try {
+      return (JSON.parse(readFileSync(file, 'utf8')) as { panels: { motion?: { level?: number | null; now?: boolean | null } }[] }).panels[0]?.motion;
+    } catch {
+      return undefined;
+    }
+  };
+  try {
+    api.emit('didFinishLaunching');
+    for (let i = 0; i < 100 && registered.length < 3; i++) await sleep(50);
+    const client = platform.panelClients[0];
+    const states: PanelState[] = [];
+    client.on('state', (s) => states.push(s));
+    atThePanel(client, { motionLevel: 72 });
+    atThePanel(client, { motion: true, motionLevel: 89 });
+    for (let i = 0; i < 300 && panelMotion()?.level !== 89; i++) await sleep(50);
+    assert.deepEqual([panelMotion()?.level, panelMotion()?.now], [89, true], 'the live level and motion are on the Details tab');
+    assert.deepEqual(states.map((s) => [s.motion, s.motionLevel]), [[true, 89]], 'the level alone never reached the lights and rules as a new state');
+    const motion = registered.find((a) => a.displayName === 'Family Room Motion') as unknown as HapNodejs.Accessory;
+    assert.equal(motion.getService(h.Service.MotionSensor)!.getCharacteristic(h.Characteristic.MotionDetected).value, true);
   } finally {
     api.emit('shutdown');
     agent.kill();

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0-beta.2 - 2026-12-20
+
+The calibration report reads the panels properly and checks sensors in one place against each other. Only the report changed: nothing in how the plugin runs, and no agent to reinstall.
+
+- `brilliant-calibrate.py report` prints a thresholds line only when they changed (it printed one for every hourly read and restart).
+- Panels: their level comes only when it changes, so their resting level is now weighed by how long each level held (share of time at 0 and above "no motion below", typical and highest), instead of per row. New per panel: **near misses** (each rise above "no motion below" at rest without motion, with its peak) and the level at the moment it reported motion and at the moment it cleared. The level a panel sends a moment before reporting motion counts as that motion's rise, not as rest, and a panel that dropped out during motion no longer carries that level on into rest.
+- New `--group "NAME,NAME,..."` (more than once) for sensors in one place, panels included, with `--within SECONDS` (10 by default). Per group: the moments with motion and how many of its sensors saw each; per sensor, the events no other sensor there saw (**alone**: likely false triggers) and, with three or more sensors, the moments it **missed** that two or more others saw. A name that matches no sensor, or more than one, stops the report with a message. See "Tuning the motion sensors" in the README.
+- The log itself is unchanged: it keeps everything, and all filtering is done in the report.
+- A test now follows a panel's level end to end through the plugin to the Details tab, and checks that a level alone never reaches the lights or the rules.
+
 ## 0.5.0-beta.1 - 2026-12-20
 
 A panel's own motion sensor can now report its level, for tuning its thresholds.
