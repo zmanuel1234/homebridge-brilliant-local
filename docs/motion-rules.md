@@ -152,6 +152,17 @@ A rule can set `rampMinutes` (1 to 60; leave it out for none). A light's brightn
 
 `rampHand` (a tick box under the change time, off unless ticked; it needs `rampMinutes`) makes a light follow each change of the time line from wherever it is: a level set at the wall, in Home or on a panel, and a light switched on outside the rules, included. At the first step of a change the light's own level is read and taken as the start; from there it moves to the new line's brightness over the same minutes, on the same curve, and ends exactly on the new level. A level set during a change stops that change (the light is left alone until it is over); between changes a level you set stays as it is, and the next change takes the light along again.
 
+### Smoothing (advanced)
+
+The shape of a gradual change can be set for all rules (the Rules tab, *Smoothing of gradual changes*, setting `smoothing` next to `rules`) and for one rule (its *More options*, setting `smoothing` in the rule); what a rule leaves empty comes from the default for all rules, then from the built-in one. Each box can be left empty. It needs a change time (`rampMinutes`). The Rules tab draws the curve as a small graph.
+
+- `scale`: how brightness is measured while it moves. `geometric` (the default) changes the level by the same percentage each step; `linear` is a straight line in percent (it looks fast at the dim end); `lightness` moves in equal steps of perceived lightness (CIE L*), between the two.
+- `ease`: `none` (the default), `in` (slow start), `out` (slow end) or `inOut` (slow at both ends), bent by `power` (1 to 6, default 2; 1 is no bend).
+- `stepSeconds`: 5 to 120, default 10: the time between two steps.
+- `maxStep`: 1 to 20 percentage points, default no limit: the most one step may move the light. The last step of a change always lands on the new level, so it can be larger when the limit held the change back.
+
+Every combination starts on the old level and ends exactly on the new one. With the defaults a change behaves as it always did.
+
 ## Dim before off
 
 

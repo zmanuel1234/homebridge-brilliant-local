@@ -1690,6 +1690,8 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
       inputsBox.append(el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mt-1' }, name, el('button', { type: 'button', class: 'btn btn-primary btn-sm m-0', text: 'Add input', onclick: add })), problem);
       if (focusNewInput) { focusNewInput = false; name.focus(); }
     }
+    const smoothBox = $('bl-rules-smooth');
+    if (smoothBox && !typing(smoothBox)) smoothBox.replaceChildren(smoothingPanel(null));
     const placeBox = $('bl-rules-place');
     if (placeBox && !typing(placeBox)) {
       placeBox.replaceChildren();
@@ -1765,6 +1767,49 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
   }
   // A labelled field with room for what is wrong with it (shown under the box; nothing is saved while it is wrong).
   const field = (label, control, help) => el('div', { class: 'mb-2' }, el('label', { class: 'form-label small mb-1', text: label }), control, help ? el('div', { class: 'form-text', text: help }) : null);
+  /** The smoothing boxes with a small graph of the curve: for one rule (i = its place) or for all rules (i = null). */
+  function smoothingPanel(i) {
+    const own = i === null ? edits.rulesCfg(config).smoothing || {} : (edits.rulesCfg(config).rules[i] || {}).smoothing || {};
+    const eff = edits.effectiveSmoothing(config, i);
+    const select = (key, choices) => {
+      const sel = el('select', { class: 'form-select form-select-sm', style: 'width: auto', 'aria-label': key });
+      sel.append(el('option', { value: '', text: i === null ? 'default' : 'default (' + eff[key] + ')' }));
+      for (const [value, text] of choices) sel.append(el('option', { value, text }));
+      sel.value = own[key] === undefined ? '' : String(own[key]);
+      sel.addEventListener('change', () => mutate((c) => edits.setSmoothing(c, i, key, sel.value)));
+      return sel;
+    };
+    const number = (key, min, max, step, label) => {
+      const input = el('input', { class: 'form-control form-control-sm bl-narrow', type: 'number', min: String(min), max: String(max), step: String(step), 'aria-label': label, placeholder: eff[key] === undefined ? '' : String(eff[key]) });
+      input.value = own[key] === undefined ? '' : String(own[key]);
+      return checkedField('', input, 'smoothing.' + key, (v) => mutate((c) => edits.setSmoothing(c, i, key, v)));
+    };
+    const rule = i === null ? null : edits.rulesCfg(config).rules[i];
+    const levels = rule && rule.profiles ? rule.profiles.map((p) => Number(p.brightness)).filter((b) => b >= 1 && b <= 100) : [];
+    const from = levels.length > 1 && levels[0] !== levels[1] ? levels[1] : 30;
+    const to = levels.length > 1 && levels[0] !== levels[1] ? levels[0] : 100;
+    const pts = [];
+    for (let k = 0; k <= 60; k++) pts.push((k * 4).toFixed(1) + ',' + (64 - (edits.curveLevel(eff, from, to, k / 60) / 100) * 60).toFixed(1));
+    const graph = el('div', { class: 'mt-1' });
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    for (const [k, v] of [['viewBox', '0 0 244 68'], ['width', '244'], ['height', '68'], ['role', 'img'], ['aria-label', 'Brightness during a change from ' + from + ' % to ' + to + ' %'], ['style', 'max-width: 100%']]) svg.setAttribute(k, v);
+    const frame = document.createElementNS(ns, 'rect');
+    for (const [k, v] of [['x', '0'], ['y', '0'], ['width', '244'], ['height', '68'], ['fill', 'none'], ['stroke', 'currentColor'], ['opacity', '0.25']]) frame.setAttribute(k, v);
+    const line = document.createElementNS(ns, 'polyline');
+    for (const [k, v] of [['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '2'], ['points', pts.join(' ')]]) line.setAttribute(k, v);
+    svg.append(frame, line);
+    graph.append(svg);
+    const row = (label, ...children) => el('div', { class: 'd-flex flex-wrap align-items-start gap-2 mb-1' }, el('span', { class: 'pt-1 small', style: 'min-width: 11rem', text: label }), ...children);
+    return el('details', { class: 'mt-2' },
+      el('summary', { class: 'small', text: 'Smoothing (advanced)' }),
+      row('Scale', select('scale', [['geometric', 'geometric: equal percent steps'], ['linear', 'linear: a straight line in percent'], ['lightness', 'lightness: equal steps of perceived lightness']])),
+      row('Easing', select('ease', [['none', 'none'], ['in', 'in: slow start'], ['out', 'out: slow end'], ['inOut', 'in and out: slow start and end']]), number('power', 1, 6, 0.1, 'Easing strength 1 to 6')),
+      row('Seconds between steps', number('stepSeconds', 5, 120, 1, 'Seconds between steps')),
+      row('Largest step (%)', number('maxStep', 1, 20, 1, 'Largest step in percentage points')),
+      el('div', { class: 'small bl-muted', text: 'Empty boxes use the default for all rules, then the built-in one. The last step of a change always lands on the new level, even if it is larger than the largest step. Example: a change from ' + from + ' % to ' + to + ' %, left to right over the change time.' }),
+      graph);
+  }
   function checkedField(label, input, key, apply, help) {
     const err = el('div', { class: 'small text-danger', role: 'alert' });
     input.addEventListener('change', () => {
@@ -2025,7 +2070,8 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
         el('div', { class: 'd-flex flex-wrap align-items-start gap-2' }, el('span', { class: 'pt-1 small', text: 'When the time line changes, move a light that is on to the new brightness over' }), checkedField('', ramp, 'rampMinutes', (v) => mutate((c) => edits.setRuleField(c, i, 'rampMinutes', v))), el('span', { class: 'pt-1 small', text: 'minutes' })),
         el('div', { class: 'small bl-muted', text: 'For example 50 % until 18:00 and 70 % after: a light that is on at 18:00 brightens slowly instead of keeping 50 % until it goes off. 1 to 60; empty: off. It stops where the new line ends, a light switched on during the change starts part-way through it, and a level you set yourself (Home, the wall) is left alone, unless the box below is ticked. It follows the line for the sensor that last saw motion.' }),
         el('div', { class: 'form-check mt-1' }, rampHand, el('label', { class: 'form-check-label small', for: 'bl-rule-ramphand-' + i, text: 'Also when I set the level myself: the light moves to the new line from wherever it is' })),
-        el('div', { class: 'small bl-muted', text: 'Needs a change time above. A level you set during a change stops that change; between changes it stays as you set it.' })),
+        el('div', { class: 'small bl-muted', text: 'Needs a change time above. A level you set during a change stops that change; between changes it stays as you set it.' }),
+        smoothingPanel(i)),
       vacancy ? null : el('div', { class: 'mb-2' },
         el('div', { class: 'small fw-bold', text: 'When I switch it on myself' }),
         el('div', { class: 'form-check mt-1' }, handFollow, el('label', { class: 'form-check-label small', for: 'bl-rule-handfollow-' + i, text: 'Use the brightness of the line that fits the time' })),

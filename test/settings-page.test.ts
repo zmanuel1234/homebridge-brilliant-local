@@ -12,6 +12,7 @@ import { runInNewContext } from 'node:vm';
 import { parseSettings } from '../src/config.js';
 import { SetupRoutes, type Deps } from '../src/homebridge-ui/routes.js';
 import { LIMITS_FOLDER } from '../src/limits.js';
+import { curveLevel as engineCurveLevel, EASES, SCALES, type Smoothing } from '../src/rules/curve.js';
 import { RULES_TEST_FILE } from '../src/rules/state.js';
 import { PANEL_SELF_KEYS, PANEL_SELF_RANGES } from '../src/panelSelf.js';
 import { HostKeyChangedError, type PanelShell } from '../src/setup/shell.js';
@@ -285,6 +286,9 @@ interface Edits {
   removeInput(c: Config, name: string, fromLines?: boolean): void;
   linesUsing(c: Config, name: string): string[];
   setLocation(c: Config, latitude: string, longitude: string): void;
+  setSmoothing(c: Config, i: number | null, key: string, value: string): void;
+  effectiveSmoothing(c: Config, i: number | null): { scale: string; ease: string; power: number; stepSeconds: number; maxStep?: number };
+  curveLevel(sm: { scale: string; ease: string; power: number }, from: number, to: number, fraction: number): number;
   removeAlsoLight(c: Config, i: number, light: string): void;
   removeProfile(c: Config, i: number, j: number): void;
   setProfileField(c: Config, i: number, j: number, key: string, value: unknown): void;
@@ -1027,4 +1031,36 @@ test('rules tab: removing a motion input says which lines use it, and can take i
   const script = readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'page.js'), 'utf8');
   assert.match(script, /Yes, take it off those lines too/);
   assert.match(script, /The motion rules are off, so these switches do not exist/);
+});
+
+test('rules tab: the smoothing boxes edit the rule or the default for all rules, and the page draws the same curve as the engine', () => {
+  const c: Config = {};
+  edits.addRule(c, 'Hall');
+  edits.setRuleField(c, 0, 'rampMinutes', '10');
+  edits.setProfileSensor(c, 0, 0, 'Hall motion', true);
+  edits.setSmoothing(c, null, 'scale', 'lightness');
+  edits.setSmoothing(c, 0, 'ease', 'inOut');
+  edits.setSmoothing(c, 0, 'power', '3');
+  edits.setSmoothing(c, 0, 'stepSeconds', '20');
+  edits.setSmoothing(c, 0, 'maxStep', '3');
+  assert.equal(JSON.stringify(edits.effectiveSmoothing(c, 0)), JSON.stringify({ scale: 'lightness', ease: 'inOut', power: 3, stepSeconds: 20, maxStep: 3 }));
+  assert.deepEqual(edits.effectiveSmoothing(c, null).scale, 'lightness');
+  const parsed = clean(c);
+  assert.deepEqual(parsed.errors, []);
+  assert.deepEqual(parsed.settings.motionRules.smoothing, { scale: 'lightness' });
+  assert.deepEqual(parsed.settings.motionRules.rules[0].smoothing, { ease: 'inOut', power: 3, stepSeconds: 20, maxStep: 3 });
+  assert.throws(() => edits.setSmoothing(c, 0, 'power', '9'), /1 to 6/);
+  assert.throws(() => edits.setSmoothing(c, 0, 'stepSeconds', '2'), /5 to 120/);
+  assert.throws(() => edits.setSmoothing(c, 0, 'scale', 'bouncy'), /scales/);
+  edits.setSmoothing(c, 0, 'ease', '');
+  edits.setSmoothing(c, 0, 'power', '');
+  edits.setSmoothing(c, 0, 'stepSeconds', '');
+  edits.setSmoothing(c, 0, 'maxStep', '');
+  assert.equal('smoothing' in (c.motionRules as { rules: object[] }).rules[0], false, 'an empty block is taken out');
+  for (const scale of SCALES) for (const ease of EASES) for (const power of [1, 2, 3.5, 6]) {
+    const sm: Smoothing = { scale, ease, power, stepSeconds: 10 };
+    for (const [from, to] of [[20, 100], [100, 20], [1, 50], [60, 60]]) {
+      for (let k = 0; k <= 20; k++) assert.equal(edits.curveLevel(sm, from, to, k / 20), engineCurveLevel(sm, from, to, k / 20), `${scale} ${ease} ${power} ${from}-${to} ${k}`);
+    }
+  }
 });
