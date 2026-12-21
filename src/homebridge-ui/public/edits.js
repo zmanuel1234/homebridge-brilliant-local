@@ -73,6 +73,9 @@
         Object.keys(node.properties).forEach(function (k) {
           var p = node.properties[k];
           if (out[k] === undefined && p && 'default' in p) out[k] = clone(p.default);
+          // A tick box with no default (those inside list rows have none: the form would fill a blank row) is off when
+          // missing: the form writes false into one it shows, and the plugin reads them all as on only when true.
+          else if (out[k] === undefined && p && p.type === 'boolean') out[k] = false;
           else if (out[k] !== undefined || (p && p.properties)) out[k] = withDefaults(p, out[k]);
         });
         return out;

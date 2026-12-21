@@ -1329,6 +1329,8 @@ test('the "not saved yet" banner: only when the settings now differ from those s
   assert.equal(edits.settingsKey({ name: 'Brilliant Local' }, schema), edits.settingsKey({ name: 'Brilliant Local', mesh: { enabled: false, discover: true }, panels: { enabled: false } }, schema), 'a block the form adds with only defaults');
   assert.notEqual(edits.settingsKey({ mesh: { discover: false } }, schema), edits.settingsKey({}, schema), 'a value other than the default counts');
   assert.equal(after((c) => { (c.mesh as Config).adapter = 'builtin'; }), false, 'the adapter written as its default');
+  assert.equal(after((c) => { ((c.panels as Config).devices as Config[])[0]!.motion = false; }), false, 'a tick box with no default, written off');
+  assert.equal(after((c) => { ((c.panels as Config).devices as Config[])[0]!.motion = true; }), true, 'and ticked');
 
   // The same meaning, written another way: no banner.
   assert.equal(edits.settingsKey({ a: 1, b: { c: 2 } }), edits.settingsKey({ b: { c: 2 }, a: 1 }), 'the order of keys');
