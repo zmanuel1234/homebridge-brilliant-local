@@ -344,7 +344,7 @@ export class MotionRules {
           rampEndAt: 0,
         };
         this.states.set(rule.light, state);
-        if (old && wasPreview !== isPreview) this.note(state, `${this.clock(this.host.now())} ${isPreview ? 'now a preview: nothing is switched' : 'now live: it switches the light'}`);
+        if (old && wasPreview !== isPreview) this.note(state, `${this.clock(this.host.now())} ${isPreview ? 'now in test mode: nothing is switched' : 'now live: it switches the light'}`);
       }
     }
   }
@@ -453,7 +453,7 @@ export class MotionRules {
   /** Switches the light on if motion at this sensor should; returns what happened, in words (for the Recent motion list). */
   private maybeSwitchOn(rule: LightRule, state: LightState, sensor: number, now: number): string {
     if (rule.mode === 'vacancy') return state.on === true ? 'counted: the quiet time starts again' : 'a vacancy rule never switches the light on';
-    if (state.on === true) return rule.preview === true ? 'preview: the rule counts the light as on, the quiet time starts again' : 'the light is already on: the quiet time starts again';
+    if (state.on === true) return rule.preview === true ? 'test mode: the rule counts the light as on, the quiet time starts again' : 'the light is already on: the quiet time starts again';
     if (state.on !== false) return "the light's state isn't known yet: nothing done";
     if (state.blocked) return 'waiting for quiet after the light was switched off by someone else';
     if (state.busy) return 'the light is being switched right now';
@@ -464,7 +464,7 @@ export class MotionRules {
     const ramp = this.rampAt(rule, sensor, now);
     const level = ramp ? ramp.level : profile.brightness;
     this.fire(this.command(rule, state, true, level, `motion at ${this.sensorLabel(sensor)}, profile "${profile.name}"${ramp ? ', part-way through its gradual change' : ''}`));
-    return rule.preview === true ? `preview: would switch on at ${level} % (line "${profile.name}")` : `switching on at ${level} % (line "${profile.name}")`;
+    return rule.preview === true ? `test mode: would switch on at ${level} % (line "${profile.name}")` : `switching on at ${level} % (line "${profile.name}")`;
   }
 
   /**
@@ -998,7 +998,7 @@ export class MotionRules {
       if (on && !dimming) state.onSince = at;
       this.track(state, on, brightness, dimming, at);
       this.note(state, `${this.clock(at)} would have ${dimming ? 'dimmed to' : 'switched ' + (on ? 'on at' : 'off')}${on ? ` ${brightness} %` : ''}: ${why}`);
-      this.host.log.info(`Motion rules (preview): "${rule.name}" would switch ${on ? `on at ${brightness} %` : 'off'} (${why}); nothing was switched.`);
+      this.host.log.info(`Motion rules (test mode): "${rule.name}" would switch ${on ? `on at ${brightness} %` : 'off'} (${why}); nothing was switched.`);
       return;
     }
     const startedAt = this.host.now();

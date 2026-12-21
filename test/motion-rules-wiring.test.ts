@@ -219,7 +219,7 @@ test('runner: a panel\'s own motion sensor can be named in a rule, reaches the e
   assert.ok(!b.lines.some((l) => /would switch/.test(l)));
   runner.onPanelMotion('bed');
   await new Promise((r) => setTimeout(r, 20));
-  assert.ok(b.lines.some((l) => /preview.*would switch on at 100 %.*motion at Bedroom Panel Motion/.test(l)), b.lines.join(' / '));
+  assert.ok(b.lines.some((l) => /test mode.*would switch on at 100 %.*motion at Bedroom Panel Motion/.test(l)), b.lines.join(' / '));
   assert.deepEqual(link.client.calls, []);
   const state = JSON.parse(readFileSync(join(stateDir, 'motion-rules.json'), 'utf8')) as { sensors: Array<{ name: string; address: number }>; problems: string[] };
   assert.ok(state.sensors.some((s) => s.name === 'Bedroom Panel Motion' && s.address < 0));
@@ -335,7 +335,7 @@ test('runner: recent motion is published for the Rules tab, and a repeating sens
   (runner as unknown as { publish(): void }).publish();
   assert.equal(read().motion.length, 1);
   assert.equal(read().motion[0].light, 'Hallway');
-  assert.match(read().motion[0].outcome, /^preview: would switch on at 100 %/);
+  assert.match(read().motion[0].outcome, /^test mode: would switch on at 100 %/);
   link.client.emit('motion', 5, true); // the preview now pretends the light is on: a new kind of line
   t += 31_000;
   (runner as unknown as { publish(): void }).publish();

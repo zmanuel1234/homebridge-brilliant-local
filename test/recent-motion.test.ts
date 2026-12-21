@@ -74,7 +74,7 @@ test('a preview rule says what it would do and switches nothing', async () => {
   rules.onLightState(1, false);
   rules.onMotion(10);
   await flush();
-  assert.equal(rules.recentMotion()[0].outcome, 'preview: would switch on at 100 % (line "any")');
+  assert.equal(rules.recentMotion()[0].outcome, 'test mode: would switch on at 100 % (line "any")');
   assert.deepEqual(f.commands, []);
 });
 

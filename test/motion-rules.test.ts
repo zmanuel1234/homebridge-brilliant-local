@@ -754,7 +754,7 @@ test('rules: a live rule can become a preview, and a preview vacancy rule decide
   const rules = new MotionRules(f.env, [rule()]);
   rules.setRules([rule({ preview: true })]);
   assert.equal(rules.status()[0].preview, true);
-  assert.match(rules.status()[0].activity[0], /now a preview/);
+  assert.match(rules.status()[0].activity[0], /now in test mode/);
   rules.setRules([rule({ preview: true, mode: 'vacancy' })]);
   rules.onMotion(10);
   await flush();

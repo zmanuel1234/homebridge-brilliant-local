@@ -394,9 +394,9 @@ export class MotionRulesRunner {
     );
   }
 
-  /** The rules' lights for the log, with "(preview)" after those that only say what they would do. */
+  /** The rules' lights for the log, with "(test mode)" after those that only say what they would do. */
   private describe(rules: Array<{ name: string; preview?: boolean }>): string {
-    return rules.map((r) => (r.preview === true ? `${r.name} (preview)` : r.name)).join(', ');
+    return rules.map((r) => (r.preview === true ? `${r.name} (test mode)` : r.name)).join(', ');
   }
 
   /** Once per light that has a rule: the panels say Brilliant's own motion lighting is on for it too. */
