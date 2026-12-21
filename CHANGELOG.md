@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2-beta.3 - 2026-12-21
+
+- **Level log:** a companion switch's on/off is no longer logged. A companion doesn't drive the light, and the on/off it announces doesn't follow it: one was seen saying "on" about every 10 minutes while the light was off, which read in the log (and in the calibration tool's `timeline`) as the light coming on by itself. The switch with the light still logs its on/off, and companions still log their motion and levels. The rules never used these.
+
 ## 0.5.2-beta.2 - 2026-12-21
 
 The rest of the motion rules' decisions are now proved in Lean and checked against the code.
