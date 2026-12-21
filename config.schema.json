@@ -271,7 +271,8 @@
                 "rampHand": {
                   "title": "Change gradually also when I set the level myself",
                   "description": "Needs a change time above. Off: a light whose level you set (the wall dimmer, Home, a light you switched on yourself) is left alone. On: at each change of the time line it moves from the level it has to the new line's brightness, over the same minutes and in the same way, whoever set it and whoever switched it on. A level you set during a change stops that change; between changes your level stays.",
-                  "type": "boolean"
+                  "type": "boolean",
+                  "default": false
                 },
                 "smoothing": {
                   "title": "Smoothing of the gradual change (advanced)",
@@ -308,7 +309,8 @@
                 "offAfterManual": {
                   "title": "Also switch it off after the quiet time when it was switched on by hand",
                   "description": "By hand means anything but these rules: the wall switch, Home, the Brilliant app, a scene.",
-                  "type": "boolean"
+                  "type": "boolean",
+                  "default": false
                 },
                 "stayOffMinutes": {
                   "title": "After I switch it off myself, keep it off for (minutes)",
@@ -320,7 +322,8 @@
                 "handOnFollowsProfile": {
                   "title": "When I switch it on myself: use the brightness of the profile that fits the time",
                   "description": "By hand means anything but these rules (the wall switch, a panel, the Home app's on/off). A hand switch-on has no sensor, so the first profile whose time and days fit decides. Leave this off, and the level below empty, to change nothing. A level chosen with Home's brightness slider is left alone. Not in Test mode or vacancy mode.",
-                  "type": "boolean"
+                  "type": "boolean",
+                  "default": false
                 },
                 "handOnPercent": {
                   "title": "When I switch it on myself: otherwise set it to (%)",
@@ -332,7 +335,8 @@
                 "preview": {
                   "title": "Test mode: say what this rule would do, switch nothing",
                   "description": "The log and the Rules tab show what it would have done and when. Brilliant's own motion lighting can stay on for this light meanwhile.",
-                  "type": "boolean"
+                  "type": "boolean",
+                  "default": false
                 },
                 "profiles": {
                   "title": "When motion switches it on",
@@ -439,7 +443,8 @@
                 "motion": {
                   "title": "Show the panel's motion sensor",
                   "description": "Adds the panel's own motion sensor to Home, named after the panel with \"Motion\" after it.",
-                  "type": "boolean"
+                  "type": "boolean",
+                  "default": false
                 },
                 "hide": {
                   "title": "Hide these lights",

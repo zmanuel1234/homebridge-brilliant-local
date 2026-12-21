@@ -62,7 +62,7 @@
   // Homebridge's form fills in the schema's defaults and drops empty text, so both copies get the defaults (`schema`: the
   // plugin's settings schema, when the page could read it) and nothing is kept for a value that is missing, undefined,
   // empty text, an empty list or an empty block (the plugin reads those all the same). Keys are put in order; the order
-  // of a list's entries counts (the rules' order does).
+  // of a list's entries counts (the rules' order does). `platform` and `_bridge` (the child bridge) aren't compared.
   function settingsKey(value, schema) {
     function clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
     function plain(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
@@ -95,7 +95,14 @@
       }
       return v;
     }
-    var t = tidy(withDefaults(schema, value));
+    // `platform` and `_bridge` aren't the plugin's settings to the form (it leaves them out of its copy): not compared.
+    var top = value;
+    if (plain(value)) {
+      top = Object.assign({}, value);
+      delete top.platform;
+      delete top._bridge;
+    }
+    var t = tidy(withDefaults(schema, top));
     return t === undefined ? '' : JSON.stringify(t);
   }
 

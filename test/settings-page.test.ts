@@ -1301,7 +1301,7 @@ test('page edits: firmware in words: a target that differs is said as the defaul
 test('the "not saved yet" banner: only when the settings now differ from those saved', () => {
   const KEYS = '/var/lib/homebridge/brilliant-local/mesh.json';
   const saved = (): Config => {
-    const c: Config = { name: 'Brilliant Local' };
+    const c: Config = { platform: 'BrilliantLocal', _bridge: { username: '0E:00:00:00:00:01', port: 51000 }, name: 'Brilliant Local' };
     edits.useKeysFile(c, KEYS);
     edits.savePanel(c, '192.0.2.10', 'Hall panel', TOKEN_A, edits.DEFAULT_PORT);
     edits.renameLight(c, 0x0010, 'Hallway', 'Hall ceiling');
@@ -1319,6 +1319,12 @@ test('the "not saved yet" banner: only when the settings now differ from those s
   formCopy.nameSuffix = '';
   Object.assign(formCopy.mesh as Config, { discover: true, adapter: 'builtin', pollSeconds: 300, keepPanelLevels: true, hide: [] });
   (formCopy.motionRules as Config).enabled = false;
+  // The form leaves out what isn't in the schema (the parent keeps the child bridge), and writes false into a tick box it shows.
+  delete formCopy.platform;
+  delete formCopy._bridge;
+  ((formCopy.panels as Config).devices as Config[])[0]!.motion = false;
+  ((formCopy.motionRules as Config).rules as Config[])[0]!.offAfterManual = false;
+  ((formCopy.motionRules as Config).rules as Config[])[0]!.preview = false;
   assert.equal(edits.settingsKey(formCopy, schema), key, "the form's defaults and empty text");
   assert.equal(edits.settingsKey({ name: 'Brilliant Local' }, schema), edits.settingsKey({ name: 'Brilliant Local', mesh: { enabled: false, discover: true }, panels: { enabled: false } }, schema), 'a block the form adds with only defaults');
   assert.notEqual(edits.settingsKey({ mesh: { discover: false } }, schema), edits.settingsKey({}, schema), 'a value other than the default counts');
