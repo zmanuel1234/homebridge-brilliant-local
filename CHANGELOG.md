@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0-beta.8 - 2026-12-20
+
+Firmware on the Details tab, read only.
+
+- Each panel shows its software release (and since when it runs it), its faceplate's and light modules' firmware, and says in plain words when the panel has a newer firmware for a part waiting and not installed (seen on a Living Room panel: its faceplate on 725a4f25e with ade862d4e waiting, while another panel's faceplate already runs ade862d4e). The values come from what the Details read already brings back: no agent change.
+- New **Switch firmware** table: each switch's firmware as the panels record it, decoded (version id and build date), and when a panel last updated it, with a note for a switch whose version differs from most, or that the panels record differently.
+- The log says once when a panel's software changes (also across a restart), since Brilliant updates the panels on its own and an update could stop the panel's agent: "… its software changed from v26.11.18.1 to v26.12.02.1 (an update from Brilliant). If its agent stops answering, install it again on the Setup tab."
+- The plugin never starts, stops or blocks an update.
+
 ## 0.5.0-beta.7 - 2026-12-20
 
 Fixes from the first walk tests with the level log.
