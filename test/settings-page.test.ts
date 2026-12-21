@@ -261,6 +261,7 @@ interface Edits {
   freePanelName(c: Config, also?: string[]): string;
   nameTaken(c: Config, name: string, host: string): boolean;
   savePanel(c: Config, host: string, name: string, token: string, port: number): void;
+  settingsKey(c: unknown, schema?: unknown): string;
   useKeysFile(c: Config, path: string): void;
   renameLight(c: Config, address: number, appName: string, value: string): void;
   setMotion(c: Config, address: number, on: boolean): void;
@@ -657,7 +658,12 @@ test('settings page: tabs are real tabs, the long waits show no blocking spinner
   const schema = JSON.parse(schemaText) as { schema: { properties: { mesh: { properties: { pollSeconds: Record<string, unknown> } } } } };
   assert.deepEqual(schema.schema.properties.mesh.properties.pollSeconds.not, { minimum: 1, maximum: 29 }, 'the form rejects the poll times the plugin ignores');
   assert.match(html, /id="bl-unsaved"/);
-  assert.match(script, /\$\('bl-unsaved'\)\.style\.display = 'block'/, 'a change from this page shows the unsaved note');
+  assert.match(script, /showUnsaved\(false\);/, 'a change from this page shows the unsaved note, only when the settings differ from those saved');
+  assert.match(script, /const savedKey = newBlock \? null : edits\.settingsKey\(config, schema\);/, 'the saved settings are kept as the page opens (none on a new install), with the schema defaults');
+  assert.match(script, /edits\.settingsKey\(config, schema\) !== savedKey/, 'compared with the schema defaults');
+  assert.match(script, /homebridge\.getPluginConfigSchema\(\)/, "the schema is read for its defaults");
+  assert.match(script, /showUnsaved\(true\);/, 'a change undone on the Settings tab takes the note away');
+  assert.doesNotMatch(script, /delete c\.(nameSuffix|motionRules)\b/, 'a top-level key is never deleted: Homebridge would keep it');
 });
 
 test('set up a panel: the panel\'s name is read only when asked (a new panel), not on a reinstall', async () => {
@@ -1290,4 +1296,77 @@ test('page edits: firmware in words: a target that differs is said as the defaul
   assert.equal(tie[0][4] + tie[1][4], '');
   const odd = edits.switchFirmwareRows([{ name: 'P', firmware: { switches: [{ name: 'X', version: null, build: null, updatedAt: null }, { name: 'Y', version: null, build: null, updatedAt: null }, sw('A', 'v1')] } }]);
   assert.equal(odd.map((x) => x[4]).join(''), '');
+});
+
+test('the "not saved yet" banner: only when the settings now differ from those saved', () => {
+  const KEYS = '/var/lib/homebridge/brilliant-local/mesh.json';
+  const saved = (): Config => {
+    const c: Config = { platform: 'BrilliantLocal', _bridge: { username: '0E:00:00:00:00:01', port: 51000 }, name: 'Brilliant Local' };
+    edits.useKeysFile(c, KEYS);
+    edits.savePanel(c, '192.0.2.10', 'Hall panel', TOKEN_A, edits.DEFAULT_PORT);
+    edits.renameLight(c, 0x0010, 'Hallway', 'Hall ceiling');
+    edits.addRule(c, 'Hall ceiling');
+    edits.setRuleField(c, 0, 'holdMinutes', '5');
+    edits.setProfileField(c, 0, 0, 'name', 'Night');
+    return c;
+  };
+  const schema = (JSON.parse(readFileSync(join(root, 'config.schema.json'), 'utf8')) as { schema: unknown }).schema;
+  const key = edits.settingsKey(saved(), schema);
+  const after = (change: (c: Config) => void): boolean => { const c = saved(); change(c); return edits.settingsKey(c, schema) !== key; };
+  // Homebridge's form fills in the schema's defaults and drops empty text: the same settings to the page.
+  const formCopy = saved();
+  formCopy.nameSuffixOn = true;
+  formCopy.nameSuffix = '';
+  Object.assign(formCopy.mesh as Config, { discover: true, adapter: 'builtin', pollSeconds: 300, keepPanelLevels: true, hide: [] });
+  (formCopy.motionRules as Config).enabled = false;
+  // The form leaves out what isn't in the schema (the parent keeps the child bridge), and writes false into a tick box it shows.
+  delete formCopy.platform;
+  delete formCopy._bridge;
+  ((formCopy.panels as Config).devices as Config[])[0]!.motion = false;
+  ((formCopy.motionRules as Config).rules as Config[])[0]!.offAfterManual = false;
+  ((formCopy.motionRules as Config).rules as Config[])[0]!.preview = false;
+  assert.equal(edits.settingsKey(formCopy, schema), key, "the form's defaults and empty text");
+  assert.equal(edits.settingsKey({ name: 'Brilliant Local' }, schema), edits.settingsKey({ name: 'Brilliant Local', mesh: { enabled: false, discover: true }, panels: { enabled: false } }, schema), 'a block the form adds with only defaults');
+  assert.notEqual(edits.settingsKey({ mesh: { discover: false } }, schema), edits.settingsKey({}, schema), 'a value other than the default counts');
+  assert.equal(after((c) => { (c.mesh as Config).adapter = 'builtin'; }), false, 'the adapter written as its default');
+  assert.equal(after((c) => { ((c.panels as Config).devices as Config[])[0]!.motion = false; }), false, 'a tick box with no default, written off');
+  assert.equal(after((c) => { ((c.panels as Config).devices as Config[])[0]!.motion = true; }), true, 'and ticked');
+
+  // The same meaning, written another way: no banner.
+  assert.equal(edits.settingsKey({ a: 1, b: { c: 2 } }), edits.settingsKey({ b: { c: 2 }, a: 1 }), 'the order of keys');
+  assert.equal(edits.settingsKey({ a: 1, m: {}, l: [], u: undefined }), edits.settingsKey({ a: 1 }), 'empty blocks and lists, undefined');
+  assert.notEqual(edits.settingsKey({ r: [1, 2] }), edits.settingsKey({ r: [2, 1] }), "a list's order counts (the rules')");
+  // 1. an agent installed again: the same name, key and port
+  assert.equal(after((c) => edits.savePanel(c, '192.0.2.10', 'Hall panel', TOKEN_A, edits.DEFAULT_PORT)), false);
+  // 2. the switches read again into the same keys file
+  assert.equal(after((c) => edits.useKeysFile(c, KEYS)), false);
+  // 3. a change, then Undo back to what was saved
+  const c3 = saved();
+  const before3 = JSON.stringify(c3.motionRules);
+  edits.setRuleField(c3, 0, 'holdMinutes', '9');
+  assert.notEqual(edits.settingsKey(c3, schema), key);
+  c3.motionRules = JSON.parse(before3);
+  assert.equal(edits.settingsKey(c3, schema), key);
+  // 4. a name typed again with spaces; the app's own name for a light with none of its own; a sensor at its default name
+  assert.equal(after((c) => edits.renameLight(c, 0x0010, 'Hallway', '  Hall ceiling ')), false);
+  assert.equal(after((c) => edits.renameLight(c, 0x0011, 'Stairs', 'Stairs')), false);
+  assert.equal(after((c) => edits.renameMotion(c, 0x0011, 'Stairs Motion', 'Stairs Motion')), false);
+  // 5. a rule's number and a line's name entered again (the page trims what is typed)
+  assert.equal(after((c) => edits.setRuleField(c, 0, 'holdMinutes', '5')), false);
+  assert.equal(after((c) => edits.setProfileField(c, 0, 0, 'name', 'Night')), false);
+  // 6. a sensor ticked again on a line that already has it (as "All" again does): the same list
+  const all = saved();
+  edits.setProfileSensor(all, 0, 0, 'Hall ceiling Motion', true);
+  const allKey = edits.settingsKey(all, schema);
+  edits.setProfileSensor(all, 0, 0, 'Hall ceiling Motion', true);
+  assert.equal(edits.settingsKey(all, schema), allKey);
+  // The name ending word cleared: written as '' (Homebridge keeps a deleted top-level key), the same as none.
+  assert.equal(after((c) => { c.nameSuffix = ''; }), false);
+  assert.equal(after((c) => { c.nameSuffix = 'Test'; }), true);
+  assert.equal(edits.settingsKey({ nameSuffix: '' }), edits.settingsKey({}), 'empty text, also without the schema');
+  // Real changes still say it.
+  assert.equal(after((c) => edits.renameLight(c, 0x0010, 'Hallway', 'Hall lights')), true);
+  assert.equal(after((c) => edits.setRuleField(c, 0, 'holdMinutes', '6')), true);
+  assert.equal(after((c) => edits.savePanel(c, '192.0.2.10', 'Hall panel', TOKEN_B, edits.DEFAULT_PORT)), true);
+  assert.equal(after((c) => edits.setProfileField(c, 0, 0, 'name', 'Evening')), true);
 });

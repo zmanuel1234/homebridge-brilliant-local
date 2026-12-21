@@ -59,19 +59,39 @@
   // ---------------------------------------------------------------- the settings being edited
 
   let config = {};
+  let newBlock = false;
   try {
     const blocks = await homebridge.getPluginConfig();
     if (!blocks.length) {
       // A new install has no settings block yet, and the form only shows an existing one
       config = { name: 'Brilliant Local' };
+      newBlock = true;
       await homebridge.updatePluginConfig([config]);
     } else {
       config = blocks[0];
     }
   } catch { /* the form shows what the UI has */ }
+  // The plugin's settings schema: its defaults, which Homebridge's form fills in, count the same as a value left out.
+  let schema = null;
+  try {
+    const s = await homebridge.getPluginConfigSchema();
+    schema = (s && s.schema) || null;
+  } catch { /* compared without the defaults */ }
+  // The settings as they were when the page opened (Homebridge keeps changes in its form until Save, which closes the page);
+  // none on a new install, whose first block is not saved yet.
+  const savedKey = newBlock ? null : edits.settingsKey(config, schema);
+  // The note is said when the settings now differ from what was saved. `onlyHide`: take it away when they are the same
+  // again, never show it (a change made on the Settings tab is Homebridge's form's own).
+  function showUnsaved(onlyHide) {
+    const differs = savedKey === null || edits.settingsKey(config, schema) !== savedKey;
+    if (!differs) $('bl-unsaved').style.display = 'none';
+    else if (!onlyHide) $('bl-unsaved').style.display = 'block';
+  }
   homebridge.addEventListener('configChanged', (event) => {
     const adapterBefore = (config.mesh && config.mesh.adapter) || 'builtin';
     config = (event.data && event.data[0]) || {};
+    // A change undone on the Settings tab takes the note away (a change made there shows none: that is Homebridge's form).
+    showUnsaved(true);
     $('bl-adapter').value = (config.mesh && config.mesh.adapter) || 'builtin';
     checkSettings();
     renderPanels();
@@ -109,8 +129,10 @@
       message($('bl-problem'), false, 'Homebridge did not accept this change: ' + (e && e.message ? e.message : e) + '. Reload the page and try again.');
       return;
     }
-    // Homebridge keeps these in the form until its Save button is pressed (it has no "unsaved" marker of its own).
-    $('bl-unsaved').style.display = 'block';
+    // Homebridge keeps these in the form until its Save button is pressed (it has no "unsaved" marker of its own). Said only
+    // when the settings now differ from what was saved: a reinstall or a name typed again changes nothing, and an Undo
+    // back to the saved settings takes it away.
+    showUnsaved(false);
     renderPanels();
     renderSwitches();
   }
@@ -496,7 +518,7 @@
     const wordBox = el('input', { type: 'text', class: 'form-control form-control-sm', style: 'width: 9rem', maxlength: '20', value: typeof config.nameSuffix === 'string' ? config.nameSuffix : '', placeholder: 'Test', disabled: !wordOn, 'aria-label': 'The word to add to the names' });
     const wordTick = el('input', { type: 'checkbox', class: 'form-check-input', id: 'bl-word-on', checked: wordOn });
     wordTick.addEventListener('change', () => save((c) => { c.nameSuffixOn = wordTick.checked; }));
-    wordBox.addEventListener('change', () => save((c) => { const w = wordBox.value.trim().slice(0, 20); if (w) c.nameSuffix = w; else delete c.nameSuffix; }));
+    wordBox.addEventListener('change', () => save((c) => { const w = wordBox.value.trim().slice(0, 20); c.nameSuffix = w; }));
     box.append(el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-1' },
       el('div', { class: 'form-check m-0' }, wordTick, el('label', { class: 'form-check-label', for: 'bl-word-on', text: 'Add a word to the names' })),
       wordBox,
@@ -1803,7 +1825,7 @@ const DIM_ROWS = [['dimMin', 'Lowest level', RANGES.dimMin.min, RANGES.dimMin.ma
     undoSnap = null;
     mutating = true;
     try {
-      await save((c) => { const v = JSON.parse(snap); if (v === null) delete c.motionRules; else c.motionRules = v; });
+      await save((c) => { const v = JSON.parse(snap); c.motionRules = v === null ? {} : v; });
     } finally {
       mutating = false;
       renderRules();

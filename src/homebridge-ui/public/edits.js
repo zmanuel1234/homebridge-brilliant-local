@@ -58,6 +58,57 @@
     return entry;
   }
 
+  // The settings as text that two copies with the same meaning share, so the page can tell whether anything changed.
+  // Homebridge's form fills in the schema's defaults and drops empty text, so both copies get the defaults (`schema`: the
+  // plugin's settings schema, when the page could read it) and nothing is kept for a value that is missing, undefined,
+  // empty text, an empty list or an empty block (the plugin reads those all the same). Keys are put in order; the order
+  // of a list's entries counts (the rules' order does). `platform` and `_bridge` (the child bridge) aren't compared.
+  function settingsKey(value, schema) {
+    function clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+    function plain(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+    function withDefaults(node, v) {
+      if (!node || typeof node !== 'object') return v;
+      if (node.properties && (v === undefined || plain(v))) {
+        var out = Object.assign({}, v || {});
+        Object.keys(node.properties).forEach(function (k) {
+          var p = node.properties[k];
+          if (out[k] === undefined && p && 'default' in p) out[k] = clone(p.default);
+          // A tick box with no default (those inside list rows have none: the form would fill a blank row) is off when
+          // missing: the form writes false into one it shows, and the plugin reads them all as on only when true.
+          else if (out[k] === undefined && p && p.type === 'boolean') out[k] = false;
+          else if (out[k] !== undefined || (p && p.properties)) out[k] = withDefaults(p, out[k]);
+        });
+        return out;
+      }
+      if (node.items && Array.isArray(v)) return v.map(function (x) { return withDefaults(node.items, x); });
+      return v;
+    }
+    function tidy(v) {
+      if (Array.isArray(v)) {
+        var items = v.map(tidy).map(function (x) { return x === undefined ? null : x; });
+        return items.length ? items : undefined;
+      }
+      if (plain(v)) {
+        var out = {};
+        Object.keys(v).sort().forEach(function (k) {
+          var t = tidy(v[k]);
+          if (t !== undefined && t !== '') out[k] = t;
+        });
+        return Object.keys(out).length ? out : undefined;
+      }
+      return v;
+    }
+    // `platform` and `_bridge` aren't the plugin's settings to the form (it leaves them out of its copy): not compared.
+    var top = value;
+    if (plain(value)) {
+      top = Object.assign({}, value);
+      delete top.platform;
+      delete top._bridge;
+    }
+    var t = tidy(withDefaults(schema, top));
+    return t === undefined ? '' : JSON.stringify(t);
+  }
+
   /** The switches are on, and read from this keys file. */
   function useKeysFile(config, path) {
     var m = mesh(config);
@@ -818,6 +869,7 @@
     freePanelName: freePanelName,
     nameTaken: nameTaken,
     savePanel: savePanel,
+    settingsKey: settingsKey,
     useKeysFile: useKeysFile,
     renameLight: renameLight,
     setMotion: setMotion,
