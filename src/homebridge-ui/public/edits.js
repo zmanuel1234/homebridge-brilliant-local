@@ -217,7 +217,7 @@
     2: 'its last update failed',
     3: 'its last update failed and the panel went back to the previous firmware',
     4: 'its last update failed and the panel could not go back to the previous firmware',
-    5: 'the panel reports it unrecoverable',
+    5: 'the panel reports its last update left it unrecoverable',
   };
 
   // A panel's firmware block (`fw`: { software, since, parts: [{ label, reported, target, status, differs }] }) as table rows,

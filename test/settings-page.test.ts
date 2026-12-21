@@ -1274,6 +1274,9 @@ test('page edits: firmware in words: a target that differs is said as the defaul
     ['Light module 3 firmware', 'a7858a790: its last update worked'],
     ['Light module 4 firmware', 'not reported'],
   ]);
+  // Details saved by an older version (`waiting`, no `differs`): shown without the target note until the next read.
+  const old = edits.firmwareRows({ software: null, since: null, parts: [{ label: 'Faceplate', reported: '725a4f25e', target: 'ade862d4e', status: '0', waiting: true }] });
+  assert.deepEqual(JSON.parse(JSON.stringify(old)), [['Faceplate firmware', '725a4f25e']]);
   const sw = (name: string, version: string, build = '2024-04-23') => ({ name, version, build, updatedAt: null });
   const same = [sw('A', 'v1'), sw('B', 'v1'), sw('C', 'v2')];
   const r = edits.switchFirmwareRows([{ name: 'Living', firmware: { switches: same } }, { name: 'Office', firmware: { switches: [sw('A', 'v1'), sw('B', 'v9'), sw('C', 'v2')] } }]);
