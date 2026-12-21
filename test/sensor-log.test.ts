@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Logging } from 'homebridge';
 import { MeshClient } from '../src/mesh/client.js';
-import { HEADER, SensorLog, stamp, type SensorLogOptions } from '../src/sensorLog.js';
+import { HEADER, SensorLog, stamp, type Sensor, type SensorLogOptions } from '../src/sensorLog.js';
 import { SimulatedMesh } from './helpers/simulated-mesh.js';
 
 const PLUGIN = 0x7f01;
@@ -45,7 +45,7 @@ function rows(file: string): Record<string, string>[] {
   return lines.slice(1).map((l) => Object.fromEntries(l.split(',').map((v, i) => [cols[i], v])));
 }
 
-function setup(extra: Partial<SensorLogOptions> = {}, sensors = [{ address: 52, name: 'Hallway Bedroom' }]) {
+function setup(extra: Partial<SensorLogOptions> = {}, sensors: Sensor[] = [{ address: 52, name: 'Hallway Bedroom' }]) {
   const mesh = new SimulatedMesh();
   const warnings: string[] = [];
   const debugs: string[] = [];
@@ -200,6 +200,19 @@ test('sensor log: what other nodes say is logged once, replies to the plugin and
   const all = rows(file);
   assert.deepEqual(all.map((r) => [r.event, r.level, r.why]), [['level', '17', 'heard'], ['level', '12', 'heard'], ['on', '', ''], ['limits', '', 'heard']]);
   assert.equal(all[3].high, '30', 'the threshold heard is the one in force');
+});
+
+test("sensor log: a companion's on/off isn't logged (it isn't the light's); its motion still is", async () => {
+  const { mesh, sl, file } = setup({}, [{ address: 52, name: 'Light Switch' }, { address: 53, name: 'Companion', companion: true }]);
+  mesh.addSwitch(52);
+  mesh.addSwitch(53);
+  mesh.from(52, EVERYONE, ONOFF(false));
+  mesh.from(53, EVERYONE, ONOFF(true)); // a companion saying "on" while the light is off
+  mesh.from(53, EVERYONE, MOTION(true));
+  await wait(30);
+  sl.stop();
+  const all = rows(file).filter((r) => r.event !== 'level' && r.event !== 'limits');
+  assert.deepEqual(all.map((r) => [r.switch, r.event]), [['Light Switch', 'off'], ['Companion', 'motion']]);
 });
 
 test('sensor log: the file is private and capped: past the limit it becomes the one older copy, with a fresh header', async () => {

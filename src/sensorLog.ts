@@ -3,7 +3,8 @@
 //
 //   time,switch,address,event,level,low,high,signal,why
 //
-// - event: motion, cleared, on, off (what the switch announced), level (a reading of its motion
+// - event: motion, cleared, on, off (what the switch announced about its light; a companion's on/off
+//   isn't logged), level (a reading of its motion
 //   level), limits (its thresholds for no motion and for motion, low and high, when first read or changed).
 // - low, high: the thresholds last read, on every row, so a level is read against the limits in force.
 // - why: for a level, what asked for it: "motion" (a reading right after the sensor reported
@@ -36,6 +37,8 @@ export const HEADER = 'time,switch,address,event,level,low,high,signal,why';
 export interface Sensor {
   address: number;
   name: string;
+  /** A companion switch (no light of its own): its on/off isn't the light's, so it isn't logged. */
+  companion?: boolean;
 }
 
 export interface SensorLogOptions {
@@ -180,8 +183,9 @@ export class SensorLog {
     const s = e.status;
     if (!s) return;
     if (s.kind === 'onoff') {
-      // A reply to the plugin's own read is a state, not an event.
-      if (!ours) this.heard(st, s.on ? 'on' : 'off', e.rssi);
+      // A reply to the plugin's own read is a state, not an event. A companion's on/off isn't the light's (it says
+      // "on" now and then while the light is off), so only the switch with the light has these rows.
+      if (!ours && !st.sensor.companion) this.heard(st, s.on ? 'on' : 'off', e.rssi);
     } else if (s.kind === 'property') {
       if (s.property === PROP_MOTION_DETECTED && !ours) {
         const detected = s.value !== 0;
