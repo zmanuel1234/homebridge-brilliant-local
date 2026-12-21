@@ -26,16 +26,16 @@ Each of these is a function in the TypeScript that the engine calls (`src/rules/
 
 Thousands of random sequences of: time passing, the rules' tick, motion (from the light's sensors and others), switching on and off by hand, Home's slider, and a bad radio (answers to reads lost). After every step, everything the engine sent must keep these:
 
-4. A switch-off never comes before the quiet time, since the last motion and since the light came on. (An "off" followed by "on" within 3 seconds is taken as a false report from the mesh, as the engine is meant to: the light counts as on all along.)
-5. A light switched on by hand isn't switched off, unless the rule is a vacancy rule or says to.
-6. "On only" never switches off; vacancy never switches on.
-7. After a switch-off by hand, motion doesn't switch the light on again before the stay-off time (or the quiet time). Only checked while the radio is good: the rules ask twice before believing an "off" answer to their own question, and if the second answer is lost they keep believing the light is on, on purpose.
-8. A rule in test mode sends nothing, and a light is only switched on by motion from its own sensors.
+- A switch-off never comes before the quiet time, since the last motion and since the light came on. (An "off" followed by "on" within 3 seconds is taken as a false report from the mesh, as the engine is meant to: the light counts as on all along.)
+- A light switched on by hand isn't switched off, unless the rule is a vacancy rule or says to.
+- "On only" never switches off; vacancy never switches on.
+- After a switch-off by hand, motion doesn't switch the light on again before the stay-off time (or the quiet time). Only checked while the radio is good: the rules ask twice before believing an "off" answer to their own question, and if the second answer is lost they keep believing the light is on, on purpose.
+- A rule in test mode sends nothing, and a light is only switched on by motion from its own sensors.
 - **Dimming before off** (drawn at random): never before the quiet time, only to the dim level, only on a light the rules may switch off; back to its level only on motion; off only after the dim time.
 - **The line that fits** (lines drawn at random: clock windows over midnight or not, sunset to sunrise, sunrise to sunset, every day, with days of the week or without): at any time and day, motion switches the light on at the level of the first line that lists the sensor and fits, worked out in the test from when each window's run started, not with the engine's own functions.
-9. to 12. **Gradual change**: the curve, for every scale and easing, stays between the two levels, moves one way and ends on the new level; on the engine, with steps failing on the radio, every step sent is between the two levels, moves toward the new one, is no bigger than the largest step (but the last), and the light ends on the new level.
-13. A level chosen with Home's slider is never overwritten by a gradual change.
-14. A light switched on by hand gets the level of the line that fits the time, or the fallback level, and is left as it came on when Home's slider chose the level.
+- **Gradual change**: the curve, for every scale and easing, stays between the two levels, moves one way and ends on the new level; on the engine, with steps failing on the radio, every step sent is between the two levels, moves toward the new one, is no bigger than the largest step (but the last), and the light ends on the new level.
+- A level chosen with Home's slider is never overwritten by a gradual change.
+- A light switched on by hand gets the level of the line that fits the time, or the fallback level, and is left as it came on when Home's slider chose the level.
 
 ## What is tested to happen, on time (fast-check)
 
@@ -51,7 +51,7 @@ The property tests above check the engine never does what it mustn't. `test/rule
 
 Deliberate mistakes put into the engine's use of the proved functions (passing the wrong time, flag or state to them, sending the wrong command or level, skipping the question to the light) are each caught by one of these tests.
 
-
+## What is not proved
 
 - The Lean proofs are about **models** of the TypeScript functions, written again in Lean with whole minutes, milliseconds and percent. The vectors (9,799 cases) check every one of them gives the same answers as its TypeScript function, and `proofs/check.sh` checks the vectors still come from the proofs, so a change on either side that the other doesn't follow fails a check. That the engine calls these functions at the right moments, with the right state, is what the property and liveness tests check (by trying deliberate mistakes, not by proof).
 - The sunset to sunrise proof assumes sunset after noon and sunrise before noon. In a polar night (dark all day) a day still runs from noon to noon.

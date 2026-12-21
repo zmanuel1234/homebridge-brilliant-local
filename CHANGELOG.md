@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.2 - 2026-12-21
+
+Motion rules proved and tested more thoroughly, a fix for sunset to sunrise lines limited to days, and clearer firmware notes. Installing the agents again is optional.
+
+- **Fixed: a sunset to sunrise line limited to days stopped at midnight.** Its night now counts for the evening it began, as a clock window passing midnight already did: a Saturday-only sunset to sunrise line still applies at 02:00 on Sunday (and a Saturday morning before sunrise belongs to Friday's night). On the Rules tab, the red note for days on a sunrise or sunset line is gone (days on a sunset to sunrise line get a grey note saying how they count), and such a line is no longer marked "never used" below an earlier line on the same days.
+- **Gradual change: the last step keeps trying for 2 minutes** after the change ends (was 30 seconds), so a step lost on the radio or a busy Pi no longer leaves a light one step short of the new level. The same 2 minutes apply where a change is left alone (a level chosen in Home, or changed at the wall), and a light switched on by hand at the old level within 2 minutes after a change still follows it to the new level.
+- **Motion rules checked:** the decisions to switch on, wait, dim and switch off, the first line that fits, and each gradual-change step are proved in Lean (`proofs/`), and `npm test` checks the code gives the same answers (9,799 cases). Property and liveness tests run the real rules through thousands of random sequences of motion, switching by hand, Home's slider and lost radio answers. No change in behaviour beyond the two fixes above.
+- **Details tab, Firmware:** a part whose firmware differs from the panel's target is no longer said to have a newer firmware "waiting and not installed": a panel may report its default target even for a part it doesn't update. The block now says "the panel's default target is …", and gives the result of the part's last update in words when the panel reports one (worked, failed, rolled back, could not roll back, unrecoverable).
+- **Agent:** a refusal the plugin acts on now carries a code, so the plugin no longer depends on the agent's wording. Older agents still work.
+- **Fixed:** the Settings tab's panel settings say to install the agent again when a panel's agent is too old for a setting (the refusal was shown as it came).
+- **Level log:** a companion switch's on/off is no longer logged; it doesn't follow the light (one said "on" about every 10 minutes while the light was off). The switch with the light still logs its on/off, and companions still log their motion and levels. The rules never used these rows.
+- New dev dependency: fast-check (tests only; nothing changes in what is installed on the Pi).
+
 ## 0.5.2-beta.4 - 2026-12-21
 
 - **Details tab, Firmware:** a part whose firmware differs from the panel's target is no longer said to have "a newer firmware … waiting and not installed". A panel reports its default target even for a part its software doesn't update: a probe of one panel found its faceplate skipped on purpose at every start ("not supported" for that panel's hardware), and its update status 0 (nothing recorded), so the target it reports is probably only the panel's default. The block now says "the panel's default target is …" and that the panel may not update the part, and gives the result of a part's last update in words when the panel reports one (worked, failed, rolled back, could not roll back, unrecoverable). Read from the panel's own values only, never its logs.
