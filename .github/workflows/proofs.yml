@@ -55,6 +55,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts --no-fund --no-audit
-      - run: node --import tsx --test test/rules-properties.test.ts test/proofs-vectors.test.ts
+      - run: node --import tsx --test test/rules-properties.test.ts test/rules-liveness.test.ts test/proofs-vectors.test.ts
         env:
           PROPERTY_RUNS: '20000'

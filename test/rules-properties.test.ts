@@ -23,6 +23,8 @@ interface Cmd {
   level?: number;
   /** The event (its index in the sequence) during which it was sent. */
   event: number;
+  /** Whether the light was on just before (an "on" to a light that is on changes its level: dimming, or back from it). */
+  wasOn: boolean;
 }
 
 /** A fake house: lights that do what they are told, a clock that starts on a Sunday at midnight, and a log of commands. */
@@ -51,7 +53,7 @@ class World {
       await new Promise<void>((r) => setImmediate(r));
       this.rules?.onLightState(light, on);
     };
-    const send = (light: number, kind: Cmd['kind'], level?: number) => this.cmds.push({ at: this.t, light, kind, level, event: this.event });
+    const send = (light: number, kind: Cmd['kind'], level?: number) => this.cmds.push({ at: this.t, light, kind, level, event: this.event, wasOn: this.on.get(light) === true });
     this.env = {
       now: () => this.t,
       localMinutes: (ms) => Math.floor(ms / MIN) % 1440,
@@ -173,11 +175,12 @@ test('properties: switching on and off keeps its promises in any order of events
       fc.constantFrom<LightMode>('auto', 'vacancy', 'onOnly'),
       fc.boolean(),
       fc.option(fc.integer({ min: 30, max: 400 }), { nil: undefined }),
+      fc.option(fc.record({ percent: fc.integer({ min: 1, max: 90 }), seconds: fc.constantFrom(5, 30, 60) }), { nil: undefined }),
       fc.array(eventArb([1, 2, 3], [10, 11, 20, 99]), { minLength: 1, maxLength: 60 }),
-      async (mode, offAfterManual, stayOffSeconds, events) => {
+      async (mode, offAfterManual, stayOffSeconds, dim, events) => {
         const world = new World();
         const rules = new MotionRules(world.env, [
-          ruleFor(1, [10, 11], { mode, offAfterManual, stayOffSeconds }),
+          ruleFor(1, [10, 11], { mode, offAfterManual, stayOffSeconds, dim }),
           ruleFor(2, [20]),
           ruleFor(3, [10], { preview: true }),
         ], { retryPausesMs: [], echoMs: 15 * SEC });
@@ -191,6 +194,8 @@ test('properties: switching on and off keeps its promises in any order of events
         const cameOn = new Map<number, number>([[1, -Infinity], [2, -Infinity]]);
         const handOffAt = new Map<number, number>([[1, -Infinity], [2, -Infinity]]);
         const byHand = new Map<number, boolean>([[1, false], [2, false]]); // on, and switched on by hand since the rules last did
+        let dimmedAt: number | null = null; // light 1, dimmed by the rules before going off
+        let dimmedBeforeOff: number | null = null; // as it was before a switch-off by hand (put back if that was a false report)
         let sent = 0;
         // Promise 7 needs the engine to hear the switch-off by hand: its first "off" answer to its own read is checked by
         // asking again, and on a bad radio that answer can be lost (then it keeps believing the light is on, by design).
@@ -214,11 +219,15 @@ test('properties: switching on and off keeps its promises in any order of events
             if (!flicker) {
               byHand.set(ev.light, true);
               cameOn.set(ev.light, now);
-            }
+            } else if (ev.light === 1) dimmedAt = dimmedBeforeOff;
           }
           if (ev.kind === 'handOff' && (ev.light === 1 || ev.light === 2)) {
             handOffAt.set(ev.light, now);
             byHand.set(ev.light, false);
+            if (ev.light === 1) {
+              dimmedBeforeOff = dimmedAt;
+              dimmedAt = null;
+            }
           }
           for (const c of world.cmds.slice(sent)) {
             const what = `${c.kind} ${c.light} at ${c.at} (event ${c.event}: ${JSON.stringify(events[c.event])})`;
@@ -233,6 +242,28 @@ test('properties: switching on and off keeps its promises in any order of events
               assert.ok(c.at - cameOn.get(c.light)! >= HOLD * SEC, `off before the quiet time after it came on: ${what}`);
               // 5: a light switched on by hand is left on, unless vacancy or "also when on by hand".
               if (byHand.get(c.light)) assert.ok(rule.mode === 'vacancy' || rule.offAfterManual, `switched off a light on by hand: ${what}`);
+            }
+            if (c.kind === 'on' && c.wasOn) {
+              // A level change by the rules on a light that is on: dimming before off, or back from it (light 1 only).
+              assert.equal(c.light, 1, `a level change without dimming: ${what}`);
+              assert.ok(dim !== undefined, `a level change without dimming: ${what}`);
+              if (dimmedAt === null) {
+                // Dimming: like a switch-off, never before the quiet time, and only to a lower level.
+                assert.equal(c.level, dim.percent, `dimmed to ${c.level}, not ${dim.percent}: ${what}`);
+                assert.ok(c.at - lastMotion.get(1)! >= HOLD * SEC && c.at - cameOn.get(1)! >= HOLD * SEC, `dimmed before the quiet time: ${what}`);
+                if (byHand.get(1)) assert.ok(rule.mode === 'vacancy' || rule.offAfterManual, `dimmed a light on by hand: ${what}`);
+                assert.notEqual(rule.mode, 'onOnly', `on only dimmed: ${what}`);
+                dimmedAt = c.at;
+              } else {
+                // Back from dimming: only because someone moved within the quiet time.
+                assert.ok(c.at - lastMotion.get(1)! < HOLD * SEC, `back from dimming without motion: ${what}`);
+                dimmedAt = null;
+              }
+              continue;
+            }
+            if (c.kind === 'off' && c.light === 1 && dimmedAt !== null) {
+              // Off after dimming: only once it has been dimmed for the dim time.
+              assert.ok(c.at - dimmedAt >= dim!.seconds * SEC, `off ${(c.at - dimmedAt) / SEC} s after dimming, not ${dim!.seconds}: ${what}`);
             }
             if (c.kind === 'on') {
               // 6: a vacancy rule never switches on.
@@ -250,6 +281,7 @@ test('properties: switching on and off keeps its promises in any order of events
               cameOn.set(c.light, c.at);
             }
             if (c.kind === 'off') byHand.set(c.light, false);
+            if (c.light === 1 && (c.kind === 'off' || (c.kind === 'on' && !c.wasOn))) dimmedAt = null;
             assert.notEqual(c.kind, 'set', `a level was set without a gradual change or hand-on level: ${what}`);
           }
           sent = world.cmds.length;
@@ -393,6 +425,88 @@ test('properties: a hand switch-on gets the level of the line that fits now, or 
         if (slider || target === null || Math.abs(cameAt - target) <= 2) assert.deepEqual(sets, [], 'left as it came on');
         else assert.deepEqual(sets.map((c) => c.level), [target], `at ${minute} min, came on at ${cameAt}`);
         assert.ok(world.cmds.every((c) => c.kind === 'set'), 'nothing but the level');
+      },
+    ),
+    { numRuns: RUNS },
+  );
+});
+
+/**
+ * 3 and the days of the week, on the engine: whatever the time and day, motion switches the light on at the level of the
+ * first line that lists the sensor and fits, worked out here from the moment each window's run started (not with the
+ * engine's own functions): clock windows over midnight, sunset to sunrise (dark 18:00 to 06:00 here), sunrise to
+ * sunset, days of the week, and a line for every day.
+ */
+test('properties: motion switches a light on at the level of the first line that fits the time and day', async () => {
+  const DAY = 1440 * MIN;
+  type When = { kind: 'clock'; from: number; to: number } | { kind: 'sun' } | { kind: 'day' } | { kind: 'always' };
+  const whenArb: fc.Arbitrary<When> = fc.oneof(
+    fc.record({ kind: fc.constant('clock' as const), from: fc.integer({ min: 0, max: 47 }), to: fc.integer({ min: 0, max: 47 }) })
+      .filter((w) => w.from !== w.to)
+      .map((w) => ({ kind: 'clock' as const, from: w.from * 30, to: w.to * 30 })),
+    fc.constant<When>({ kind: 'sun' }),
+    fc.constant<When>({ kind: 'day' }),
+    fc.constant<When>({ kind: 'always' }),
+  );
+  const lineArb = fc.record({
+    when: whenArb,
+    days: fc.option(fc.uniqueArray(fc.integer({ min: 0, max: 6 }), { minLength: 1, maxLength: 6 }), { nil: undefined }),
+    sensors: fc.subarray([10, 11], { minLength: 1 }),
+    brightness: fc.integer({ min: 1, max: 100 }),
+  });
+  const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  /** Whether a line applies at absolute time t: a run of its window, started today or yesterday, holds t and started on one of its days. */
+  const applies = (l: { when: When; days?: number[] }, t: number): boolean => {
+    const dayStart = Math.floor(t / DAY) * DAY;
+    const runs: Array<[number, number]> = [];
+    for (const d of [dayStart - DAY, dayStart]) {
+      const w = l.when;
+      if (w.kind === 'always') runs.push([d, d + DAY]);
+      else if (w.kind === 'day') runs.push([d + 6 * 60 * MIN, d + 18 * 60 * MIN]);
+      else if (w.kind === 'sun') runs.push([d + 18 * 60 * MIN, d + DAY + 6 * 60 * MIN]);
+      else runs.push([d + w.from * MIN, d + (w.to > w.from ? w.to : w.to + 1440) * MIN]);
+    }
+    return runs.some(([a, b]) => a <= t && t < b && (l.days === undefined || l.days.includes(Math.floor(a / DAY) % 7)));
+  };
+  await fc.assert(
+    fc.asyncProperty(
+      fc.array(lineArb, { minLength: 1, maxLength: 5 }),
+      fc.array(fc.record({ wait: fc.integer({ min: 1, max: 3 * DAY }), sensor: fc.constantFrom(10, 11), edge: fc.boolean() }), { minLength: 1, maxLength: 12 }),
+      async (lines, steps) => {
+        const world = new World();
+        const profiles: Profile[] = lines.map((l, i) => ({
+          name: `line ${i + 1}`,
+          sensors: l.sensors,
+          brightness: l.brightness,
+          days: l.days,
+          when: l.when.kind === 'clock' ? { kind: 'clock', from: hhmm(l.when.from), to: hhmm(l.when.to) } : l.when,
+        }));
+        const rules = new MotionRules(world.env, [ruleFor(1, [10, 11], { profiles, holdSeconds: 60 })], { retryPausesMs: [] });
+        world.rules = rules;
+        world.on.set(1, false);
+        rules.onLightState(1, false);
+        for (const step of steps) {
+          world.t += step.wait;
+          if (world.on.get(1) === true) {
+            // Switched off by the rules first (quiet time long over), so motion can switch it on again.
+            world.t += 61 * SEC;
+            rules.tick();
+            await flush();
+            rules.tick();
+            await flush();
+          }
+          // Half the time, exactly on a half hour, where the windows start and end.
+          if (step.edge) world.t = Math.ceil(world.t / (30 * MIN)) * 30 * MIN;
+          assert.equal(world.on.get(1), false, 'off before the motion');
+          const sent = world.cmds.length;
+          rules.onMotion(step.sensor);
+          await flush();
+          const fit = lines.find((l) => l.sensors.includes(step.sensor) && applies(l, world.t));
+          const got = world.cmds.slice(sent).filter((c) => c.kind === 'on');
+          const at = `day ${Math.floor(world.t / DAY) % 7} ${hhmm(Math.floor(world.t / MIN) % 1440)}, sensor ${step.sensor}`;
+          if (fit === undefined) assert.deepEqual(got, [], `no line fits at ${at}`);
+          else assert.deepEqual(got.map((c) => c.level), [fit.brightness], `at ${at}`);
+        }
       },
     ),
     { numRuns: RUNS },

@@ -2,7 +2,7 @@
 # Motion rules: proofs
 
 Lean models of the pure parts of the motion rules (`src/rules/windows.ts`, `src/rules/curve.ts`,
-the decisions in `src/rules/engine.ts`), with proofs that hold for every input. Checked by
+`src/rules/decide.ts`), with proofs that hold for every input. Checked by
 `proofs/check.sh`; `Vectors.lean` prints the models' answers on a grid, and `npm test`
 (`test/proofs-vectors.test.ts`) checks the TypeScript gives the same ones.
 
@@ -12,6 +12,8 @@ random sequences of events instead (`test/rules-properties.test.ts`): see proofs
 Times are whole minutes (`Nat`); a moment is minutes since a Sunday 00:00, so its day of the week
 is `(t / 1440) % 7` (0 Sunday) and its minute of the day `t % 1440`.
 -/
+
+set_option linter.unusedSimpArgs false
 
 namespace Rules
 
@@ -193,40 +195,143 @@ theorem clampLevel_keeps (x : Int) (h1 : 1 ≤ x) (h2 : x ≤ 100) : clampLevel 
   repeat' split
   all_goals omega
 
-/-! ## Switching off: what the engine is tested against -/
+/-! ## Switching on and off (`src/rules/decide.ts`)
+
+Times are milliseconds (`Int`, as the engine's numbers); `none` is the engine's `null`. -/
 
 inductive Mode | auto | vacancy | onOnly
-  deriving DecidableEq
+  deriving DecidableEq, Repr
 
 inductive Origin | rule | manual | unknown
-  deriving DecidableEq
+  deriving DecidableEq, Repr
 
-/-- When the rules may switch a light off (`tick`): the light is on, the rule isn't "on only",
-the rules switched it on (or it is a vacancy rule, or "also switch off when on by hand" is set),
-and the quiet time has passed since the last motion and since the light came on. -/
-def mayOff (mode : Mode) (origin : Origin) (offAfterManual : Bool)
-    (now lastMotion onSince hold : Nat) : Bool :=
-  decide (mode ≠ Mode.onOnly) &&
-  (decide (origin = Origin.rule) || decide (mode = Mode.vacancy) || offAfterManual) &&
-  decide (now ≥ max lastMotion onSince + hold)
+/-- `mayTurnOff`: the rules switched it on, or it is a vacancy rule, or "also when on by hand". -/
+def mayTurnOff (mode : Mode) (origin : Origin) (oam : Bool) : Bool :=
+  decide (origin = Origin.rule) || decide (mode = Mode.vacancy) || oam
 
-/-- Never early: a switch-off comes at least the quiet time after the last motion and after the
-light came on. -/
-theorem off_never_early (mode : Mode) (origin : Origin) (oam : Bool) (now lm os hold : Nat)
-    (h : mayOff mode origin oam now lm os hold = true) : now ≥ lm + hold ∧ now ≥ os + hold := by
-  simp only [mayOff, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
-  omega
+/-- `blockOver`: the wait after a switch-off by someone else is over. -/
+def blockOver (fixed : Option Int) (blockedAt lastMotion hold now : Int) : Bool :=
+  match fixed with
+  | some f => decide (now - blockedAt ≥ f)
+  | none => decide (now - max lastMotion blockedAt ≥ hold)
 
-/-- A light switched on by hand stays on, unless the rule is a vacancy rule or says to switch it
-off too. -/
-theorem off_hand_left_alone (mode : Mode) (oam : Bool) (now lm os hold : Nat)
-    (hm : mode ≠ Mode.vacancy) (ho : oam = false) :
-    mayOff mode Origin.manual oam now lm os hold = false := by
-  cases mode <;> simp_all [mayOff]
+inductive OffStep | none | undim | offAfterDim | due
+  deriving DecidableEq, Repr
+
+/-- `offStep`: what the rules' look does about switching a light off. -/
+def offStep (on : Option Bool) (busy : Bool) (now retryAt : Int) (mode : Mode) (origin : Origin)
+    (oam : Bool) (lastMotion onSince hold : Int) (dimmedAt : Option Int) (dimMs : Int) : OffStep :=
+  if on ≠ some true ∨ busy = true ∨ now < retryAt ∨ mode = Mode.onOnly then OffStep.none
+  else if mayTurnOff mode origin oam = false then OffStep.none
+  else match dimmedAt with
+    | some d =>
+      if now - max lastMotion onSince < hold then OffStep.undim
+      else if now - d ≥ dimMs then OffStep.offAfterDim else OffStep.none
+    | none => if now - max lastMotion onSince ≥ hold then OffStep.due else OffStep.none
+
+/-- `dueStep`: dim first only if the dim level is below the light's level. -/
+def dueStep (dimPercent level : Option Int) : Bool :=  -- true: dim, false: off
+  match dimPercent, level with
+  | some d, some l => decide (d < l)
+  | _, _ => false
+
+inductive OnStep | go | vacancy | alreadyOn | unknown | blocked | busy | retry
+  deriving DecidableEq, Repr
+
+/-- `onStep`: whether motion may switch the light on, or why not. -/
+def onStep (mode : Mode) (on : Option Bool) (blocked busy : Bool) (now retryAt : Int) : OnStep :=
+  if mode = Mode.vacancy then OnStep.vacancy
+  else if on = some true then OnStep.alreadyOn
+  else if on ≠ some false then OnStep.unknown
+  else if blocked = true then OnStep.blocked
+  else if busy = true then OnStep.busy
+  else if now < retryAt then OnStep.retry
+  else OnStep.go
+
+/-- Never early: the rules only switch off (or dim before off) once the quiet time has passed
+since the last motion and since the light came on, and only a light they may switch off. -/
+theorem off_never_early (on : Option Bool) (busy : Bool) (now retryAt : Int) (mode : Mode)
+    (origin : Origin) (oam : Bool) (lm os hold : Int) (dim : Option Int) (dimMs : Int)
+    (h : offStep on busy now retryAt mode origin oam lm os hold dim dimMs = OffStep.due ∨
+         offStep on busy now retryAt mode origin oam lm os hold dim dimMs = OffStep.offAfterDim) :
+    now ≥ lm + hold ∧ now ≥ os + hold ∧ on = some true ∧ busy = false ∧ now ≥ retryAt ∧
+    mode ≠ Mode.onOnly ∧ mayTurnOff mode origin oam = true := by
+  simp only [offStep] at h
+  split at h
+  · simp at h
+  · split at h
+    · simp at h
+    · rename_i h1 h2
+      have hm : mayTurnOff mode origin oam = true := by simpa using h2
+      split at h <;> (repeat' split at h) <;> simp at h <;>
+        refine ⟨by omega, by omega, ?_, ?_, ?_, ?_, hm⟩ <;>
+        (try simp_all) <;> (try omega) <;> (try (cases busy <;> simp_all))
+
+/-- After dimming, the light goes off only once it has been dimmed for the dim time. -/
+theorem off_after_dim_waits (on : Option Bool) (busy : Bool) (now retryAt : Int) (mode : Mode)
+    (origin : Origin) (oam : Bool) (lm os hold : Int) (dim : Option Int) (dimMs : Int)
+    (h : offStep on busy now retryAt mode origin oam lm os hold dim dimMs = OffStep.offAfterDim) :
+    ∃ d, dim = some d ∧ now ≥ d + dimMs := by
+  simp only [offStep] at h
+  repeat' split at h
+  all_goals simp_all
+  all_goals omega
+
+/-- Motion while dimmed brings it back, and only motion (within the quiet time) does. -/
+theorem undim_only_on_motion (on : Option Bool) (busy : Bool) (now retryAt : Int) (mode : Mode)
+    (origin : Origin) (oam : Bool) (lm os hold : Int) (dim : Option Int) (dimMs : Int)
+    (h : offStep on busy now retryAt mode origin oam lm os hold dim dimMs = OffStep.undim) :
+    dim.isSome ∧ now - max lm os < hold := by
+  simp only [offStep] at h
+  repeat' split at h
+  all_goals simp_all
+
+/-- A light switched on by hand is left on, unless the rule is a vacancy rule or says to switch
+it off too. -/
+theorem off_hand_left_alone (on : Option Bool) (busy : Bool) (now retryAt : Int) (mode : Mode)
+    (lm os hold : Int) (dim : Option Int) (dimMs : Int) (hm : mode ≠ Mode.vacancy) :
+    offStep on busy now retryAt mode Origin.manual false lm os hold dim dimMs = OffStep.none := by
+  simp only [offStep, mayTurnOff]
+  cases mode <;> simp_all
 
 /-- "On only" never switches off. -/
-theorem off_onOnly (origin : Origin) (oam : Bool) (now lm os hold : Nat) :
-    mayOff Mode.onOnly origin oam now lm os hold = false := by
-  simp [mayOff]
+theorem off_onOnly (on : Option Bool) (busy : Bool) (now retryAt : Int) (origin : Origin)
+    (oam : Bool) (lm os hold : Int) (dim : Option Int) (dimMs : Int) :
+    offStep on busy now retryAt Mode.onOnly origin oam lm os hold dim dimMs = OffStep.none := by
+  simp [offStep]
+
+/-- Dimming before off never brightens a light: it dims only to a level below the one it has. -/
+theorem dim_lowers (d l : Option Int) (h : dueStep d l = true) :
+    ∃ dv lv, d = some dv ∧ l = some lv ∧ dv < lv := by
+  match d, l with
+  | some dv, some lv => simp [dueStep] at h; exact ⟨dv, lv, rfl, rfl, h⟩
+  | none, _ => simp [dueStep] at h
+  | some _, none => simp [dueStep] at h
+
+/-- The wait after a switch-off by someone else ends only after the stay-off time, or (without
+one) after the quiet time since that switch-off and since the last motion. -/
+theorem block_waits (fixed : Option Int) (ba lm hold now : Int)
+    (h : blockOver fixed ba lm hold now = true) :
+    (∃ f, fixed = some f ∧ now ≥ ba + f) ∨ (fixed = none ∧ now ≥ ba + hold ∧ now ≥ lm + hold) := by
+  match fixed with
+  | some f => simp [blockOver] at h; left; exact ⟨f, rfl, by omega⟩
+  | none => simp [blockOver] at h; right; exact ⟨rfl, by omega, by omega⟩
+
+/-- Motion switches a light on exactly when: not a vacancy rule, the light is known to be off,
+not waiting after a switch-off by someone else, not being switched, not waiting to retry. -/
+theorem on_go_iff (mode : Mode) (on : Option Bool) (blocked busy : Bool) (now retryAt : Int) :
+    onStep mode on blocked busy now retryAt = OnStep.go ↔
+    (mode ≠ Mode.vacancy ∧ on = some false ∧ blocked = false ∧ busy = false ∧ now ≥ retryAt) := by
+  simp only [onStep]
+  constructor
+  · intro h
+    repeat' split at h
+    all_goals simp_all
+    all_goals (try omega)
+    all_goals (rename_i h1 _ _ _ _ _; cases on <;> simp_all)
+  · rintro ⟨h1, h2, h3, h4, h5⟩
+    subst h2
+    simp [h1, h3, h4]
+    omega
 
 end Rules
