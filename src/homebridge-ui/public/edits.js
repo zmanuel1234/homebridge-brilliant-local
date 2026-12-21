@@ -543,6 +543,7 @@
       var qw = q.when || 'always';
       var pw = p.when || 'always';
       if (pw === 'clock' && clockMinutes(p.from) > clockMinutes(p.to) && qd.length > 0) continue; // the days of a window over midnight move to the day it started
+      if (pw === 'sun' && qw !== 'sun' && qd.length > 0) continue; // so do a sunset to sunrise line's (its small hours count for the evening before)
       var covers = qw === 'always' || (qw === pw && (qw !== 'clock' || (q.from === p.from && q.to === p.to) || clockHolds(q, p)));
       if (covers && mine.length > 0 && mine.every(function (n) { return theirs.indexOf(n) >= 0; })) return k;
     }
@@ -583,7 +584,7 @@
         else out.push({ level: 'info', text: 'Carries over midnight: ' + span + '.' + (days.length ? ' Its days count for the day it started.' : '') });
       }
     }
-    if ((when === 'sun' || when === 'day') && days.length > 0) out.push({ level: 'warn', text: 'Days with a sunrise or sunset window count the calendar day it is now: after midnight the new day applies, so the early hours of a day that is not ticked are not covered.' });
+    if (when === 'sun' && days.length > 0) out.push({ level: 'info', text: 'Its days count for the evening a night starts: the hours after midnight, until sunrise, belong to the day before.' });
     if (list(p.sensors).length === 0) out.push({ level: 'warn', text: 'No sensor is chosen, so the plugin leaves this line out: it never switches the light.' });
     var cover = shadowedBy(config, i, j);
     if (cover >= 0) out.push({ level: 'warn', text: 'This line is never used: line ' + (cover + 1) + ' above already covers these sensors at these times.' });

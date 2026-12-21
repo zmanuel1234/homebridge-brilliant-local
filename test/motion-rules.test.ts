@@ -779,9 +779,11 @@ test('rules: a profile can be limited to days of the week; a window past midnigh
   advance(f, 301 * SEC);
   day = 0; // Sunday, 01:00: the Saturday-night window is still running
   f.clock.minutes = 60;
+  rules.tick(); // the quiet time after the switch-off by hand is over
+  const sent = f.commands.length;
   rules.onMotion(10);
   await flush();
-  assert.equal(f.commands.at(-1), 'on 1 20', 'after midnight still counts for Saturday');
+  assert.deepEqual(f.commands.slice(sent), ['on 1 20'], 'after midnight still counts for Saturday');
   rules.onLightState(1, true);
   rules.onLightState(1, false);
   advance(f, 301 * SEC);
@@ -791,6 +793,76 @@ test('rules: a profile can be limited to days of the week; a window past midnigh
   rules.onMotion(10);
   await flush();
   assert.equal(f.commands.at(-1), 'on 1 80', 'Sunday night falls to the next profile');
+});
+
+test('rules: a sunset to sunrise line limited to days counts its small hours for the evening it started', async () => {
+  const f = fake();
+  let day = 6; // Saturday
+  f.env.localDay = () => day;
+  const satNight: Profile = { name: 'Saturday night', sensors: [10], when: { kind: 'sun' }, brightness: 20, days: [6] };
+  const rules = new MotionRules(f.env, [rule({ profiles: [satNight, { ...always, brightness: 80 }] })]);
+  rules.onLightState(1, false);
+  f.clock.dark = true;
+  f.clock.minutes = 21 * 60; // Saturday 21:00
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 20', 'Saturday evening');
+  rules.onLightState(1, true);
+  rules.onLightState(1, false);
+  advance(f, 301 * SEC);
+  day = 0; // Sunday 02:00, still dark: the Saturday night
+  f.clock.minutes = 2 * 60;
+  rules.tick();
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 20', 'after midnight still counts for Saturday');
+  rules.onLightState(1, true);
+  rules.onLightState(1, false);
+  advance(f, 301 * SEC);
+  f.clock.minutes = 21 * 60; // Sunday evening: not a listed day
+  rules.tick();
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 80', 'Sunday night falls to the next line');
+  rules.onLightState(1, true);
+  rules.onLightState(1, false);
+  advance(f, 301 * SEC);
+  day = 6; // a Saturday morning before sunrise belongs to Friday night
+  f.clock.minutes = 5 * 60;
+  rules.tick();
+  rules.onMotion(10);
+  await flush();
+  assert.equal(f.commands.at(-1), 'on 1 80', 'Saturday 05:00 is Friday night');
+});
+
+test('rules: days on a sunset to sunrise line with the place unknown, and on a sunrise to sunset line, count the calendar day', async () => {
+  const f = fake();
+  let day = 0; // Sunday
+  f.env.localDay = () => day;
+  const sat = (kind: 'sun' | 'day'): Profile => ({ name: 'Saturday', sensors: [10], when: { kind }, brightness: 20, days: [6] });
+  for (const kind of ['sun', 'day'] as const) {
+    const rules = new MotionRules(f.env, [rule({ profiles: [sat(kind), { ...always, brightness: 80 }] })]);
+    rules.onLightState(1, false);
+    f.clock.dark = null; // place unknown: the window counts as always, and the day is the day it is
+    f.clock.minutes = 2 * 60;
+    day = 0;
+    const sent = f.commands.length;
+    rules.onMotion(10);
+    await flush();
+    assert.deepEqual(f.commands.slice(sent), ['on 1 80'], `${kind}: Sunday 02:00 is Sunday`);
+    rules.onLightState(1, true);
+    rules.stop();
+  }
+  // Sunrise to sunset in daylight on Saturday morning: Saturday.
+  const rules = new MotionRules(f.env, [rule({ profiles: [sat('day'), { ...always, brightness: 80 }] })]);
+  rules.onLightState(1, false);
+  f.clock.dark = false;
+  f.clock.minutes = 9 * 60;
+  day = 6;
+  const sent = f.commands.length;
+  rules.onMotion(10);
+  await flush();
+  assert.deepEqual(f.commands.slice(sent), ['on 1 20']);
 });
 
 test('rules: dim before off dims first, motion brings the light back, otherwise it goes off after the dim time', async () => {

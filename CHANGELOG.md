@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.2-beta.1 - 2026-12-21
+
+Proofs and property tests of the motion rules, and two fixes they found.
+
+- **Fixed: a sunset to sunrise line limited to days stopped at midnight.** Its night now counts for the evening it began, as a clock window passing midnight already did: a Saturday-only sunset to sunrise line still applies at 02:00 on Sunday (and a Saturday morning before sunrise belongs to Friday's night). The red note the Rules tab showed for days on a sunrise or sunset line is gone; days on a sunset to sunrise line get a grey note saying how they count.
+- **Gradual change: the last step keeps trying for 2 minutes** after the change ends (was 30 seconds). A last step that failed on the radio twice, or a Pi busy for half a minute at that moment, could leave a light one step short of the new line's level until it was next switched on. The same 2 minutes now also apply where a change is left alone (a level chosen in Home, or changed at the wall), and a light switched on by hand at the old line's level within 2 minutes after a change still follows it to the new level.
+- **Rules tab:** a sunset to sunrise line with days is no longer marked "never used" below an earlier line on the same days (its small hours now belong to the day before, so it is used).
+- **Proofs** (`proofs/`, see `proofs/README.md`): Lean proofs that clock windows and days of the week count the right minutes and days (across midnight too), that the first line that fits is the one used, and that a gradual-change step never overshoots, never exceeds the largest step and never drops a light to 0. `npm test` checks the TypeScript gives the same answers as the proved models (1,782 cases); a new Proofs workflow checks the proofs with Lean.
+- **Property tests** (`test/rules-properties.test.ts`, fast-check): the real engine runs thousands of random sequences of motion, switching by hand, Home's slider and lost radio answers, and must keep its promises after every step: never switched off before the quiet time, a light on by hand left alone, a light switched off by hand not switched back on too soon, test mode sends nothing, gradual changes stay between the two levels and land on the new one, a level chosen in Home is never overwritten, and a hand switch-on gets the level of the line that fits.
+- New dev dependency: fast-check (tests only; nothing changes in what is installed on the Pi).
+
 ## 0.5.1 - 2026-12-20
 
 - A rule in test mode is called "test mode" everywhere it shows, as on the Rules tab's switch: the start-up log line ("Hallway (test mode)"), the log line for each decision ("Motion rules (test mode): … would switch on at 100 %"), the Recent motion list, the rule's activity notes and the rule card's short messages said "preview". Wording only: the setting is still `preview` in the config, and nothing changes for existing rules.

@@ -1,0 +1,60 @@
+# This repository only: the Lean proofs of the motion rules (proofs/, see proofs/README.md) and the property tests
+# of the rules engine with many more random runs than `npm test` does. Lean is the official release for the version
+# in proofs/rules/lean-toolchain, checked against the SHA-256 in proofs/rules/lean-release.sha256.
+name: Proofs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'   # Mondays
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lean:
+    name: Lean proofs of the motion rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1       # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lean (official release, checked)
+        run: |
+          version=$(sed 's/.*:v//' proofs/rules/lean-toolchain)
+          file="lean-${version}-linux.tar.zst"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$file" "https://github.com/leanprover/lean4/releases/download/v${version}/${file}"
+          got=$(sha256sum "$RUNNER_TEMP/$file" | cut -d' ' -f1)
+          want=$(cut -d' ' -f1 proofs/rules/lean-release.sha256)
+          if [ "$got" != "$want" ]; then echo "::error::$file has SHA-256 $got, not $want (proofs/rules/lean-release.sha256)"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/lean"
+          tar --zstd -xf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/lean" --strip-components=1
+          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+      - run: lean --version
+      - name: Proofs, and the vectors the TypeScript is tested against
+        run: proofs/check.sh
+
+  properties:
+    name: Property tests of the rules engine (more runs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1       # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce     # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-fund --no-audit
+      - run: node --import tsx --test test/rules-properties.test.ts test/proofs-vectors.test.ts
+        env:
+          PROPERTY_RUNS: '20000'
