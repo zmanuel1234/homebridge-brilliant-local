@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3-beta.1 - 2026-12-21
+
+- **Settings page: "Changed here, not saved yet" only when something changed.** The note showed after anything the page wrote, even when the settings came out the same: installing a panel's agent again, reading the switches again into the same keys file, a name or a rule's value typed again, or Undo back to the saved rules. It now compares with the settings as they were when the page opened, and goes away again when they are back to the same.
+
 ## 0.5.2 - 2026-12-21
 
 Motion rules proved and tested more thoroughly, a fix for sunset to sunrise lines limited to days, and clearer firmware notes. Installing the agents again is optional.

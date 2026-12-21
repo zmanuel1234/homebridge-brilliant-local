@@ -58,6 +58,29 @@
     return entry;
   }
 
+  // The settings as text that two copies with the same meaning share: keys in order, and nothing for a value that is
+  // missing, undefined, an empty list or an empty block (the plugin reads those all the same). The order of a list's
+  // entries counts (the rules' order does).
+  function settingsKey(value) {
+    function tidy(v) {
+      if (Array.isArray(v)) {
+        var items = v.map(tidy).map(function (x) { return x === undefined ? null : x; });
+        return items.length ? items : undefined;
+      }
+      if (v && typeof v === 'object') {
+        var out = {};
+        Object.keys(v).sort().forEach(function (k) {
+          var t = tidy(v[k]);
+          if (t !== undefined) out[k] = t;
+        });
+        return Object.keys(out).length ? out : undefined;
+      }
+      return v;
+    }
+    var t = tidy(value);
+    return t === undefined ? '' : JSON.stringify(t);
+  }
+
   /** The switches are on, and read from this keys file. */
   function useKeysFile(config, path) {
     var m = mesh(config);
@@ -818,6 +841,7 @@
     freePanelName: freePanelName,
     nameTaken: nameTaken,
     savePanel: savePanel,
+    settingsKey: settingsKey,
     useKeysFile: useKeysFile,
     renameLight: renameLight,
     setMotion: setMotion,

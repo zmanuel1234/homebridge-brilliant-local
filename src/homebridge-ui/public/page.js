@@ -69,6 +69,8 @@
       config = blocks[0];
     }
   } catch { /* the form shows what the UI has */ }
+  // The settings as they were when the page opened (Homebridge keeps changes in its form until Save, which closes the page).
+  const savedKey = edits.settingsKey(config);
   homebridge.addEventListener('configChanged', (event) => {
     const adapterBefore = (config.mesh && config.mesh.adapter) || 'builtin';
     config = (event.data && event.data[0]) || {};
@@ -109,8 +111,10 @@
       message($('bl-problem'), false, 'Homebridge did not accept this change: ' + (e && e.message ? e.message : e) + '. Reload the page and try again.');
       return;
     }
-    // Homebridge keeps these in the form until its Save button is pressed (it has no "unsaved" marker of its own).
-    $('bl-unsaved').style.display = 'block';
+    // Homebridge keeps these in the form until its Save button is pressed (it has no "unsaved" marker of its own). Said only
+    // when the settings now differ from what was saved: a reinstall or a name typed again changes nothing, and an Undo
+    // back to the saved settings takes it away.
+    $('bl-unsaved').style.display = edits.settingsKey(config) === savedKey ? 'none' : 'block';
     renderPanels();
     renderSwitches();
   }
