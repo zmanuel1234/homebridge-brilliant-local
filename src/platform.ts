@@ -191,7 +191,10 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
           if (!added.includes(accessory)) this.api.updatePlatformAccessories([accessory]);
           const clash = [...this.accessories.values()].some((a) => a.UUID !== uuid && a.displayName.toLowerCase() === name.toLowerCase());
           if (clash) this.log.warn(`Motion inputs: another tile in Home is also called "${name}". Rename the input on the Rules tab (and restart), or a rule can't tell them apart.`);
-          this.inputs.push(new MotionInput(this.api, this.log, accessory, name, () => this.rules?.onInput(name)));
+          this.inputs.push(new MotionInput(this.api, this.log, accessory, name, () => {
+            this.mesh?.inputSensorRow(name, 'motion', 'home');
+            this.rules?.onInput(name);
+          }));
         }
         if (this.inputs.length) {
           this.inputSocket = new InputSocket({
@@ -200,7 +203,15 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
             onInput: (asked) => {
               const name = this.settings.motionRules.inputs.find((n) => n.toLowerCase() === asked.toLowerCase());
               if (name === undefined) return 'unknown input';
+              this.mesh?.inputSensorRow(name, 'motion', 'socket'); // in the level log even if the rules aren't running
               return this.rules?.onInput(name) ? 'ok' : 'not ready';
+            },
+            // The end of an input's motion: only for the level log (the rules' quiet time counts from the motion).
+            onCleared: (asked) => {
+              const name = this.settings.motionRules.inputs.find((n) => n.toLowerCase() === asked.toLowerCase());
+              if (name === undefined) return 'unknown input';
+              this.mesh?.inputSensorRow(name, 'cleared', 'socket');
+              return 'ok';
             },
           });
           void this.inputSocket.start();
@@ -210,6 +221,8 @@ export class BrilliantLocalPlatform implements DynamicPlatformPlugin {
       if (added.length) this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, added);
       this.log.info(`Mesh: ${lights.length} light(s) and ${motionSensors.length} motion sensor(s), plugin address ${mesh.address}.`);
       link.start();
+      // The level log knows from when each input's motion is in it (for the report's "missed")
+      for (const input of this.inputs.length ? this.settings.motionRules.inputs : []) link.inputSensorRow(input, 'connected', 'connected');
       this.rules = new MotionRulesRunner({ link, settings: this.settings.motionRules, log: this.log, stateDir: join(this.api.user.storagePath(), LIMITS_FOLDER), brilliantRecords: () => brilliantRecordsOf(this.details?.panelsNow() ?? []),
         brilliantMotion: () => brilliantMotionFor(this.details?.panelsNow() ?? [], link.deviceNames),
         panelSensors: () => this.settings.panels.devices.filter((p) => p.motion).map((p) => ({ id: p.id, name: `${p.name} Motion${this.suffix()}` })),

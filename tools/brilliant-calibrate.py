@@ -9,7 +9,7 @@ motion when it falls below its "threshold for no motion" (the lower one); in bet
 state. The log and this report print them as "no motion / motion". This reads that file:
 
     brilliant-calibrate.py report [--file FILE] [--last HOURS] [--switch NAME] [--events N]
-                                  [--group "NAME,NAME,..." ...] [--within SECONDS]
+                                  [--group "NAME,NAME,..." ...] [--within SECONDS] [--input-within SECONDS]
 
 and prints, per switch:
   - its thresholds (a line each time they changed);
@@ -23,6 +23,9 @@ A panel's own sensor sends its level only when it changes: its resting level is 
 misses (rises above the threshold for no motion without motion) and its level when motion started and cleared.
 With --group (sensors in one place), per group: the events no other sensor there saw (alone: likely false) and,
 with three or more, the ones a sensor missed that two or more others saw.
+A motion input (another sensor passed on to the plugin, a Ring one say) has its motion in the log with no level. It can
+be in a group like any sensor; it arrives later than the switches' motion (Ring's goes through its servers), so it is
+matched with a wider slack (--input-within), and the group says how long after the first switch it typically came.
 
 The "level" is the switch's property 0x0b, taken to be its motion level. Nothing is sent anywhere or
 changed, and this only reads the file. Python 3.9 or later, standard library only.
@@ -96,7 +99,8 @@ def events_of(rows):
         before = cur['last'] if cur is not None else None  # the event's last row before this one
         # A level a panel pushed doesn't keep an event going: it keeps coming at rest, so an event whose end was never
         # heard (the panel went away during it) would never go stale.
-        if cur is not None and e in ('cleared', 'motion', 'level') and (e != 'level' or r['why'] in ('motion', 'heard')):
+        # (a motion that starts a new event is not the old one's last row: it would stretch an event whose end was lost)
+        if cur is not None and e in ('cleared', 'level') and (e != 'level' or r['why'] in ('motion', 'heard')):
             cur['last'] = t
         if e == 'motion':
             # a new event unless it continues one: moved again soon after it cleared, or while it was
@@ -107,6 +111,7 @@ def events_of(rows):
                 cur = {'start': t, 'end': None, 'last': t, 'levels': [], 'signals': [], 'at_motion': num(r['level']), 'at_clear': None}
                 events.append(cur)
             else:
+                cur['last'] = t
                 cur['end'] = None  # moved again before the end window
             s = num(r['signal'])
             if s is not None:
@@ -142,6 +147,10 @@ def threshold_changes(mine):
         out.append((r['_t'] if limits or out else None, pair[0], pair[1]))
         last = pair
     return out
+
+
+def is_input(mine):
+    return any(r.get('address') == 'input' for r in mine)
 
 
 def is_panel(mine):
@@ -305,6 +314,8 @@ def report_sensor(name, mine, until, show, gaps=()):
     low = changes[-1][1] if changes else None
     high = changes[-1][2] if changes else None
     events = events_of(mine)
+    if is_input(mine):
+        return report_input(mine, events, show)
     panel = is_panel(mine)
     rest_rows = [r for r in mine if r['event'] == 'level' and (r['why'] == 'rest' or r['why'] == 'pushed' and not r.get('_in_event'))
                  and num(r['level']) is not None]
@@ -362,6 +373,35 @@ def report_sensor(name, mine, until, show, gaps=()):
     return events
 
 
+def report_input(mine, events, show):
+    """A motion input: its motion only (no level, no thresholds), and its end if its sender passed that on."""
+    print('  a motion input (passed on to the plugin by Home or over its socket): no level, only its motion')
+    whys = sorted({r['why'] for r in mine if r['event'] == 'motion' and r['why']})
+    print('  motion events: %d%s' % (len(events), ' (came by %s)' % ' and '.join(whys) if whys else ''))
+    if not events:
+        return events
+    ended = [ev for ev in events if ev['end'] is not None]
+    if ended:
+        lengths = [(ev['end'] - ev['start']).total_seconds() for ev in ended]
+        print('  lasted (from motion to its end, %d of %d events): shortest %.0f s, typical %.0f s, longest %.0f s' % (
+            len(ended), len(events), min(lengths), statistics.median(lengths), max(lengths)))
+    else:
+        print('  its end is not passed on, so an event is its motion messages (ones %g s apart or less are one)' % STALE_EVENT)
+    show = max(show, 0)
+    if show:
+        print('  last %d event(s):' % min(show, len(events)))
+    for ev in (events[-show:] if show else []):
+        if ev['end'] is not None:
+            length = 'lasted %.0f s' % (ev['end'] - ev['start']).total_seconds()
+        else:
+            s, e = event_span(ev)
+            length = 'motion for %.0f s' % (e - s).total_seconds() if e > s else 'one motion message'
+        print('    %s  %s' % (ev['start'].strftime('%m-%d %H:%M:%S'), length))
+    for ev in events:
+        ev['peak'] = None
+    return events
+
+
 def find_sensor(names, wanted):
     """The one sensor name `wanted` stands for: an exact name (case ignored), or else the only one containing it."""
     exact = [n for n in names if n.lower() == wanted.lower()]
@@ -375,20 +415,23 @@ def find_sensor(names, wanted):
     return None, '"%s" matches more than one sensor: %s' % (wanted, ', '.join(sorted(loose)))
 
 
-def group_report(members, events, within, show, first_seen=None):
+def group_report(members, events, within, show, first_seen=None, input_within=None, inputs=()):
     """Sensors in one place: which events the others saw too. `events`: sensor -> its events. Two events (of any two
-    sensors) go together when they overlap in time, with `within` seconds of slack at each end; a moment is a set of
-    events joined that way, so a sensor still in motion from earlier has seen a later start."""
+    sensors) go together when they overlap in time, with `within` seconds of slack at each end (`input_within` for a
+    motion input's events: they arrive late); a moment is a set of events joined that way, so a sensor still in motion
+    from earlier has seen a later start."""
     print('\nGroup: %s' % ', '.join(members))
     if len(members) < 2:
         print('  a group needs at least two sensors')
         return
+    # A motion input's wider slack is only in front of its events (it arrives after the switches), never after them.
     pad = timedelta(seconds=within)
+    lead = {m: timedelta(seconds=input_within if m in inputs and input_within is not None else within) for m in members}
     every = sorted(((event_span(ev), m, ev) for m in members for ev in events.get(m, [])), key=lambda x: x[0][0])
     # Moments: events chained by overlap (sorted by start, each joins the moment if it starts before its end + slack).
     moments = []
     for (s, e), m, ev in every:
-        if moments and s - pad <= moments[-1]['end']:
+        if moments and s - lead[m] <= moments[-1]['end']:
             mo = moments[-1]
             mo['end'] = max(mo['end'], e + pad)
         else:
@@ -397,6 +440,7 @@ def group_report(members, events, within, show, first_seen=None):
         mo['items'].append((m, ev))
     lone = {m: [] for m in members}
     missed = {m: 0 for m in members}
+    skipped = {m: 0 for m in members}  # moments it would have missed, from before it was in the log
     sizes = {}
     for mo in moments:
         seen = {m for m, _ev in mo['items']}
@@ -407,15 +451,21 @@ def group_report(members, events, within, show, first_seen=None):
             when = min(ev['start'] for _m, ev in mo['items'])
             for m in members:
                 # Only once it was in the log at all: a sensor logged from this afternoon didn't miss this morning.
-                if m not in seen and (first_seen is None or first_seen.get(m) is None or first_seen[m] <= when):
-                    missed[m] += 1
-    print('  moments with motion: %d (events overlapping in time, or within %g s, are one moment)' % (len(moments), within))
+                if m not in seen:
+                    if first_seen is None or first_seen.get(m) is None or first_seen[m] <= when:
+                        missed[m] += 1
+                    else:
+                        skipped[m] += 1
+    slack = 'within %g s' % within
+    if any(m in inputs for m in members) and input_within is not None and input_within != within:
+        slack += ', %g s for a motion input' % input_within
+    print('  moments with motion: %d (events overlapping in time, or %s, are one moment)' % (len(moments), slack))
     print('  sensors that saw each: %s' % ', '.join('%d in %d' % (n, sizes[n]) for n in sorted(sizes, reverse=True)))
     for m in members:
         n = len(events.get(m, []))
         line = '  %s: %d event(s), %d alone' % (m, n, len(lone[m]))
-        if len(members) >= 3 and first_seen and first_seen.get(m) is not None and moments and first_seen[m] > moments[0]['items'][0][1]['start']:
-            line += ' (in the log only from %s: earlier moments are not counted as missed)' % first_seen[m].strftime('%m-%d %H:%M')
+        if skipped[m]:
+            line += ' (in the log only from %s: %d earlier moment(s) not counted as missed)' % (first_seen[m].strftime('%m-%d %H:%M'), skipped[m])
         if len(members) >= 3:
             line += ', missed %d the others saw' % missed[m]
         print(line)
@@ -424,6 +474,26 @@ def group_report(members, events, within, show, first_seen=None):
             s, e = event_span(ev)
             print('    alone at %s  %s  peak %s' % (ev['start'].strftime('%m-%d %H:%M:%S'),
                                                     'lasted %.0f s' % (e - s).total_seconds() if ev['end'] else 'no end heard', fmt(ev.get('peak'))))
+    for m in members:
+        if m not in inputs:
+            continue
+        # How long after the nearest start of another sensor each of its events came: the delay of its path to the
+        # plugin. Only starts within the slack count: one joined only by overlap (someone lingering) says nothing of it.
+        limit = input_within if input_within is not None else within
+        delays = []
+        for mo in moments:
+            others = [ev['start'] for n, ev in mo['items'] if n != m and n not in inputs]
+            for n, ev in mo['items']:
+                if n == m and others:
+                    d = min(((ev['start'] - o).total_seconds() for o in others), key=abs)
+                    if abs(d) <= limit:
+                        delays.append(d)
+        if delays:
+            print('  %s came %.0f s after the nearest start of another sensor, typically (from %.0f to %.0f s, %d event(s))%s' % (
+                m, statistics.median(delays), min(delays), max(delays), len(delays),
+                '; a negative one: it was first' if min(delays) < 0 else ''))
+            if max(abs(d) for d in delays) > limit * 0.8:
+                print('    some came close to --input-within (%g s): try a larger one to be sure none are split off' % limit)
     print('  "alone": no other sensor here was in motion then, likely a false trigger.')
     if len(members) == 2:
         print('  With two sensors, an event on one alone is either a false trigger on it or one the other missed.')
@@ -431,7 +501,7 @@ def group_report(members, events, within, show, first_seen=None):
         print('  "missed": two or more others were in motion and it was not, perhaps too high a threshold for motion.')
 
 
-def report(path, last, switch, show, groups=(), within=10.0):
+def report(path, last, switch, show, groups=(), within=10.0, input_within=30.0):
     rows = read_rows(path)
     if not rows:
         sys.exit('No rows in %s (or its .1 copy). Is "Log the motion sensors\' levels" on in the plugin\'s settings, and has the child bridge restarted since?' % path)
@@ -439,6 +509,8 @@ def report(path, last, switch, show, groups=(), within=10.0):
         sys.exit('--last must be more than 0 hours.')
     if within <= 0:
         sys.exit('--within must be more than 0 seconds.')
+    if input_within <= 0:
+        sys.exit('--input-within must be more than 0 seconds.')
     since = rows[-1]['_t'] - timedelta(hours=last)
     # When each sensor's motion has been in the log, by its 'connected' rows (a panel's; written from 0.5.0-beta.3 on),
     # including the last one before the window: a panel connected yesterday is in the log from the window's start.
@@ -485,7 +557,8 @@ def report(path, last, switch, show, groups=(), within=10.0):
         # From its 'connected' row if it has one; for a log from before those rows, its first row (a switch logs every few
         # minutes, so that is close; a panel's first row is only a guess, and the report says when it used it).
         first_seen = {m: connected.get(m, by_name[m][0]['_t'] if by_name.get(m) else None) for m in members}
-        group_report(members, events, within, show, first_seen)
+        inputs = {m for m in members if is_input(by_name.get(m, []))}
+        group_report(members, events, within, show, first_seen, input_within, inputs)
 
 
 def main(argv=None):
@@ -499,8 +572,10 @@ def main(argv=None):
     r.add_argument('--group', action='append', default=[], metavar='"NAME,NAME,..."',
                    help='sensors in one place, by name (or a unique part of it), comma-separated; can be given more than once')
     r.add_argument('--within', type=float, default=10.0, help='seconds within which sensors of a group count as seeing the same motion (default 10)')
+    r.add_argument('--input-within', type=float, default=30.0,
+                   help="seconds of slack for a motion input's events, which arrive late (default 30)")
     args = ap.parse_args(argv)
-    report(args.file, args.last, args.switch, args.events, args.group, args.within)
+    report(args.file, args.last, args.switch, args.events, args.group, args.within, args.input_within)
 
 
 if __name__ == '__main__':

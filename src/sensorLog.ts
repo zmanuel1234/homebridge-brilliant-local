@@ -12,7 +12,9 @@
 // - A panel's own motion sensor has rows too, with "panel" as its address: its motion and cleared,
 //   and, while the panel's motion level reporting is on, each level it pushes (why "pushed"), and a
 //   "level" row with no level and why "stopped" when its level stops (reporting turned off, or the panel
-//   went away), or why "connected" when the plugin connects to it (from then on its motion is logged). Nothing is asked of the panel for them; low and high are its thresholds as last read for
+//   went away), or why "connected" when the plugin connects to it (from then on its motion is logged).
+// - A motion input (another sensor, a Ring one say) has rows too, with "input" as its address: its motion (why "home"
+//   or "socket"), "cleared" if its sender says so, and a "connected" row when the log starts. No level, no thresholds. Nothing is asked of the panel for them; low and high are its thresholds as last read for
 //   the Details tab.
 //
 // Readings are plain reads of switch properties: nothing is changed on a switch. They're
@@ -217,6 +219,15 @@ export class SensorLog {
     if (before && t - before.at < MERGE_MS && before.value === value) return false;
     st.lastHeard.set(kind, { at: t, value });
     return true;
+  }
+
+  /** A row for a motion input (another sensor, a Ring one say, passed on by Home or over the socket), with "input" as its
+   * address: its motion (why "home" or "socket"), the end of it if the sender says so, and "connected" when the log starts
+   * (from then on its motion is in the log). It has no level and no thresholds. */
+  inputRow(name: string, event: 'motion' | 'cleared' | 'connected', why: string): void {
+    if (this.stopped) return;
+    const row = event === 'connected' ? ['level', 'connected'] : [event, why];
+    this.push([stamp(this.now()), name, 'input', row[0], '', '', '', '', row[1]].map(csv).join(','));
   }
 
   /** A row for a panel's own motion sensor: what the panel pushed (nothing is read for it). `low`/`high`: its thresholds, if known. */

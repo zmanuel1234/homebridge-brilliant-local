@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0-beta.6 - 2026-12-20
+
+The motion inputs (a Ring sensor passed on to the rules) go into the level log, so the calibration report can use them to check the switches.
+
+- With **Log the motion sensors' levels** on, each motion of a motion input is logged as it arrives, with `input` as its address and why `socket` or `home` (how it came), and a `connected` row when the log starts. No level: the plugin gets only "motion".
+- The socket takes the end of an input's motion too: `{"cleared":"<name>"}`, or `sendMotionCli.js "<name>" --cleared`. It only goes into the level log; the rules don't use it. Older plugins answer `bad request` to it (it is a different key from `input` on purpose, so an older plugin never takes it for motion). `{"input":"<name>"}` is unchanged.
+- The calibration report: a motion input gets its own section (its events, how long they lasted if its end is passed on), and can be in a `--group` like any sensor. Its events are matched with a wider slack, `--input-within` (30 s by default), since they arrive late, only in front of its events (not after them, so a later false trigger on a switch is still alone), and the group says how long after the nearest switch it typically came.
+- The report: an event whose end was never heard no longer stretches to the next motion of that sensor (it could be counted as seeing other sensors' events in between).
+- The report: "in the log only from …" is said only when that skipped moments, with how many.
+
 ## 0.5.0-beta.5 - 2026-12-20
 
 - The panels' motion level keep-alive now sets reporting on again every 4 minutes (was 4½), counted from when the write is sent. Measured on a panel: refreshes landed every 4:45 (4½ minutes plus the 15-second check), and once, with the agent busy telling the panels about a light change, the refresh came just after the panel's 5 minutes had run out, so the panel turned reporting off and it was turned on again a few seconds later. Now there are 45 seconds to spare. Still one write per panel per refresh.

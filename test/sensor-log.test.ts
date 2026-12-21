@@ -267,4 +267,25 @@ test("sensor log: a panel's own motion sensor gets rows from what it pushes, mar
   assert.equal(rows(file).filter((x) => x.address === 'panel').length, 5, 'nothing after stop()');
 });
 
+test('sensor log: a motion input gets rows with "input" as its address, no level and nothing read for it', () => {
+  const { mesh, sl, file } = setup();
+  mesh.addSwitch(52);
+  const sent = mesh.sent.length;
+  sl.inputRow('Stairway Ring Motion', 'connected', 'connected');
+  sl.inputRow('Stairway Ring Motion', 'motion', 'socket');
+  sl.inputRow('Stairway Ring Motion', 'cleared', 'socket');
+  sl.inputRow('Stairway Ring Motion', 'motion', 'home');
+  sl.stop();
+  const r = rows(file).filter((x) => x.address === 'input');
+  assert.deepEqual(r.map((x) => [x.switch, x.event, x.level, x.low, x.high, x.signal, x.why]), [
+    ['Stairway Ring Motion', 'level', '', '', '', '', 'connected'],
+    ['Stairway Ring Motion', 'motion', '', '', '', '', 'socket'],
+    ['Stairway Ring Motion', 'cleared', '', '', '', '', 'socket'],
+    ['Stairway Ring Motion', 'motion', '', '', '', '', 'home'],
+  ]);
+  assert.equal(mesh.sent.length, sent, 'nothing sent on the mesh for an input');
+  sl.inputRow('Stairway Ring Motion', 'motion', 'socket');
+  assert.equal(rows(file).filter((x) => x.address === 'input').length, 4, 'nothing after stop()');
+});
+
 const MERGE_PAUSE = 2;

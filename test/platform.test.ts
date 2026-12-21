@@ -24,6 +24,8 @@ import type { DiscoveredSwitch } from '../src/mesh/devices.js';
 import { BrilliantLocalPlatform } from '../src/platform.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from '../src/settings.js';
 import { SimulatedMesh } from './helpers/simulated-mesh.js';
+import { inputSocketPath } from '../src/inputSocket.js';
+import { send as sendInput } from '../src/sendMotionCli.js';
 
 test('settings: nothing configured means both parts off, with no errors', () => {
   const { settings, errors } = parseSettings({ platform: PLATFORM_NAME });
@@ -326,6 +328,29 @@ function definePlatformTests(hap: Hap): void {
     assert.match(text, /,Remote,55,level,9,8,20,/);
     assert.ok(remote.received.every((a) => a[0] === 0xc1 && a[3] === 0x11), 'the companion was only sent property reads');
     assert.doesNotMatch(text, /,Spare,54,/);
+  });
+
+  test("platform: with the level log on, a motion input's motion (over the socket or from Home) and its end are logged, with a row when the log starts", async () => {
+    const devices = [{ address: 52, name: 'Hallway Bedroom', role: 'light', motion: true }] as DiscoveredSwitch[];
+    const sim = new SimulatedMesh();
+    sim.addSwitch(52);
+    const motionRules = { enabled: true, inputs: ['Stairway Ring'], rules: [{ light: 'Hallway Bedroom', profiles: [{ sensors: ['Stairway Ring'], when: 'always' }] }] };
+    const { platform, storage } = homebridge({ mesh: { ...MESH, logSensorLevels: true }, motionRules }, { sim, devices });
+    const sock = inputSocketPath(join(storage, 'brilliant-local'));
+    const end = Date.now() + 5000;
+    while (Date.now() < end && !existsSync(sock)) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(await sendInput(sock, 'stairway ring'), 'ok');
+    assert.equal(await sendInput(sock, 'Stairway Ring', 3000, true), 'ok');
+    assert.equal(await sendInput(sock, 'Nowhere', 3000, true), 'unknown input');
+    const inputs = (platform as unknown as { inputs: { set(on: boolean): void; stop(): void }[] }).inputs;
+    inputs[0]?.set(true);
+    platform.mesh?.stop();
+    const text = readFileSync(join(storage, 'brilliant-local', 'sensor-levels.csv'), 'utf8');
+    const rows = text.split('\n').filter((l) => l.includes(',input,')).map((l) => l.split(',').slice(1).join(','));
+    assert.deepEqual(rows, ['Stairway Ring,input,level,,,,,connected', 'Stairway Ring,input,motion,,,,,socket', 'Stairway Ring,input,cleared,,,,,socket', 'Stairway Ring,input,motion,,,,,home']);
+    assert.doesNotMatch(text, /Nowhere/);
+    for (const i of inputs) i.stop();
+    (platform as unknown as { inputSocket?: { stop(): void } }).inputSocket?.stop();
   });
 
   test("platform: with the level log on, the panels' motion level is kept on and their levels (and when they stop) are logged; not with it off", async () => {
