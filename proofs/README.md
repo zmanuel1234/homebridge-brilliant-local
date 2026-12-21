@@ -1,0 +1,43 @@
+# Proofs and property tests of the motion rules
+
+The motion rules (`src/rules/`) are checked three ways, beyond the ordinary tests:
+
+| What | Where | Runs in |
+|---|---|---|
+| **Lean proofs** of the pure parts: they hold for every input, not only the ones tried | `proofs/rules/RulesProofs.lean` | `proofs/check.sh`, the Proofs workflow |
+| **Vectors**: the TypeScript gives the same answers as the proved Lean models | `test/vectors/rules-lean.txt` (printed by `proofs/rules/Vectors.lean`), `test/proofs-vectors.test.ts` | `npm test` |
+| **Property tests**: the real engine, driven by random sequences of events | `test/rules-properties.test.ts` (fast-check) | `npm test` (1,000 runs), the Proofs workflow (20,000) |
+
+## What is proved (Lean)
+
+- **Clock windows.** The start minute is in a window and the end minute isn't. Two lines that meet (22:00 to 06:00 and 06:00 to 22:00) cover every minute exactly once, across midnight too.
+- **Days of the week.** A line limited to some days counts every moment for the day its run started: a clock window that passes midnight, and a sunset to sunrise line (its night counts for the evening it began; a Saturday-night line still applies at 02:00 on Sunday).
+- **First line that fits.** The line chosen fits, and every line listed before it doesn't; when none fits, nothing is chosen.
+- **Gradual change, one step.** A step never goes past the level the curve wants, never moves the light by more than the largest step, always gets closer, and never drops a light to 0.
+- **Levels sent** are always between 1 % and 100 %; a level in range is sent as it is.
+- **Switching off** (the rule the engine is tested against): never earlier than the quiet time after the last motion and after the light came on; a light on by hand is left alone unless the rule is a vacancy rule or says to switch it off too; "on only" never switches off.
+
+## What is tested on the real engine (fast-check)
+
+Thousands of random sequences of: time passing, the rules' tick, motion (from the light's sensors and others), switching on and off by hand, Home's slider, and a bad radio (answers to reads lost). After every step, everything the engine sent must keep these:
+
+4. A switch-off never comes before the quiet time, since the last motion and since the light came on.
+5. A light switched on by hand isn't switched off, unless the rule is a vacancy rule or says to.
+6. "On only" never switches off; vacancy never switches on.
+7. After a switch-off by hand, motion doesn't switch the light on again before the stay-off time (or the quiet time). Only checked while the radio is good: the rules ask twice before believing an "off" answer to their own question, and if the second answer is lost they keep believing the light is on, on purpose.
+8. A rule in test mode sends nothing, and a light is only switched on by motion from its own sensors.
+9. to 12. **Gradual change**: the curve, for every scale and easing, stays between the two levels, moves one way and ends on the new level; on the engine, with steps failing on the radio, every step sent is between the two levels, moves toward the new one, is no bigger than the largest step (but the last), and the light ends on the new level.
+13. A level chosen with Home's slider is never overwritten by a gradual change.
+14. A light switched on by hand gets the level of the line that fits the time, or the fallback level, and is left as it came on when Home's slider chose the level.
+
+## What none of this covers
+
+- The Lean proofs are about **models** of the TypeScript, written again in Lean with whole minutes and whole percent. The vectors check the two agree on 1,782 cases, and `proofs/check.sh` checks the vectors still come from the proofs, so a change on either side that the other doesn't follow fails a check.
+- The radio, the panels and the mesh themselves, and how a real light behaves (it fades in; its reports can be late). The property tests use a fake light that answers reads before the call returns, as the mesh client does, or not at all on a bad radio.
+- Sunrise and sunset times: the proofs take any sunset after noon and sunrise before noon (true wherever the sun rises and sets each day).
+
+## Running them
+
+- `npm test` runs the vectors and the property tests.
+- `proofs/check.sh` needs Lean (the version in `proofs/rules/lean-toolchain`; `LEAN=/path/to/lean` if it isn't on PATH). After changing a model, `proofs/check.sh --write` prints the vectors again.
+- `PROPERTY_RUNS=20000 node --import tsx --test test/rules-properties.test.ts` for more random runs.

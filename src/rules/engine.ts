@@ -13,7 +13,10 @@
 //    the area has been quiet for the quiet time, so a light you just turned off doesn't come back.
 //  - A command that fails is tried again a few times; a light that keeps failing is flagged.
 
-import { DEFAULT_SMOOTHING, curveLevel, type Smoothing } from './curve.js';
+import { DEFAULT_SMOOTHING, capStep, curveLevel, type Smoothing } from './curve.js';
+import { clockActive, lineDay, parseClock } from './windows.js';
+
+export { parseClock };
 
 /** However the settings were edited, a quiet time is kept between these: shorter would make lights flap, longer would leave them on all day. */
 export const MIN_HOLD_SECONDS = 30;
@@ -40,7 +43,7 @@ export interface Profile {
   when: TimeWindow;
   /** 1 to 100. */
   brightness: number;
-  /** Days it applies on (0 Sunday to 6 Saturday); none: every day. A window past midnight counts for the day it started. */
+  /** Days it applies on (0 Sunday to 6 Saturday); none: every day. A window past midnight (a clock window, or sunset to sunrise) counts for the day it started. */
   days?: number[];
   /** The quiet time to use while this profile is the one motion matched, in seconds; the rule's when not set. */
   holdSeconds?: number;
@@ -234,7 +237,7 @@ const HOME_LEVEL_MS = 15_000;
 export const MAX_RAMP_MINUTES = 60;
 const FLICKER_MS = 3_000; // an outside "off" followed by "on" this quickly is a false report, not someone at the switch
 const RAMP_EVERY_MS = 10_000; // a step about every 10 seconds, each about 2 % of the level: too small to see
-const RAMP_GRACE_MS = 30_000; // the last step still lands this long after the change ends
+const RAMP_GRACE_MS = 120_000; // the last step still lands this long after the change ends (retried every 10 s if it fails)
 /** A light within this many percent of the wanted level is left as it is. */
 const LEVEL_CLOSE = 2;
 
@@ -256,14 +259,6 @@ function profileHoldMs(profile: Profile | undefined): number | null {
   const seconds = profile?.holdSeconds;
   if (seconds === undefined || !Number.isFinite(seconds)) return null;
   return Math.min(MAX_HOLD_SECONDS, Math.max(MIN_HOLD_SECONDS, seconds)) * 1000;
-}
-
-export function parseClock(text: string): number | null {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(text.trim());
-  if (!m) return null;
-  const h = Number(m[1]);
-  const min = Number(m[2]);
-  return h <= 23 && min <= 59 ? h * 60 + min : null;
 }
 
 export class MotionRules {
@@ -846,9 +841,7 @@ export class MotionRules {
           ? { ...wantRamp, from: Math.round(state.handFrom), level: curveLevel(rule.smoothing ?? DEFAULT_SMOOTHING, state.handFrom, wantRamp.to, progress) }
           : wantRamp;
         const cap = (rule.smoothing ?? DEFAULT_SMOOTHING).maxStep;
-        if (want && cap !== undefined && want.fraction < 1 && Math.abs(want.level - expectedNow) > cap) {
-          want.level = expectedNow + Math.sign(want.level - expectedNow) * cap; // the last step (at the end) always lands on the new level
-        }
+        if (want && want.fraction < 1) want.level = capStep(expectedNow, want.level, cap); // the last step (at the end) always lands on the new level
         if (!want || want.level === expectedNow) {
           if (state.origin !== 'rule') state.rampLevel = expectedNow;
           return;
@@ -938,14 +931,16 @@ export class MotionRules {
   private profileActive(p: Profile, now: number): boolean {
     if (!this.windowActive(p.when, now)) return false;
     if (!p.days || p.days.length === 0 || p.days.length >= 7) return true;
-    let day = this.host.localDay ? this.host.localDay(now) : new Date(now).getDay();
+    const day = this.host.localDay ? this.host.localDay(now) : new Date(now).getDay();
+    const minutes = this.host.localMinutes(now);
+    // The small hours of a window that started the evening before belong to that evening's day.
+    let when: Parameters<typeof lineDay>[0] = p.when.kind === 'clock' ? { kind: 'always' } : p.when;
     if (p.when.kind === 'clock') {
       const from = parseClock(p.when.from);
       const to = parseClock(p.when.to);
-      // The small hours of a window that started the evening before belong to that evening's day.
-      if (from !== null && to !== null && from > to && this.host.localMinutes(now) < to) day = (day + 6) % 7;
+      if (from !== null && to !== null) when = { kind: 'clock', from, to };
     }
-    return p.days.includes(day);
+    return p.days.includes(lineDay(when, day, minutes, p.when.kind === 'sun' ? this.host.isDark(now) : null));
   }
 
   private windowActive(window: TimeWindow, now: number): boolean {
@@ -971,8 +966,7 @@ export class MotionRules {
       }
       return true;
     }
-    const minutes = this.host.localMinutes(now);
-    return from < to ? minutes >= from && minutes < to : minutes >= from || minutes < to;
+    return clockActive(from, to, this.host.localMinutes(now));
   }
 
   /** What a command that worked means for the light: the brightness the rules gave it, and whether it is dimmed. */

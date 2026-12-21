@@ -1,7 +1,7 @@
 {
   "name": "homebridge-brilliant-local",
   "displayName": "Brilliant Local",
-  "version": "0.5.1",
+  "version": "0.5.2-beta.1",
   "description": "Brilliant smart switches (over Bluetooth mesh) and panels in HomeKit: lights, dimmers and motion sensors. Fully local, without the Brilliant cloud; not made by Brilliant.",
   "author": "Manuel Zamfir",
   "license": "Apache-2.0",
@@ -79,6 +79,7 @@
     "@types/node": "^22.20.5",
     "@types/ssh2": "^1.15.6",
     "ajv": "8.20.0",
+    "fast-check": "5.0.1",
     "homebridge": "^2.5.0",
     "nodemon": "^3.1.14",
     "oxlint": "1.98.0",

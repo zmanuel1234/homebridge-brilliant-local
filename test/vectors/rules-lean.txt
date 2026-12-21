@@ -1,0 +1,1782 @@
+clock 0 360 0 1
+clockday 0 360 0 0 0
+clockday 0 360 1 0 1
+clockday 0 360 6 0 6
+clock 0 360 1 1
+clockday 0 360 0 1 0
+clockday 0 360 1 1 1
+clockday 0 360 6 1 6
+clock 0 360 359 1
+clockday 0 360 0 359 0
+clockday 0 360 1 359 1
+clockday 0 360 6 359 6
+clock 0 360 360 0
+clockday 0 360 0 360 0
+clockday 0 360 1 360 1
+clockday 0 360 6 360 6
+clock 0 360 361 0
+clockday 0 360 0 361 0
+clockday 0 360 1 361 1
+clockday 0 360 6 361 6
+clock 0 360 719 0
+clockday 0 360 0 719 0
+clockday 0 360 1 719 1
+clockday 0 360 6 719 6
+clock 0 360 720 0
+clockday 0 360 0 720 0
+clockday 0 360 1 720 1
+clockday 0 360 6 720 6
+clock 0 360 721 0
+clockday 0 360 0 721 0
+clockday 0 360 1 721 1
+clockday 0 360 6 721 6
+clock 0 360 1079 0
+clockday 0 360 0 1079 0
+clockday 0 360 1 1079 1
+clockday 0 360 6 1079 6
+clock 0 360 1080 0
+clockday 0 360 0 1080 0
+clockday 0 360 1 1080 1
+clockday 0 360 6 1080 6
+clock 0 360 1320 0
+clockday 0 360 0 1320 0
+clockday 0 360 1 1320 1
+clockday 0 360 6 1320 6
+clock 0 360 1321 0
+clockday 0 360 0 1321 0
+clockday 0 360 1 1321 1
+clockday 0 360 6 1321 6
+clock 0 360 1439 0
+clockday 0 360 0 1439 0
+clockday 0 360 1 1439 1
+clockday 0 360 6 1439 6
+clock 0 720 0 1
+clockday 0 720 0 0 0
+clockday 0 720 1 0 1
+clockday 0 720 6 0 6
+clock 0 720 1 1
+clockday 0 720 0 1 0
+clockday 0 720 1 1 1
+clockday 0 720 6 1 6
+clock 0 720 359 1
+clockday 0 720 0 359 0
+clockday 0 720 1 359 1
+clockday 0 720 6 359 6
+clock 0 720 360 1
+clockday 0 720 0 360 0
+clockday 0 720 1 360 1
+clockday 0 720 6 360 6
+clock 0 720 361 1
+clockday 0 720 0 361 0
+clockday 0 720 1 361 1
+clockday 0 720 6 361 6
+clock 0 720 719 1
+clockday 0 720 0 719 0
+clockday 0 720 1 719 1
+clockday 0 720 6 719 6
+clock 0 720 720 0
+clockday 0 720 0 720 0
+clockday 0 720 1 720 1
+clockday 0 720 6 720 6
+clock 0 720 721 0
+clockday 0 720 0 721 0
+clockday 0 720 1 721 1
+clockday 0 720 6 721 6
+clock 0 720 1079 0
+clockday 0 720 0 1079 0
+clockday 0 720 1 1079 1
+clockday 0 720 6 1079 6
+clock 0 720 1080 0
+clockday 0 720 0 1080 0
+clockday 0 720 1 1080 1
+clockday 0 720 6 1080 6
+clock 0 720 1320 0
+clockday 0 720 0 1320 0
+clockday 0 720 1 1320 1
+clockday 0 720 6 1320 6
+clock 0 720 1321 0
+clockday 0 720 0 1321 0
+clockday 0 720 1 1321 1
+clockday 0 720 6 1321 6
+clock 0 720 1439 0
+clockday 0 720 0 1439 0
+clockday 0 720 1 1439 1
+clockday 0 720 6 1439 6
+clock 0 1080 0 1
+clockday 0 1080 0 0 0
+clockday 0 1080 1 0 1
+clockday 0 1080 6 0 6
+clock 0 1080 1 1
+clockday 0 1080 0 1 0
+clockday 0 1080 1 1 1
+clockday 0 1080 6 1 6
+clock 0 1080 359 1
+clockday 0 1080 0 359 0
+clockday 0 1080 1 359 1
+clockday 0 1080 6 359 6
+clock 0 1080 360 1
+clockday 0 1080 0 360 0
+clockday 0 1080 1 360 1
+clockday 0 1080 6 360 6
+clock 0 1080 361 1
+clockday 0 1080 0 361 0
+clockday 0 1080 1 361 1
+clockday 0 1080 6 361 6
+clock 0 1080 719 1
+clockday 0 1080 0 719 0
+clockday 0 1080 1 719 1
+clockday 0 1080 6 719 6
+clock 0 1080 720 1
+clockday 0 1080 0 720 0
+clockday 0 1080 1 720 1
+clockday 0 1080 6 720 6
+clock 0 1080 721 1
+clockday 0 1080 0 721 0
+clockday 0 1080 1 721 1
+clockday 0 1080 6 721 6
+clock 0 1080 1079 1
+clockday 0 1080 0 1079 0
+clockday 0 1080 1 1079 1
+clockday 0 1080 6 1079 6
+clock 0 1080 1080 0
+clockday 0 1080 0 1080 0
+clockday 0 1080 1 1080 1
+clockday 0 1080 6 1080 6
+clock 0 1080 1320 0
+clockday 0 1080 0 1320 0
+clockday 0 1080 1 1320 1
+clockday 0 1080 6 1320 6
+clock 0 1080 1321 0
+clockday 0 1080 0 1321 0
+clockday 0 1080 1 1321 1
+clockday 0 1080 6 1321 6
+clock 0 1080 1439 0
+clockday 0 1080 0 1439 0
+clockday 0 1080 1 1439 1
+clockday 0 1080 6 1439 6
+clock 0 1320 0 1
+clockday 0 1320 0 0 0
+clockday 0 1320 1 0 1
+clockday 0 1320 6 0 6
+clock 0 1320 1 1
+clockday 0 1320 0 1 0
+clockday 0 1320 1 1 1
+clockday 0 1320 6 1 6
+clock 0 1320 359 1
+clockday 0 1320 0 359 0
+clockday 0 1320 1 359 1
+clockday 0 1320 6 359 6
+clock 0 1320 360 1
+clockday 0 1320 0 360 0
+clockday 0 1320 1 360 1
+clockday 0 1320 6 360 6
+clock 0 1320 361 1
+clockday 0 1320 0 361 0
+clockday 0 1320 1 361 1
+clockday 0 1320 6 361 6
+clock 0 1320 719 1
+clockday 0 1320 0 719 0
+clockday 0 1320 1 719 1
+clockday 0 1320 6 719 6
+clock 0 1320 720 1
+clockday 0 1320 0 720 0
+clockday 0 1320 1 720 1
+clockday 0 1320 6 720 6
+clock 0 1320 721 1
+clockday 0 1320 0 721 0
+clockday 0 1320 1 721 1
+clockday 0 1320 6 721 6
+clock 0 1320 1079 1
+clockday 0 1320 0 1079 0
+clockday 0 1320 1 1079 1
+clockday 0 1320 6 1079 6
+clock 0 1320 1080 1
+clockday 0 1320 0 1080 0
+clockday 0 1320 1 1080 1
+clockday 0 1320 6 1080 6
+clock 0 1320 1320 0
+clockday 0 1320 0 1320 0
+clockday 0 1320 1 1320 1
+clockday 0 1320 6 1320 6
+clock 0 1320 1321 0
+clockday 0 1320 0 1321 0
+clockday 0 1320 1 1321 1
+clockday 0 1320 6 1321 6
+clock 0 1320 1439 0
+clockday 0 1320 0 1439 0
+clockday 0 1320 1 1439 1
+clockday 0 1320 6 1439 6
+clock 0 1439 0 1
+clockday 0 1439 0 0 0
+clockday 0 1439 1 0 1
+clockday 0 1439 6 0 6
+clock 0 1439 1 1
+clockday 0 1439 0 1 0
+clockday 0 1439 1 1 1
+clockday 0 1439 6 1 6
+clock 0 1439 359 1
+clockday 0 1439 0 359 0
+clockday 0 1439 1 359 1
+clockday 0 1439 6 359 6
+clock 0 1439 360 1
+clockday 0 1439 0 360 0
+clockday 0 1439 1 360 1
+clockday 0 1439 6 360 6
+clock 0 1439 361 1
+clockday 0 1439 0 361 0
+clockday 0 1439 1 361 1
+clockday 0 1439 6 361 6
+clock 0 1439 719 1
+clockday 0 1439 0 719 0
+clockday 0 1439 1 719 1
+clockday 0 1439 6 719 6
+clock 0 1439 720 1
+clockday 0 1439 0 720 0
+clockday 0 1439 1 720 1
+clockday 0 1439 6 720 6
+clock 0 1439 721 1
+clockday 0 1439 0 721 0
+clockday 0 1439 1 721 1
+clockday 0 1439 6 721 6
+clock 0 1439 1079 1
+clockday 0 1439 0 1079 0
+clockday 0 1439 1 1079 1
+clockday 0 1439 6 1079 6
+clock 0 1439 1080 1
+clockday 0 1439 0 1080 0
+clockday 0 1439 1 1080 1
+clockday 0 1439 6 1080 6
+clock 0 1439 1320 1
+clockday 0 1439 0 1320 0
+clockday 0 1439 1 1320 1
+clockday 0 1439 6 1320 6
+clock 0 1439 1321 1
+clockday 0 1439 0 1321 0
+clockday 0 1439 1 1321 1
+clockday 0 1439 6 1321 6
+clock 0 1439 1439 0
+clockday 0 1439 0 1439 0
+clockday 0 1439 1 1439 1
+clockday 0 1439 6 1439 6
+clock 360 0 0 0
+clockday 360 0 0 0 0
+clockday 360 0 1 0 1
+clockday 360 0 6 0 6
+clock 360 0 1 0
+clockday 360 0 0 1 0
+clockday 360 0 1 1 1
+clockday 360 0 6 1 6
+clock 360 0 359 0
+clockday 360 0 0 359 0
+clockday 360 0 1 359 1
+clockday 360 0 6 359 6
+clock 360 0 360 1
+clockday 360 0 0 360 0
+clockday 360 0 1 360 1
+clockday 360 0 6 360 6
+clock 360 0 361 1
+clockday 360 0 0 361 0
+clockday 360 0 1 361 1
+clockday 360 0 6 361 6
+clock 360 0 719 1
+clockday 360 0 0 719 0
+clockday 360 0 1 719 1
+clockday 360 0 6 719 6
+clock 360 0 720 1
+clockday 360 0 0 720 0
+clockday 360 0 1 720 1
+clockday 360 0 6 720 6
+clock 360 0 721 1
+clockday 360 0 0 721 0
+clockday 360 0 1 721 1
+clockday 360 0 6 721 6
+clock 360 0 1079 1
+clockday 360 0 0 1079 0
+clockday 360 0 1 1079 1
+clockday 360 0 6 1079 6
+clock 360 0 1080 1
+clockday 360 0 0 1080 0
+clockday 360 0 1 1080 1
+clockday 360 0 6 1080 6
+clock 360 0 1320 1
+clockday 360 0 0 1320 0
+clockday 360 0 1 1320 1
+clockday 360 0 6 1320 6
+clock 360 0 1321 1
+clockday 360 0 0 1321 0
+clockday 360 0 1 1321 1
+clockday 360 0 6 1321 6
+clock 360 0 1439 1
+clockday 360 0 0 1439 0
+clockday 360 0 1 1439 1
+clockday 360 0 6 1439 6
+clock 360 720 0 0
+clockday 360 720 0 0 0
+clockday 360 720 1 0 1
+clockday 360 720 6 0 6
+clock 360 720 1 0
+clockday 360 720 0 1 0
+clockday 360 720 1 1 1
+clockday 360 720 6 1 6
+clock 360 720 359 0
+clockday 360 720 0 359 0
+clockday 360 720 1 359 1
+clockday 360 720 6 359 6
+clock 360 720 360 1
+clockday 360 720 0 360 0
+clockday 360 720 1 360 1
+clockday 360 720 6 360 6
+clock 360 720 361 1
+clockday 360 720 0 361 0
+clockday 360 720 1 361 1
+clockday 360 720 6 361 6
+clock 360 720 719 1
+clockday 360 720 0 719 0
+clockday 360 720 1 719 1
+clockday 360 720 6 719 6
+clock 360 720 720 0
+clockday 360 720 0 720 0
+clockday 360 720 1 720 1
+clockday 360 720 6 720 6
+clock 360 720 721 0
+clockday 360 720 0 721 0
+clockday 360 720 1 721 1
+clockday 360 720 6 721 6
+clock 360 720 1079 0
+clockday 360 720 0 1079 0
+clockday 360 720 1 1079 1
+clockday 360 720 6 1079 6
+clock 360 720 1080 0
+clockday 360 720 0 1080 0
+clockday 360 720 1 1080 1
+clockday 360 720 6 1080 6
+clock 360 720 1320 0
+clockday 360 720 0 1320 0
+clockday 360 720 1 1320 1
+clockday 360 720 6 1320 6
+clock 360 720 1321 0
+clockday 360 720 0 1321 0
+clockday 360 720 1 1321 1
+clockday 360 720 6 1321 6
+clock 360 720 1439 0
+clockday 360 720 0 1439 0
+clockday 360 720 1 1439 1
+clockday 360 720 6 1439 6
+clock 360 1080 0 0
+clockday 360 1080 0 0 0
+clockday 360 1080 1 0 1
+clockday 360 1080 6 0 6
+clock 360 1080 1 0
+clockday 360 1080 0 1 0
+clockday 360 1080 1 1 1
+clockday 360 1080 6 1 6
+clock 360 1080 359 0
+clockday 360 1080 0 359 0
+clockday 360 1080 1 359 1
+clockday 360 1080 6 359 6
+clock 360 1080 360 1
+clockday 360 1080 0 360 0
+clockday 360 1080 1 360 1
+clockday 360 1080 6 360 6
+clock 360 1080 361 1
+clockday 360 1080 0 361 0
+clockday 360 1080 1 361 1
+clockday 360 1080 6 361 6
+clock 360 1080 719 1
+clockday 360 1080 0 719 0
+clockday 360 1080 1 719 1
+clockday 360 1080 6 719 6
+clock 360 1080 720 1
+clockday 360 1080 0 720 0
+clockday 360 1080 1 720 1
+clockday 360 1080 6 720 6
+clock 360 1080 721 1
+clockday 360 1080 0 721 0
+clockday 360 1080 1 721 1
+clockday 360 1080 6 721 6
+clock 360 1080 1079 1
+clockday 360 1080 0 1079 0
+clockday 360 1080 1 1079 1
+clockday 360 1080 6 1079 6
+clock 360 1080 1080 0
+clockday 360 1080 0 1080 0
+clockday 360 1080 1 1080 1
+clockday 360 1080 6 1080 6
+clock 360 1080 1320 0
+clockday 360 1080 0 1320 0
+clockday 360 1080 1 1320 1
+clockday 360 1080 6 1320 6
+clock 360 1080 1321 0
+clockday 360 1080 0 1321 0
+clockday 360 1080 1 1321 1
+clockday 360 1080 6 1321 6
+clock 360 1080 1439 0
+clockday 360 1080 0 1439 0
+clockday 360 1080 1 1439 1
+clockday 360 1080 6 1439 6
+clock 360 1320 0 0
+clockday 360 1320 0 0 0
+clockday 360 1320 1 0 1
+clockday 360 1320 6 0 6
+clock 360 1320 1 0
+clockday 360 1320 0 1 0
+clockday 360 1320 1 1 1
+clockday 360 1320 6 1 6
+clock 360 1320 359 0
+clockday 360 1320 0 359 0
+clockday 360 1320 1 359 1
+clockday 360 1320 6 359 6
+clock 360 1320 360 1
+clockday 360 1320 0 360 0
+clockday 360 1320 1 360 1
+clockday 360 1320 6 360 6
+clock 360 1320 361 1
+clockday 360 1320 0 361 0
+clockday 360 1320 1 361 1
+clockday 360 1320 6 361 6
+clock 360 1320 719 1
+clockday 360 1320 0 719 0
+clockday 360 1320 1 719 1
+clockday 360 1320 6 719 6
+clock 360 1320 720 1
+clockday 360 1320 0 720 0
+clockday 360 1320 1 720 1
+clockday 360 1320 6 720 6
+clock 360 1320 721 1
+clockday 360 1320 0 721 0
+clockday 360 1320 1 721 1
+clockday 360 1320 6 721 6
+clock 360 1320 1079 1
+clockday 360 1320 0 1079 0
+clockday 360 1320 1 1079 1
+clockday 360 1320 6 1079 6
+clock 360 1320 1080 1
+clockday 360 1320 0 1080 0
+clockday 360 1320 1 1080 1
+clockday 360 1320 6 1080 6
+clock 360 1320 1320 0
+clockday 360 1320 0 1320 0
+clockday 360 1320 1 1320 1
+clockday 360 1320 6 1320 6
+clock 360 1320 1321 0
+clockday 360 1320 0 1321 0
+clockday 360 1320 1 1321 1
+clockday 360 1320 6 1321 6
+clock 360 1320 1439 0
+clockday 360 1320 0 1439 0
+clockday 360 1320 1 1439 1
+clockday 360 1320 6 1439 6
+clock 360 1439 0 0
+clockday 360 1439 0 0 0
+clockday 360 1439 1 0 1
+clockday 360 1439 6 0 6
+clock 360 1439 1 0
+clockday 360 1439 0 1 0
+clockday 360 1439 1 1 1
+clockday 360 1439 6 1 6
+clock 360 1439 359 0
+clockday 360 1439 0 359 0
+clockday 360 1439 1 359 1
+clockday 360 1439 6 359 6
+clock 360 1439 360 1
+clockday 360 1439 0 360 0
+clockday 360 1439 1 360 1
+clockday 360 1439 6 360 6
+clock 360 1439 361 1
+clockday 360 1439 0 361 0
+clockday 360 1439 1 361 1
+clockday 360 1439 6 361 6
+clock 360 1439 719 1
+clockday 360 1439 0 719 0
+clockday 360 1439 1 719 1
+clockday 360 1439 6 719 6
+clock 360 1439 720 1
+clockday 360 1439 0 720 0
+clockday 360 1439 1 720 1
+clockday 360 1439 6 720 6
+clock 360 1439 721 1
+clockday 360 1439 0 721 0
+clockday 360 1439 1 721 1
+clockday 360 1439 6 721 6
+clock 360 1439 1079 1
+clockday 360 1439 0 1079 0
+clockday 360 1439 1 1079 1
+clockday 360 1439 6 1079 6
+clock 360 1439 1080 1
+clockday 360 1439 0 1080 0
+clockday 360 1439 1 1080 1
+clockday 360 1439 6 1080 6
+clock 360 1439 1320 1
+clockday 360 1439 0 1320 0
+clockday 360 1439 1 1320 1
+clockday 360 1439 6 1320 6
+clock 360 1439 1321 1
+clockday 360 1439 0 1321 0
+clockday 360 1439 1 1321 1
+clockday 360 1439 6 1321 6
+clock 360 1439 1439 0
+clockday 360 1439 0 1439 0
+clockday 360 1439 1 1439 1
+clockday 360 1439 6 1439 6
+clock 720 0 0 0
+clockday 720 0 0 0 0
+clockday 720 0 1 0 1
+clockday 720 0 6 0 6
+clock 720 0 1 0
+clockday 720 0 0 1 0
+clockday 720 0 1 1 1
+clockday 720 0 6 1 6
+clock 720 0 359 0
+clockday 720 0 0 359 0
+clockday 720 0 1 359 1
+clockday 720 0 6 359 6
+clock 720 0 360 0
+clockday 720 0 0 360 0
+clockday 720 0 1 360 1
+clockday 720 0 6 360 6
+clock 720 0 361 0
+clockday 720 0 0 361 0
+clockday 720 0 1 361 1
+clockday 720 0 6 361 6
+clock 720 0 719 0
+clockday 720 0 0 719 0
+clockday 720 0 1 719 1
+clockday 720 0 6 719 6
+clock 720 0 720 1
+clockday 720 0 0 720 0
+clockday 720 0 1 720 1
+clockday 720 0 6 720 6
+clock 720 0 721 1
+clockday 720 0 0 721 0
+clockday 720 0 1 721 1
+clockday 720 0 6 721 6
+clock 720 0 1079 1
+clockday 720 0 0 1079 0
+clockday 720 0 1 1079 1
+clockday 720 0 6 1079 6
+clock 720 0 1080 1
+clockday 720 0 0 1080 0
+clockday 720 0 1 1080 1
+clockday 720 0 6 1080 6
+clock 720 0 1320 1
+clockday 720 0 0 1320 0
+clockday 720 0 1 1320 1
+clockday 720 0 6 1320 6
+clock 720 0 1321 1
+clockday 720 0 0 1321 0
+clockday 720 0 1 1321 1
+clockday 720 0 6 1321 6
+clock 720 0 1439 1
+clockday 720 0 0 1439 0
+clockday 720 0 1 1439 1
+clockday 720 0 6 1439 6
+clock 720 360 0 1
+clockday 720 360 0 0 6
+clockday 720 360 1 0 0
+clockday 720 360 6 0 5
+clock 720 360 1 1
+clockday 720 360 0 1 6
+clockday 720 360 1 1 0
+clockday 720 360 6 1 5
+clock 720 360 359 1
+clockday 720 360 0 359 6
+clockday 720 360 1 359 0
+clockday 720 360 6 359 5
+clock 720 360 360 0
+clockday 720 360 0 360 0
+clockday 720 360 1 360 1
+clockday 720 360 6 360 6
+clock 720 360 361 0
+clockday 720 360 0 361 0
+clockday 720 360 1 361 1
+clockday 720 360 6 361 6
+clock 720 360 719 0
+clockday 720 360 0 719 0
+clockday 720 360 1 719 1
+clockday 720 360 6 719 6
+clock 720 360 720 1
+clockday 720 360 0 720 0
+clockday 720 360 1 720 1
+clockday 720 360 6 720 6
+clock 720 360 721 1
+clockday 720 360 0 721 0
+clockday 720 360 1 721 1
+clockday 720 360 6 721 6
+clock 720 360 1079 1
+clockday 720 360 0 1079 0
+clockday 720 360 1 1079 1
+clockday 720 360 6 1079 6
+clock 720 360 1080 1
+clockday 720 360 0 1080 0
+clockday 720 360 1 1080 1
+clockday 720 360 6 1080 6
+clock 720 360 1320 1
+clockday 720 360 0 1320 0
+clockday 720 360 1 1320 1
+clockday 720 360 6 1320 6
+clock 720 360 1321 1
+clockday 720 360 0 1321 0
+clockday 720 360 1 1321 1
+clockday 720 360 6 1321 6
+clock 720 360 1439 1
+clockday 720 360 0 1439 0
+clockday 720 360 1 1439 1
+clockday 720 360 6 1439 6
+clock 720 1080 0 0
+clockday 720 1080 0 0 0
+clockday 720 1080 1 0 1
+clockday 720 1080 6 0 6
+clock 720 1080 1 0
+clockday 720 1080 0 1 0
+clockday 720 1080 1 1 1
+clockday 720 1080 6 1 6
+clock 720 1080 359 0
+clockday 720 1080 0 359 0
+clockday 720 1080 1 359 1
+clockday 720 1080 6 359 6
+clock 720 1080 360 0
+clockday 720 1080 0 360 0
+clockday 720 1080 1 360 1
+clockday 720 1080 6 360 6
+clock 720 1080 361 0
+clockday 720 1080 0 361 0
+clockday 720 1080 1 361 1
+clockday 720 1080 6 361 6
+clock 720 1080 719 0
+clockday 720 1080 0 719 0
+clockday 720 1080 1 719 1
+clockday 720 1080 6 719 6
+clock 720 1080 720 1
+clockday 720 1080 0 720 0
+clockday 720 1080 1 720 1
+clockday 720 1080 6 720 6
+clock 720 1080 721 1
+clockday 720 1080 0 721 0
+clockday 720 1080 1 721 1
+clockday 720 1080 6 721 6
+clock 720 1080 1079 1
+clockday 720 1080 0 1079 0
+clockday 720 1080 1 1079 1
+clockday 720 1080 6 1079 6
+clock 720 1080 1080 0
+clockday 720 1080 0 1080 0
+clockday 720 1080 1 1080 1
+clockday 720 1080 6 1080 6
+clock 720 1080 1320 0
+clockday 720 1080 0 1320 0
+clockday 720 1080 1 1320 1
+clockday 720 1080 6 1320 6
+clock 720 1080 1321 0
+clockday 720 1080 0 1321 0
+clockday 720 1080 1 1321 1
+clockday 720 1080 6 1321 6
+clock 720 1080 1439 0
+clockday 720 1080 0 1439 0
+clockday 720 1080 1 1439 1
+clockday 720 1080 6 1439 6
+clock 720 1320 0 0
+clockday 720 1320 0 0 0
+clockday 720 1320 1 0 1
+clockday 720 1320 6 0 6
+clock 720 1320 1 0
+clockday 720 1320 0 1 0
+clockday 720 1320 1 1 1
+clockday 720 1320 6 1 6
+clock 720 1320 359 0
+clockday 720 1320 0 359 0
+clockday 720 1320 1 359 1
+clockday 720 1320 6 359 6
+clock 720 1320 360 0
+clockday 720 1320 0 360 0
+clockday 720 1320 1 360 1
+clockday 720 1320 6 360 6
+clock 720 1320 361 0
+clockday 720 1320 0 361 0
+clockday 720 1320 1 361 1
+clockday 720 1320 6 361 6
+clock 720 1320 719 0
+clockday 720 1320 0 719 0
+clockday 720 1320 1 719 1
+clockday 720 1320 6 719 6
+clock 720 1320 720 1
+clockday 720 1320 0 720 0
+clockday 720 1320 1 720 1
+clockday 720 1320 6 720 6
+clock 720 1320 721 1
+clockday 720 1320 0 721 0
+clockday 720 1320 1 721 1
+clockday 720 1320 6 721 6
+clock 720 1320 1079 1
+clockday 720 1320 0 1079 0
+clockday 720 1320 1 1079 1
+clockday 720 1320 6 1079 6
+clock 720 1320 1080 1
+clockday 720 1320 0 1080 0
+clockday 720 1320 1 1080 1
+clockday 720 1320 6 1080 6
+clock 720 1320 1320 0
+clockday 720 1320 0 1320 0
+clockday 720 1320 1 1320 1
+clockday 720 1320 6 1320 6
+clock 720 1320 1321 0
+clockday 720 1320 0 1321 0
+clockday 720 1320 1 1321 1
+clockday 720 1320 6 1321 6
+clock 720 1320 1439 0
+clockday 720 1320 0 1439 0
+clockday 720 1320 1 1439 1
+clockday 720 1320 6 1439 6
+clock 720 1439 0 0
+clockday 720 1439 0 0 0
+clockday 720 1439 1 0 1
+clockday 720 1439 6 0 6
+clock 720 1439 1 0
+clockday 720 1439 0 1 0
+clockday 720 1439 1 1 1
+clockday 720 1439 6 1 6
+clock 720 1439 359 0
+clockday 720 1439 0 359 0
+clockday 720 1439 1 359 1
+clockday 720 1439 6 359 6
+clock 720 1439 360 0
+clockday 720 1439 0 360 0
+clockday 720 1439 1 360 1
+clockday 720 1439 6 360 6
+clock 720 1439 361 0
+clockday 720 1439 0 361 0
+clockday 720 1439 1 361 1
+clockday 720 1439 6 361 6
+clock 720 1439 719 0
+clockday 720 1439 0 719 0
+clockday 720 1439 1 719 1
+clockday 720 1439 6 719 6
+clock 720 1439 720 1
+clockday 720 1439 0 720 0
+clockday 720 1439 1 720 1
+clockday 720 1439 6 720 6
+clock 720 1439 721 1
+clockday 720 1439 0 721 0
+clockday 720 1439 1 721 1
+clockday 720 1439 6 721 6
+clock 720 1439 1079 1
+clockday 720 1439 0 1079 0
+clockday 720 1439 1 1079 1
+clockday 720 1439 6 1079 6
+clock 720 1439 1080 1
+clockday 720 1439 0 1080 0
+clockday 720 1439 1 1080 1
+clockday 720 1439 6 1080 6
+clock 720 1439 1320 1
+clockday 720 1439 0 1320 0
+clockday 720 1439 1 1320 1
+clockday 720 1439 6 1320 6
+clock 720 1439 1321 1
+clockday 720 1439 0 1321 0
+clockday 720 1439 1 1321 1
+clockday 720 1439 6 1321 6
+clock 720 1439 1439 0
+clockday 720 1439 0 1439 0
+clockday 720 1439 1 1439 1
+clockday 720 1439 6 1439 6
+clock 1080 0 0 0
+clockday 1080 0 0 0 0
+clockday 1080 0 1 0 1
+clockday 1080 0 6 0 6
+clock 1080 0 1 0
+clockday 1080 0 0 1 0
+clockday 1080 0 1 1 1
+clockday 1080 0 6 1 6
+clock 1080 0 359 0
+clockday 1080 0 0 359 0
+clockday 1080 0 1 359 1
+clockday 1080 0 6 359 6
+clock 1080 0 360 0
+clockday 1080 0 0 360 0
+clockday 1080 0 1 360 1
+clockday 1080 0 6 360 6
+clock 1080 0 361 0
+clockday 1080 0 0 361 0
+clockday 1080 0 1 361 1
+clockday 1080 0 6 361 6
+clock 1080 0 719 0
+clockday 1080 0 0 719 0
+clockday 1080 0 1 719 1
+clockday 1080 0 6 719 6
+clock 1080 0 720 0
+clockday 1080 0 0 720 0
+clockday 1080 0 1 720 1
+clockday 1080 0 6 720 6
+clock 1080 0 721 0
+clockday 1080 0 0 721 0
+clockday 1080 0 1 721 1
+clockday 1080 0 6 721 6
+clock 1080 0 1079 0
+clockday 1080 0 0 1079 0
+clockday 1080 0 1 1079 1
+clockday 1080 0 6 1079 6
+clock 1080 0 1080 1
+clockday 1080 0 0 1080 0
+clockday 1080 0 1 1080 1
+clockday 1080 0 6 1080 6
+clock 1080 0 1320 1
+clockday 1080 0 0 1320 0
+clockday 1080 0 1 1320 1
+clockday 1080 0 6 1320 6
+clock 1080 0 1321 1
+clockday 1080 0 0 1321 0
+clockday 1080 0 1 1321 1
+clockday 1080 0 6 1321 6
+clock 1080 0 1439 1
+clockday 1080 0 0 1439 0
+clockday 1080 0 1 1439 1
+clockday 1080 0 6 1439 6
+clock 1080 360 0 1
+clockday 1080 360 0 0 6
+clockday 1080 360 1 0 0
+clockday 1080 360 6 0 5
+clock 1080 360 1 1
+clockday 1080 360 0 1 6
+clockday 1080 360 1 1 0
+clockday 1080 360 6 1 5
+clock 1080 360 359 1
+clockday 1080 360 0 359 6
+clockday 1080 360 1 359 0
+clockday 1080 360 6 359 5
+clock 1080 360 360 0
+clockday 1080 360 0 360 0
+clockday 1080 360 1 360 1
+clockday 1080 360 6 360 6
+clock 1080 360 361 0
+clockday 1080 360 0 361 0
+clockday 1080 360 1 361 1
+clockday 1080 360 6 361 6
+clock 1080 360 719 0
+clockday 1080 360 0 719 0
+clockday 1080 360 1 719 1
+clockday 1080 360 6 719 6
+clock 1080 360 720 0
+clockday 1080 360 0 720 0
+clockday 1080 360 1 720 1
+clockday 1080 360 6 720 6
+clock 1080 360 721 0
+clockday 1080 360 0 721 0
+clockday 1080 360 1 721 1
+clockday 1080 360 6 721 6
+clock 1080 360 1079 0
+clockday 1080 360 0 1079 0
+clockday 1080 360 1 1079 1
+clockday 1080 360 6 1079 6
+clock 1080 360 1080 1
+clockday 1080 360 0 1080 0
+clockday 1080 360 1 1080 1
+clockday 1080 360 6 1080 6
+clock 1080 360 1320 1
+clockday 1080 360 0 1320 0
+clockday 1080 360 1 1320 1
+clockday 1080 360 6 1320 6
+clock 1080 360 1321 1
+clockday 1080 360 0 1321 0
+clockday 1080 360 1 1321 1
+clockday 1080 360 6 1321 6
+clock 1080 360 1439 1
+clockday 1080 360 0 1439 0
+clockday 1080 360 1 1439 1
+clockday 1080 360 6 1439 6
+clock 1080 720 0 1
+clockday 1080 720 0 0 6
+clockday 1080 720 1 0 0
+clockday 1080 720 6 0 5
+clock 1080 720 1 1
+clockday 1080 720 0 1 6
+clockday 1080 720 1 1 0
+clockday 1080 720 6 1 5
+clock 1080 720 359 1
+clockday 1080 720 0 359 6
+clockday 1080 720 1 359 0
+clockday 1080 720 6 359 5
+clock 1080 720 360 1
+clockday 1080 720 0 360 6
+clockday 1080 720 1 360 0
+clockday 1080 720 6 360 5
+clock 1080 720 361 1
+clockday 1080 720 0 361 6
+clockday 1080 720 1 361 0
+clockday 1080 720 6 361 5
+clock 1080 720 719 1
+clockday 1080 720 0 719 6
+clockday 1080 720 1 719 0
+clockday 1080 720 6 719 5
+clock 1080 720 720 0
+clockday 1080 720 0 720 0
+clockday 1080 720 1 720 1
+clockday 1080 720 6 720 6
+clock 1080 720 721 0
+clockday 1080 720 0 721 0
+clockday 1080 720 1 721 1
+clockday 1080 720 6 721 6
+clock 1080 720 1079 0
+clockday 1080 720 0 1079 0
+clockday 1080 720 1 1079 1
+clockday 1080 720 6 1079 6
+clock 1080 720 1080 1
+clockday 1080 720 0 1080 0
+clockday 1080 720 1 1080 1
+clockday 1080 720 6 1080 6
+clock 1080 720 1320 1
+clockday 1080 720 0 1320 0
+clockday 1080 720 1 1320 1
+clockday 1080 720 6 1320 6
+clock 1080 720 1321 1
+clockday 1080 720 0 1321 0
+clockday 1080 720 1 1321 1
+clockday 1080 720 6 1321 6
+clock 1080 720 1439 1
+clockday 1080 720 0 1439 0
+clockday 1080 720 1 1439 1
+clockday 1080 720 6 1439 6
+clock 1080 1320 0 0
+clockday 1080 1320 0 0 0
+clockday 1080 1320 1 0 1
+clockday 1080 1320 6 0 6
+clock 1080 1320 1 0
+clockday 1080 1320 0 1 0
+clockday 1080 1320 1 1 1
+clockday 1080 1320 6 1 6
+clock 1080 1320 359 0
+clockday 1080 1320 0 359 0
+clockday 1080 1320 1 359 1
+clockday 1080 1320 6 359 6
+clock 1080 1320 360 0
+clockday 1080 1320 0 360 0
+clockday 1080 1320 1 360 1
+clockday 1080 1320 6 360 6
+clock 1080 1320 361 0
+clockday 1080 1320 0 361 0
+clockday 1080 1320 1 361 1
+clockday 1080 1320 6 361 6
+clock 1080 1320 719 0
+clockday 1080 1320 0 719 0
+clockday 1080 1320 1 719 1
+clockday 1080 1320 6 719 6
+clock 1080 1320 720 0
+clockday 1080 1320 0 720 0
+clockday 1080 1320 1 720 1
+clockday 1080 1320 6 720 6
+clock 1080 1320 721 0
+clockday 1080 1320 0 721 0
+clockday 1080 1320 1 721 1
+clockday 1080 1320 6 721 6
+clock 1080 1320 1079 0
+clockday 1080 1320 0 1079 0
+clockday 1080 1320 1 1079 1
+clockday 1080 1320 6 1079 6
+clock 1080 1320 1080 1
+clockday 1080 1320 0 1080 0
+clockday 1080 1320 1 1080 1
+clockday 1080 1320 6 1080 6
+clock 1080 1320 1320 0
+clockday 1080 1320 0 1320 0
+clockday 1080 1320 1 1320 1
+clockday 1080 1320 6 1320 6
+clock 1080 1320 1321 0
+clockday 1080 1320 0 1321 0
+clockday 1080 1320 1 1321 1
+clockday 1080 1320 6 1321 6
+clock 1080 1320 1439 0
+clockday 1080 1320 0 1439 0
+clockday 1080 1320 1 1439 1
+clockday 1080 1320 6 1439 6
+clock 1080 1439 0 0
+clockday 1080 1439 0 0 0
+clockday 1080 1439 1 0 1
+clockday 1080 1439 6 0 6
+clock 1080 1439 1 0
+clockday 1080 1439 0 1 0
+clockday 1080 1439 1 1 1
+clockday 1080 1439 6 1 6
+clock 1080 1439 359 0
+clockday 1080 1439 0 359 0
+clockday 1080 1439 1 359 1
+clockday 1080 1439 6 359 6
+clock 1080 1439 360 0
+clockday 1080 1439 0 360 0
+clockday 1080 1439 1 360 1
+clockday 1080 1439 6 360 6
+clock 1080 1439 361 0
+clockday 1080 1439 0 361 0
+clockday 1080 1439 1 361 1
+clockday 1080 1439 6 361 6
+clock 1080 1439 719 0
+clockday 1080 1439 0 719 0
+clockday 1080 1439 1 719 1
+clockday 1080 1439 6 719 6
+clock 1080 1439 720 0
+clockday 1080 1439 0 720 0
+clockday 1080 1439 1 720 1
+clockday 1080 1439 6 720 6
+clock 1080 1439 721 0
+clockday 1080 1439 0 721 0
+clockday 1080 1439 1 721 1
+clockday 1080 1439 6 721 6
+clock 1080 1439 1079 0
+clockday 1080 1439 0 1079 0
+clockday 1080 1439 1 1079 1
+clockday 1080 1439 6 1079 6
+clock 1080 1439 1080 1
+clockday 1080 1439 0 1080 0
+clockday 1080 1439 1 1080 1
+clockday 1080 1439 6 1080 6
+clock 1080 1439 1320 1
+clockday 1080 1439 0 1320 0
+clockday 1080 1439 1 1320 1
+clockday 1080 1439 6 1320 6
+clock 1080 1439 1321 1
+clockday 1080 1439 0 1321 0
+clockday 1080 1439 1 1321 1
+clockday 1080 1439 6 1321 6
+clock 1080 1439 1439 0
+clockday 1080 1439 0 1439 0
+clockday 1080 1439 1 1439 1
+clockday 1080 1439 6 1439 6
+clock 1320 0 0 0
+clockday 1320 0 0 0 0
+clockday 1320 0 1 0 1
+clockday 1320 0 6 0 6
+clock 1320 0 1 0
+clockday 1320 0 0 1 0
+clockday 1320 0 1 1 1
+clockday 1320 0 6 1 6
+clock 1320 0 359 0
+clockday 1320 0 0 359 0
+clockday 1320 0 1 359 1
+clockday 1320 0 6 359 6
+clock 1320 0 360 0
+clockday 1320 0 0 360 0
+clockday 1320 0 1 360 1
+clockday 1320 0 6 360 6
+clock 1320 0 361 0
+clockday 1320 0 0 361 0
+clockday 1320 0 1 361 1
+clockday 1320 0 6 361 6
+clock 1320 0 719 0
+clockday 1320 0 0 719 0
+clockday 1320 0 1 719 1
+clockday 1320 0 6 719 6
+clock 1320 0 720 0
+clockday 1320 0 0 720 0
+clockday 1320 0 1 720 1
+clockday 1320 0 6 720 6
+clock 1320 0 721 0
+clockday 1320 0 0 721 0
+clockday 1320 0 1 721 1
+clockday 1320 0 6 721 6
+clock 1320 0 1079 0
+clockday 1320 0 0 1079 0
+clockday 1320 0 1 1079 1
+clockday 1320 0 6 1079 6
+clock 1320 0 1080 0
+clockday 1320 0 0 1080 0
+clockday 1320 0 1 1080 1
+clockday 1320 0 6 1080 6
+clock 1320 0 1320 1
+clockday 1320 0 0 1320 0
+clockday 1320 0 1 1320 1
+clockday 1320 0 6 1320 6
+clock 1320 0 1321 1
+clockday 1320 0 0 1321 0
+clockday 1320 0 1 1321 1
+clockday 1320 0 6 1321 6
+clock 1320 0 1439 1
+clockday 1320 0 0 1439 0
+clockday 1320 0 1 1439 1
+clockday 1320 0 6 1439 6
+clock 1320 360 0 1
+clockday 1320 360 0 0 6
+clockday 1320 360 1 0 0
+clockday 1320 360 6 0 5
+clock 1320 360 1 1
+clockday 1320 360 0 1 6
+clockday 1320 360 1 1 0
+clockday 1320 360 6 1 5
+clock 1320 360 359 1
+clockday 1320 360 0 359 6
+clockday 1320 360 1 359 0
+clockday 1320 360 6 359 5
+clock 1320 360 360 0
+clockday 1320 360 0 360 0
+clockday 1320 360 1 360 1
+clockday 1320 360 6 360 6
+clock 1320 360 361 0
+clockday 1320 360 0 361 0
+clockday 1320 360 1 361 1
+clockday 1320 360 6 361 6
+clock 1320 360 719 0
+clockday 1320 360 0 719 0
+clockday 1320 360 1 719 1
+clockday 1320 360 6 719 6
+clock 1320 360 720 0
+clockday 1320 360 0 720 0
+clockday 1320 360 1 720 1
+clockday 1320 360 6 720 6
+clock 1320 360 721 0
+clockday 1320 360 0 721 0
+clockday 1320 360 1 721 1
+clockday 1320 360 6 721 6
+clock 1320 360 1079 0
+clockday 1320 360 0 1079 0
+clockday 1320 360 1 1079 1
+clockday 1320 360 6 1079 6
+clock 1320 360 1080 0
+clockday 1320 360 0 1080 0
+clockday 1320 360 1 1080 1
+clockday 1320 360 6 1080 6
+clock 1320 360 1320 1
+clockday 1320 360 0 1320 0
+clockday 1320 360 1 1320 1
+clockday 1320 360 6 1320 6
+clock 1320 360 1321 1
+clockday 1320 360 0 1321 0
+clockday 1320 360 1 1321 1
+clockday 1320 360 6 1321 6
+clock 1320 360 1439 1
+clockday 1320 360 0 1439 0
+clockday 1320 360 1 1439 1
+clockday 1320 360 6 1439 6
+clock 1320 720 0 1
+clockday 1320 720 0 0 6
+clockday 1320 720 1 0 0
+clockday 1320 720 6 0 5
+clock 1320 720 1 1
+clockday 1320 720 0 1 6
+clockday 1320 720 1 1 0
+clockday 1320 720 6 1 5
+clock 1320 720 359 1
+clockday 1320 720 0 359 6
+clockday 1320 720 1 359 0
+clockday 1320 720 6 359 5
+clock 1320 720 360 1
+clockday 1320 720 0 360 6
+clockday 1320 720 1 360 0
+clockday 1320 720 6 360 5
+clock 1320 720 361 1
+clockday 1320 720 0 361 6
+clockday 1320 720 1 361 0
+clockday 1320 720 6 361 5
+clock 1320 720 719 1
+clockday 1320 720 0 719 6
+clockday 1320 720 1 719 0
+clockday 1320 720 6 719 5
+clock 1320 720 720 0
+clockday 1320 720 0 720 0
+clockday 1320 720 1 720 1
+clockday 1320 720 6 720 6
+clock 1320 720 721 0
+clockday 1320 720 0 721 0
+clockday 1320 720 1 721 1
+clockday 1320 720 6 721 6
+clock 1320 720 1079 0
+clockday 1320 720 0 1079 0
+clockday 1320 720 1 1079 1
+clockday 1320 720 6 1079 6
+clock 1320 720 1080 0
+clockday 1320 720 0 1080 0
+clockday 1320 720 1 1080 1
+clockday 1320 720 6 1080 6
+clock 1320 720 1320 1
+clockday 1320 720 0 1320 0
+clockday 1320 720 1 1320 1
+clockday 1320 720 6 1320 6
+clock 1320 720 1321 1
+clockday 1320 720 0 1321 0
+clockday 1320 720 1 1321 1
+clockday 1320 720 6 1321 6
+clock 1320 720 1439 1
+clockday 1320 720 0 1439 0
+clockday 1320 720 1 1439 1
+clockday 1320 720 6 1439 6
+clock 1320 1080 0 1
+clockday 1320 1080 0 0 6
+clockday 1320 1080 1 0 0
+clockday 1320 1080 6 0 5
+clock 1320 1080 1 1
+clockday 1320 1080 0 1 6
+clockday 1320 1080 1 1 0
+clockday 1320 1080 6 1 5
+clock 1320 1080 359 1
+clockday 1320 1080 0 359 6
+clockday 1320 1080 1 359 0
+clockday 1320 1080 6 359 5
+clock 1320 1080 360 1
+clockday 1320 1080 0 360 6
+clockday 1320 1080 1 360 0
+clockday 1320 1080 6 360 5
+clock 1320 1080 361 1
+clockday 1320 1080 0 361 6
+clockday 1320 1080 1 361 0
+clockday 1320 1080 6 361 5
+clock 1320 1080 719 1
+clockday 1320 1080 0 719 6
+clockday 1320 1080 1 719 0
+clockday 1320 1080 6 719 5
+clock 1320 1080 720 1
+clockday 1320 1080 0 720 6
+clockday 1320 1080 1 720 0
+clockday 1320 1080 6 720 5
+clock 1320 1080 721 1
+clockday 1320 1080 0 721 6
+clockday 1320 1080 1 721 0
+clockday 1320 1080 6 721 5
+clock 1320 1080 1079 1
+clockday 1320 1080 0 1079 6
+clockday 1320 1080 1 1079 0
+clockday 1320 1080 6 1079 5
+clock 1320 1080 1080 0
+clockday 1320 1080 0 1080 0
+clockday 1320 1080 1 1080 1
+clockday 1320 1080 6 1080 6
+clock 1320 1080 1320 1
+clockday 1320 1080 0 1320 0
+clockday 1320 1080 1 1320 1
+clockday 1320 1080 6 1320 6
+clock 1320 1080 1321 1
+clockday 1320 1080 0 1321 0
+clockday 1320 1080 1 1321 1
+clockday 1320 1080 6 1321 6
+clock 1320 1080 1439 1
+clockday 1320 1080 0 1439 0
+clockday 1320 1080 1 1439 1
+clockday 1320 1080 6 1439 6
+clock 1320 1439 0 0
+clockday 1320 1439 0 0 0
+clockday 1320 1439 1 0 1
+clockday 1320 1439 6 0 6
+clock 1320 1439 1 0
+clockday 1320 1439 0 1 0
+clockday 1320 1439 1 1 1
+clockday 1320 1439 6 1 6
+clock 1320 1439 359 0
+clockday 1320 1439 0 359 0
+clockday 1320 1439 1 359 1
+clockday 1320 1439 6 359 6
+clock 1320 1439 360 0
+clockday 1320 1439 0 360 0
+clockday 1320 1439 1 360 1
+clockday 1320 1439 6 360 6
+clock 1320 1439 361 0
+clockday 1320 1439 0 361 0
+clockday 1320 1439 1 361 1
+clockday 1320 1439 6 361 6
+clock 1320 1439 719 0
+clockday 1320 1439 0 719 0
+clockday 1320 1439 1 719 1
+clockday 1320 1439 6 719 6
+clock 1320 1439 720 0
+clockday 1320 1439 0 720 0
+clockday 1320 1439 1 720 1
+clockday 1320 1439 6 720 6
+clock 1320 1439 721 0
+clockday 1320 1439 0 721 0
+clockday 1320 1439 1 721 1
+clockday 1320 1439 6 721 6
+clock 1320 1439 1079 0
+clockday 1320 1439 0 1079 0
+clockday 1320 1439 1 1079 1
+clockday 1320 1439 6 1079 6
+clock 1320 1439 1080 0
+clockday 1320 1439 0 1080 0
+clockday 1320 1439 1 1080 1
+clockday 1320 1439 6 1080 6
+clock 1320 1439 1320 1
+clockday 1320 1439 0 1320 0
+clockday 1320 1439 1 1320 1
+clockday 1320 1439 6 1320 6
+clock 1320 1439 1321 1
+clockday 1320 1439 0 1321 0
+clockday 1320 1439 1 1321 1
+clockday 1320 1439 6 1321 6
+clock 1320 1439 1439 0
+clockday 1320 1439 0 1439 0
+clockday 1320 1439 1 1439 1
+clockday 1320 1439 6 1439 6
+clock 1439 0 0 0
+clockday 1439 0 0 0 0
+clockday 1439 0 1 0 1
+clockday 1439 0 6 0 6
+clock 1439 0 1 0
+clockday 1439 0 0 1 0
+clockday 1439 0 1 1 1
+clockday 1439 0 6 1 6
+clock 1439 0 359 0
+clockday 1439 0 0 359 0
+clockday 1439 0 1 359 1
+clockday 1439 0 6 359 6
+clock 1439 0 360 0
+clockday 1439 0 0 360 0
+clockday 1439 0 1 360 1
+clockday 1439 0 6 360 6
+clock 1439 0 361 0
+clockday 1439 0 0 361 0
+clockday 1439 0 1 361 1
+clockday 1439 0 6 361 6
+clock 1439 0 719 0
+clockday 1439 0 0 719 0
+clockday 1439 0 1 719 1
+clockday 1439 0 6 719 6
+clock 1439 0 720 0
+clockday 1439 0 0 720 0
+clockday 1439 0 1 720 1
+clockday 1439 0 6 720 6
+clock 1439 0 721 0
+clockday 1439 0 0 721 0
+clockday 1439 0 1 721 1
+clockday 1439 0 6 721 6
+clock 1439 0 1079 0
+clockday 1439 0 0 1079 0
+clockday 1439 0 1 1079 1
+clockday 1439 0 6 1079 6
+clock 1439 0 1080 0
+clockday 1439 0 0 1080 0
+clockday 1439 0 1 1080 1
+clockday 1439 0 6 1080 6
+clock 1439 0 1320 0
+clockday 1439 0 0 1320 0
+clockday 1439 0 1 1320 1
+clockday 1439 0 6 1320 6
+clock 1439 0 1321 0
+clockday 1439 0 0 1321 0
+clockday 1439 0 1 1321 1
+clockday 1439 0 6 1321 6
+clock 1439 0 1439 1
+clockday 1439 0 0 1439 0
+clockday 1439 0 1 1439 1
+clockday 1439 0 6 1439 6
+clock 1439 360 0 1
+clockday 1439 360 0 0 6
+clockday 1439 360 1 0 0
+clockday 1439 360 6 0 5
+clock 1439 360 1 1
+clockday 1439 360 0 1 6
+clockday 1439 360 1 1 0
+clockday 1439 360 6 1 5
+clock 1439 360 359 1
+clockday 1439 360 0 359 6
+clockday 1439 360 1 359 0
+clockday 1439 360 6 359 5
+clock 1439 360 360 0
+clockday 1439 360 0 360 0
+clockday 1439 360 1 360 1
+clockday 1439 360 6 360 6
+clock 1439 360 361 0
+clockday 1439 360 0 361 0
+clockday 1439 360 1 361 1
+clockday 1439 360 6 361 6
+clock 1439 360 719 0
+clockday 1439 360 0 719 0
+clockday 1439 360 1 719 1
+clockday 1439 360 6 719 6
+clock 1439 360 720 0
+clockday 1439 360 0 720 0
+clockday 1439 360 1 720 1
+clockday 1439 360 6 720 6
+clock 1439 360 721 0
+clockday 1439 360 0 721 0
+clockday 1439 360 1 721 1
+clockday 1439 360 6 721 6
+clock 1439 360 1079 0
+clockday 1439 360 0 1079 0
+clockday 1439 360 1 1079 1
+clockday 1439 360 6 1079 6
+clock 1439 360 1080 0
+clockday 1439 360 0 1080 0
+clockday 1439 360 1 1080 1
+clockday 1439 360 6 1080 6
+clock 1439 360 1320 0
+clockday 1439 360 0 1320 0
+clockday 1439 360 1 1320 1
+clockday 1439 360 6 1320 6
+clock 1439 360 1321 0
+clockday 1439 360 0 1321 0
+clockday 1439 360 1 1321 1
+clockday 1439 360 6 1321 6
+clock 1439 360 1439 1
+clockday 1439 360 0 1439 0
+clockday 1439 360 1 1439 1
+clockday 1439 360 6 1439 6
+clock 1439 720 0 1
+clockday 1439 720 0 0 6
+clockday 1439 720 1 0 0
+clockday 1439 720 6 0 5
+clock 1439 720 1 1
+clockday 1439 720 0 1 6
+clockday 1439 720 1 1 0
+clockday 1439 720 6 1 5
+clock 1439 720 359 1
+clockday 1439 720 0 359 6
+clockday 1439 720 1 359 0
+clockday 1439 720 6 359 5
+clock 1439 720 360 1
+clockday 1439 720 0 360 6
+clockday 1439 720 1 360 0
+clockday 1439 720 6 360 5
+clock 1439 720 361 1
+clockday 1439 720 0 361 6
+clockday 1439 720 1 361 0
+clockday 1439 720 6 361 5
+clock 1439 720 719 1
+clockday 1439 720 0 719 6
+clockday 1439 720 1 719 0
+clockday 1439 720 6 719 5
+clock 1439 720 720 0
+clockday 1439 720 0 720 0
+clockday 1439 720 1 720 1
+clockday 1439 720 6 720 6
+clock 1439 720 721 0
+clockday 1439 720 0 721 0
+clockday 1439 720 1 721 1
+clockday 1439 720 6 721 6
+clock 1439 720 1079 0
+clockday 1439 720 0 1079 0
+clockday 1439 720 1 1079 1
+clockday 1439 720 6 1079 6
+clock 1439 720 1080 0
+clockday 1439 720 0 1080 0
+clockday 1439 720 1 1080 1
+clockday 1439 720 6 1080 6
+clock 1439 720 1320 0
+clockday 1439 720 0 1320 0
+clockday 1439 720 1 1320 1
+clockday 1439 720 6 1320 6
+clock 1439 720 1321 0
+clockday 1439 720 0 1321 0
+clockday 1439 720 1 1321 1
+clockday 1439 720 6 1321 6
+clock 1439 720 1439 1
+clockday 1439 720 0 1439 0
+clockday 1439 720 1 1439 1
+clockday 1439 720 6 1439 6
+clock 1439 1080 0 1
+clockday 1439 1080 0 0 6
+clockday 1439 1080 1 0 0
+clockday 1439 1080 6 0 5
+clock 1439 1080 1 1
+clockday 1439 1080 0 1 6
+clockday 1439 1080 1 1 0
+clockday 1439 1080 6 1 5
+clock 1439 1080 359 1
+clockday 1439 1080 0 359 6
+clockday 1439 1080 1 359 0
+clockday 1439 1080 6 359 5
+clock 1439 1080 360 1
+clockday 1439 1080 0 360 6
+clockday 1439 1080 1 360 0
+clockday 1439 1080 6 360 5
+clock 1439 1080 361 1
+clockday 1439 1080 0 361 6
+clockday 1439 1080 1 361 0
+clockday 1439 1080 6 361 5
+clock 1439 1080 719 1
+clockday 1439 1080 0 719 6
+clockday 1439 1080 1 719 0
+clockday 1439 1080 6 719 5
+clock 1439 1080 720 1
+clockday 1439 1080 0 720 6
+clockday 1439 1080 1 720 0
+clockday 1439 1080 6 720 5
+clock 1439 1080 721 1
+clockday 1439 1080 0 721 6
+clockday 1439 1080 1 721 0
+clockday 1439 1080 6 721 5
+clock 1439 1080 1079 1
+clockday 1439 1080 0 1079 6
+clockday 1439 1080 1 1079 0
+clockday 1439 1080 6 1079 5
+clock 1439 1080 1080 0
+clockday 1439 1080 0 1080 0
+clockday 1439 1080 1 1080 1
+clockday 1439 1080 6 1080 6
+clock 1439 1080 1320 0
+clockday 1439 1080 0 1320 0
+clockday 1439 1080 1 1320 1
+clockday 1439 1080 6 1320 6
+clock 1439 1080 1321 0
+clockday 1439 1080 0 1321 0
+clockday 1439 1080 1 1321 1
+clockday 1439 1080 6 1321 6
+clock 1439 1080 1439 1
+clockday 1439 1080 0 1439 0
+clockday 1439 1080 1 1439 1
+clockday 1439 1080 6 1439 6
+clock 1439 1320 0 1
+clockday 1439 1320 0 0 6
+clockday 1439 1320 1 0 0
+clockday 1439 1320 6 0 5
+clock 1439 1320 1 1
+clockday 1439 1320 0 1 6
+clockday 1439 1320 1 1 0
+clockday 1439 1320 6 1 5
+clock 1439 1320 359 1
+clockday 1439 1320 0 359 6
+clockday 1439 1320 1 359 0
+clockday 1439 1320 6 359 5
+clock 1439 1320 360 1
+clockday 1439 1320 0 360 6
+clockday 1439 1320 1 360 0
+clockday 1439 1320 6 360 5
+clock 1439 1320 361 1
+clockday 1439 1320 0 361 6
+clockday 1439 1320 1 361 0
+clockday 1439 1320 6 361 5
+clock 1439 1320 719 1
+clockday 1439 1320 0 719 6
+clockday 1439 1320 1 719 0
+clockday 1439 1320 6 719 5
+clock 1439 1320 720 1
+clockday 1439 1320 0 720 6
+clockday 1439 1320 1 720 0
+clockday 1439 1320 6 720 5
+clock 1439 1320 721 1
+clockday 1439 1320 0 721 6
+clockday 1439 1320 1 721 0
+clockday 1439 1320 6 721 5
+clock 1439 1320 1079 1
+clockday 1439 1320 0 1079 6
+clockday 1439 1320 1 1079 0
+clockday 1439 1320 6 1079 5
+clock 1439 1320 1080 1
+clockday 1439 1320 0 1080 6
+clockday 1439 1320 1 1080 0
+clockday 1439 1320 6 1080 5
+clock 1439 1320 1320 0
+clockday 1439 1320 0 1320 0
+clockday 1439 1320 1 1320 1
+clockday 1439 1320 6 1320 6
+clock 1439 1320 1321 0
+clockday 1439 1320 0 1321 0
+clockday 1439 1320 1 1321 1
+clockday 1439 1320 6 1321 6
+clock 1439 1320 1439 1
+clockday 1439 1320 0 1439 0
+clockday 1439 1320 1 1439 1
+clockday 1439 1320 6 1439 6
+sunday 1 0 0 6
+sunday 0 0 0 0
+sunday 1 0 1 6
+sunday 0 0 1 0
+sunday 1 0 359 6
+sunday 0 0 359 0
+sunday 1 0 360 6
+sunday 0 0 360 0
+sunday 1 0 361 6
+sunday 0 0 361 0
+sunday 1 0 719 6
+sunday 0 0 719 0
+sunday 1 0 720 0
+sunday 0 0 720 0
+sunday 1 0 721 0
+sunday 0 0 721 0
+sunday 1 0 1079 0
+sunday 0 0 1079 0
+sunday 1 0 1080 0
+sunday 0 0 1080 0
+sunday 1 0 1320 0
+sunday 0 0 1320 0
+sunday 1 0 1321 0
+sunday 0 0 1321 0
+sunday 1 0 1439 0
+sunday 0 0 1439 0
+sunday 1 1 0 0
+sunday 0 1 0 1
+sunday 1 1 1 0
+sunday 0 1 1 1
+sunday 1 1 359 0
+sunday 0 1 359 1
+sunday 1 1 360 0
+sunday 0 1 360 1
+sunday 1 1 361 0
+sunday 0 1 361 1
+sunday 1 1 719 0
+sunday 0 1 719 1
+sunday 1 1 720 1
+sunday 0 1 720 1
+sunday 1 1 721 1
+sunday 0 1 721 1
+sunday 1 1 1079 1
+sunday 0 1 1079 1
+sunday 1 1 1080 1
+sunday 0 1 1080 1
+sunday 1 1 1320 1
+sunday 0 1 1320 1
+sunday 1 1 1321 1
+sunday 0 1 1321 1
+sunday 1 1 1439 1
+sunday 0 1 1439 1
+sunday 1 6 0 5
+sunday 0 6 0 6
+sunday 1 6 1 5
+sunday 0 6 1 6
+sunday 1 6 359 5
+sunday 0 6 359 6
+sunday 1 6 360 5
+sunday 0 6 360 6
+sunday 1 6 361 5
+sunday 0 6 361 6
+sunday 1 6 719 5
+sunday 0 6 719 6
+sunday 1 6 720 6
+sunday 0 6 720 6
+sunday 1 6 721 6
+sunday 0 6 721 6
+sunday 1 6 1079 6
+sunday 0 6 1079 6
+sunday 1 6 1080 6
+sunday 0 6 1080 6
+sunday 1 6 1320 6
+sunday 0 6 1320 6
+sunday 1 6 1321 6
+sunday 0 6 1321 6
+sunday 1 6 1439 6
+sunday 0 6 1439 6
+cap 1 1 1 1
+cap 1 1 2 1
+cap 1 1 5 1
+cap 1 1 20 1
+cap 1 5 1 2
+cap 1 5 2 3
+cap 1 5 5 5
+cap 1 5 20 5
+cap 1 30 1 2
+cap 1 30 2 3
+cap 1 30 5 6
+cap 1 30 20 21
+cap 1 50 1 2
+cap 1 50 2 3
+cap 1 50 5 6
+cap 1 50 20 21
+cap 1 99 1 2
+cap 1 99 2 3
+cap 1 99 5 6
+cap 1 99 20 21
+cap 1 100 1 2
+cap 1 100 2 3
+cap 1 100 5 6
+cap 1 100 20 21
+cap 5 1 1 4
+cap 5 1 2 3
+cap 5 1 5 1
+cap 5 1 20 1
+cap 5 5 1 5
+cap 5 5 2 5
+cap 5 5 5 5
+cap 5 5 20 5
+cap 5 30 1 6
+cap 5 30 2 7
+cap 5 30 5 10
+cap 5 30 20 25
+cap 5 50 1 6
+cap 5 50 2 7
+cap 5 50 5 10
+cap 5 50 20 25
+cap 5 99 1 6
+cap 5 99 2 7
+cap 5 99 5 10
+cap 5 99 20 25
+cap 5 100 1 6
+cap 5 100 2 7
+cap 5 100 5 10
+cap 5 100 20 25
+cap 30 1 1 29
+cap 30 1 2 28
+cap 30 1 5 25
+cap 30 1 20 10
+cap 30 5 1 29
+cap 30 5 2 28
+cap 30 5 5 25
+cap 30 5 20 10
+cap 30 30 1 30
+cap 30 30 2 30
+cap 30 30 5 30
+cap 30 30 20 30
+cap 30 50 1 31
+cap 30 50 2 32
+cap 30 50 5 35
+cap 30 50 20 50
+cap 30 99 1 31
+cap 30 99 2 32
+cap 30 99 5 35
+cap 30 99 20 50
+cap 30 100 1 31
+cap 30 100 2 32
+cap 30 100 5 35
+cap 30 100 20 50
+cap 50 1 1 49
+cap 50 1 2 48
+cap 50 1 5 45
+cap 50 1 20 30
+cap 50 5 1 49
+cap 50 5 2 48
+cap 50 5 5 45
+cap 50 5 20 30
+cap 50 30 1 49
+cap 50 30 2 48
+cap 50 30 5 45
+cap 50 30 20 30
+cap 50 50 1 50
+cap 50 50 2 50
+cap 50 50 5 50
+cap 50 50 20 50
+cap 50 99 1 51
+cap 50 99 2 52
+cap 50 99 5 55
+cap 50 99 20 70
+cap 50 100 1 51
+cap 50 100 2 52
+cap 50 100 5 55
+cap 50 100 20 70
+cap 99 1 1 98
+cap 99 1 2 97
+cap 99 1 5 94
+cap 99 1 20 79
+cap 99 5 1 98
+cap 99 5 2 97
+cap 99 5 5 94
+cap 99 5 20 79
+cap 99 30 1 98
+cap 99 30 2 97
+cap 99 30 5 94
+cap 99 30 20 79
+cap 99 50 1 98
+cap 99 50 2 97
+cap 99 50 5 94
+cap 99 50 20 79
+cap 99 99 1 99
+cap 99 99 2 99
+cap 99 99 5 99
+cap 99 99 20 99
+cap 99 100 1 100
+cap 99 100 2 100
+cap 99 100 5 100
+cap 99 100 20 100
+cap 100 1 1 99
+cap 100 1 2 98
+cap 100 1 5 95
+cap 100 1 20 80
+cap 100 5 1 99
+cap 100 5 2 98
+cap 100 5 5 95
+cap 100 5 20 80
+cap 100 30 1 99
+cap 100 30 2 98
+cap 100 30 5 95
+cap 100 30 20 80
+cap 100 50 1 99
+cap 100 50 2 98
+cap 100 50 5 95
+cap 100 50 20 80
+cap 100 99 1 99
+cap 100 99 2 99
+cap 100 99 5 99
+cap 100 99 20 99
+cap 100 100 1 100
+cap 100 100 2 100
+cap 100 100 5 100
+cap 100 100 20 100

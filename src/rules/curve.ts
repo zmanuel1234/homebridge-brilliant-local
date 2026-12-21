@@ -61,6 +61,14 @@ export function curveLevel(sm: Smoothing, from: number, to: number, fraction: nu
   return Math.min(100, Math.max(1, Math.round(level)));
 }
 
+/**
+ * One step of a gradual change with a largest step `cap` (percentage points; undefined: no limit): from the level the
+ * light has (`have`) toward the level the curve wants now, at most `cap` away. Proved in proofs/rules (`capStep_*`).
+ */
+export function capStep(have: number, want: number, cap: number | undefined): number {
+  return cap !== undefined && Math.abs(want - have) > cap ? have + Math.sign(want - have) * cap : want;
+}
+
 /** Fills in what is missing, from the most specific setting to the least. */
 export function mergeSmoothing(...layers: Array<SmoothingSetting | undefined>): Smoothing {
   const out: Smoothing = { ...DEFAULT_SMOOTHING };

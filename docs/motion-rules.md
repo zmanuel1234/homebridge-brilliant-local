@@ -36,7 +36,7 @@ left exactly as it is now: if the rules had switched it on, it stays on until yo
 log says so. If the rule is added again later, it starts from what the light reports then. Only the rules are picked up this way: any other setting, and
 rules on a plugin that started with the mesh switched off, need a restart of the child bridge.
 
-**Notes on a line.** The Rules tab marks a line in red when it is probably not what was meant: a clock window that carries over midnight and runs longer than 12 hours (easy to do by swapping From and Until), days together with a sunrise or sunset window (days there are the calendar day it is now, so the hours after midnight belong to the next day), a line that no earlier line leaves a chance to match, a clock line with a missing or equal time or a line with no sensor (the plugin leaves such a line out and logs an error). A window that carries over midnight and is 12 hours or shorter (11 PM to 7 AM) is only mentioned, in grey. The notes do not change what a line does.
+**Notes on a line.** The Rules tab marks a line in red when it is probably not what was meant: a clock window that carries over midnight and runs longer than 12 hours (easy to do by swapping From and Until), a line that no earlier line leaves a chance to match, a clock line with a missing or equal time or a line with no sensor (the plugin leaves such a line out and logs an error). A window that carries over midnight and is 12 hours or shorter (11 PM to 7 AM), and days on a sunset to sunrise line, are only mentioned, in grey. The notes do not change what a line does.
 
 ## A panel's own lights
 
@@ -144,7 +144,7 @@ Each panel stores, per light, whether Brilliant's own motion lighting switches i
 
 ## Days of the week and several lights
 
-A profile can have `days`: a list of 0 (Sunday) to 6 (Saturday) it applies on; leave it out for every day. A clock window that passes midnight belongs to the day it started: a Saturday 22:00 to 06:00 profile is still in force early Sunday morning.
+A profile can have `days`: a list of 0 (Sunday) to 6 (Saturday) it applies on; leave it out for every day. A window that passes midnight belongs to the day it started: a Saturday 22:00 to 06:00 profile is still in force early Sunday morning, and so is a Saturday sunset to sunrise profile (its night counts for the evening it began, until sunrise). Before 0.5.2 the hours after midnight of a sunset to sunrise line counted for the new day.
 
 A rule can list more lights in `alsoLights`. Each of them follows the same profiles, mode and quiet time, but is tracked, switched on and switched off by itself. A light can still be in only one rule.
 
