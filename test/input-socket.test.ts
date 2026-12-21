@@ -29,6 +29,29 @@ test('input line: only {"input": name} is understood', () => {
   for (const bad of ['', 'hello', '[]', '{"input":5}', '{"input":""}', '{"other":"x"}', `{"input":"${'x'.repeat(200)}"}`, 'x'.repeat(2000)]) assert.deepEqual(readInputLine(bad), { error: 'bad request' }, bad.slice(0, 20));
 });
 
+test('input line: {"cleared": name} is the end of motion; both keys at once are not understood', () => {
+  assert.deepEqual(readInputLine('{"cleared":" Ring kitchen "}'), { name: 'Ring kitchen', cleared: true });
+  for (const bad of ['{"input":"a","cleared":"a"}', '{"cleared":""}', '{"cleared":true}']) assert.deepEqual(readInputLine(bad), { error: 'bad request' }, bad);
+});
+
+test('input socket: an end of motion goes to onCleared, not to the rules; without onCleared it is "bad request"', async () => {
+  const dir = folder();
+  const motion: string[] = [], ended: string[] = [];
+  const l = logger();
+  const sock = new InputSocket({ folder: dir, log: l.log, onInput: (n) => (motion.push(n), 'ok' as const), onCleared: (n) => (n === 'Ring kitchen' ? (ended.push(n), 'ok' as const) : ('unknown input' as const)) });
+  assert.equal(await sock.start(), true);
+  const path = inputSocketPath(dir);
+  assert.equal(await send(path, 'Ring kitchen', 3000, true), 'ok');
+  assert.equal(await send(path, 'Nope', 3000, true), 'unknown input');
+  assert.deepEqual([motion, ended], [[], ['Ring kitchen']]);
+  sock.stop();
+  const dir2 = folder();
+  const old = new InputSocket({ folder: dir2, log: l.log, onInput: () => 'ok' as const });
+  assert.equal(await old.start(), true);
+  assert.equal(await send(inputSocketPath(dir2), 'Ring kitchen', 3000, true), 'bad request');
+  old.stop();
+});
+
 test('input socket: a configured input gets its motion, an unknown name and a bad line do not', async () => {
   const dir = folder();
   const seen: string[] = [];

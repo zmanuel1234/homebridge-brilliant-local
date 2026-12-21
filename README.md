@@ -511,6 +511,8 @@ motion from earlier has seen a later start, and the other way round. Per sensor,
 raise its threshold for motion. With three or more sensors, **missed** counts the moments two or more of the others saw
 and it did not: a reason to lower it (only counted from when that sensor was in the log, so a panel logged from this
 afternoon isn't charged with this morning). With only two sensors an event on one alone can be either, so look at both.
+**A motion input in a group** (a Ring sensor passed on to a rule, see [motion inputs](docs/motion-rules.md#motion-inputs-any-other-homekit-sensor)): with the level log on, each motion of a motion input is logged as it arrives (from Home or over the socket), and its end too if its sender passes that on (only over the socket: a switch in Home says only "motion"). It has no level, but it is a sensor of a different kind, so in a group it shows which events the switches saw that it saw too, which ones it saw alone, and the ones a switch missed. Its motion arrives later than the switches' (Ring's goes through Ring's servers), so it is matched with a wider slack, `--input-within` (30 seconds by default), only in front of its events, and the group says how long after the nearest switch it typically came.
+
 Nothing is filtered when the log is written: it keeps everything, and the groups are only applied in the report, so the
 same log can be read with other groups. Turn the setting off when you're done.
 

@@ -183,6 +183,11 @@ export class MeshLink {
     this.sensorLog?.panelRow(name, event, level, low, high);
   }
 
+  /** A motion input (another sensor, such as a Ring one, passed on by Home or over the socket), for the level log (if it is on). */
+  inputSensorRow(name: string, event: 'motion' | 'cleared' | 'connected', why: string): void {
+    this.sensorLog?.inputRow(name, event, why);
+  }
+
   /** Calls `f` whenever the radio comes up (for the Details tab's reads). */
   onRadioUp(f: () => void): void {
     this.upListeners.push(f);

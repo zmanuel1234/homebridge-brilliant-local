@@ -156,8 +156,8 @@ test('calibrate: --group finds the events no other sensor in the same place saw,
   const out = run.stdout;
   assert.match(out, /Group: Stair A, Stair B, Corridor C, Living Room Panel Motion\n {2}moments with motion: 6 \(events overlapping in time, or within 10 s, are one moment\)\n {2}sensors that saw each: 4 in 3, 3 in 2, 1 in 1/);
   assert.match(out, /Stair A: 6 event\(s\), 1 alone, missed 0 the others saw\n {4}alone at \S+ 10:01:40 {2}lasted 8 s {2}peak 60/);
-  assert.match(out, /Corridor C: 3 event\(s\), 0 alone \(in the log only from 11-30 10:10: earlier moments are not counted as missed\), missed 2 the others saw/);
-  assert.match(out, /Living Room Panel Motion: 5 event\(s\), 0 alone \(in the log only from 11-30 10:10: [^)]*\), missed 0 the others saw/);
+  assert.match(out, /Corridor C: 3 event\(s\), 0 alone, missed 2 the others saw/); // in the log from 10:10, but it skipped no moment
+  assert.match(out, /Living Room Panel Motion: 5 event\(s\), 0 alone, missed 0 the others saw/);
   assert.match(out, /Group: Up One, Up Two\n {2}moments with motion: 2 \(events overlapping in time, or within 10 s, are one moment\)/);
   assert.match(out, /Up One: 2 event\(s\), 1 alone\n {4}alone at \S+ 11:06:40 {2}lasted 98 s {2}peak 80\n {2}Up Two: 2 event\(s\), 0 alone\n/);
   assert.match(out, /With two sensors, an event on one alone is either a false trigger on it or one the other missed/);
@@ -231,7 +231,7 @@ test("calibrate: a panel's 'stopped' row ends its level, and a sensor is not cou
   // 30 held from 11:30 until the stop at 11:35: five minutes, not until the end of the log at 14:00.
   assert.match(out, /at rest \(over 5 min, each level weighed by how long it held\): at 0 for 0%, typical 30/);
   // 12:00 is the only moment after it was logged that it missed; 09:00 and 10:00 are before (its "connected" row, not its first motion, says from when).
-  assert.match(out, /Living Room Panel Motion: 2 event\(s\), 0 alone \(in the log only from 11-30 10:30: earlier moments are not counted as missed\), missed 1 the others saw/);
+  assert.match(out, /Living Room Panel Motion: 2 event\(s\), 0 alone \(in the log only from 11-30 10:30: [0-9]+ earlier moment\(s\) not counted as missed\), missed 1 the others saw/);
   assert.match(out, /no levels came during these events \(its Motion level reporting was off then\)/);
 });
 
@@ -276,4 +276,62 @@ test('calibrate: rows cut short after their time, a trailing Z, --events 0 and a
   const negative = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--last', '-1'], { encoding: 'utf8' });
   assert.notEqual(negative.status, 0);
   assert.match(negative.stderr, /--last must be more than 0/);
+});
+
+test('calibrate: a motion input (a Ring sensor) in a group: matched with its wider slack, its delay after the switches, its lone event', { skip: have ? false : `${PYTHON} isn't available` }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'calibrate-'));
+  const file = join(dir, 'sensor-levels.csv');
+  const lines = [HEADER, `${T('09:59:00.000')},Ring,input,level,,,,,connected`];
+  ['10:00', '10:20', '10:40'].forEach((m, i) => {
+    lines.push(`${T(`${m}:00.000`)},A,1,motion,,20,95,-70,`, `${T(`${m}:05.000`)},A,1,cleared,,20,95,-70,`);
+    lines.push(`${T(`${m}:01.000`)},B,2,motion,,20,95,-70,`, `${T(`${m}:06.000`)},B,2,cleared,,20,95,-70,`);
+    // 20, 22 and 24 s after A: 14 to 18 s after the switches cleared, so joined only with the wider slack
+    lines.push(`${T(`${m}:${20 + i * 2}.000`)},Ring,input,motion,,,,,socket`);
+  });
+  lines.push(`${T('10:20:50.000')},Ring,input,cleared,,,,,socket`);
+  lines.push(`${T('11:00:00.000')},Ring,input,motion,,,,,socket`);
+  writeFileSync(file, lines.join('\n') + '\n');
+  const run = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--group', 'A,B,Ring'], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const out = run.stdout;
+  assert.match(out, /\nRing\n {2}a motion input[^\n]*\n {2}motion events: 4 \(came by socket\)\n {2}lasted \(from motion to its end, 1 of 4 events\): shortest 28 s/);
+  assert.match(out, /one motion message/);
+  assert.match(out, /30 s for a motion input/);
+  assert.match(out, /A: 3 event\(s\), 0 alone, missed 0 the others saw/);
+  assert.match(out, /B: 3 event\(s\), 0 alone, missed 0/, 'no note about B being logged late: it missed nothing before');
+  assert.match(out, /Ring: 4 event\(s\), 1 alone, missed 0/);
+  assert.match(out, /Ring came 21 s after the nearest start of another sensor, typically \(from 19 to 23 s, 3 event\(s\)\)/);
+  // with the switches' slack only, the Ring events fall apart from the switches
+  const narrow = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--group', 'A,B,Ring', '--input-within', '2'], { encoding: 'utf8' }).stdout;
+  assert.match(narrow, /Ring: 4 event\(s\), 4 alone/);
+});
+
+test("calibrate: an event whose end was lost doesn't stretch to the next motion", { skip: have ? false : `${PYTHON} isn't available` }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'calibrate-'));
+  const file = join(dir, 'sensor-levels.csv');
+  writeFileSync(file, [HEADER,
+    `${T('10:00:00.000')},A,1,motion,,20,95,-70,`,
+    `${T('10:30:00.000')},A,1,motion,,20,95,-70,`, `${T('10:30:05.000')},A,1,cleared,,20,95,-70,`,
+    `${T('10:10:00.000')},B,2,motion,,20,95,-70,`, `${T('10:10:04.000')},B,2,cleared,,20,95,-70,`,
+  ].join('\n') + '\n');
+  const out = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--group', 'A,B'], { encoding: 'utf8' }).stdout;
+  // before, A's first event ran to 10:30 and B's 10:10 event was counted as seen by A
+  assert.match(out, /A: 2 event\(s\), 2 alone/);
+  assert.match(out, /B: 1 event\(s\), 1 alone/);
+});
+
+test("calibrate: a motion input's wide slack is only in front of its events: a switch's false trigger after it is still alone; lingering is not a delay", { skip: have ? false : `${PYTHON} isn't available` }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'calibrate-'));
+  const file = join(dir, 'sensor-levels.csv');
+  writeFileSync(file, [HEADER,
+    `${T('10:00:10.000')},Ring,input,motion,,,,,socket`,
+    `${T('10:00:45.000')},A,1,motion,,20,95,-70,`, `${T('10:00:47.000')},A,1,cleared,,20,95,-70,`,
+    // someone lingering: A in motion for two minutes, Ring a minute in
+    `${T('11:00:00.000')},A,1,motion,,20,95,-70,`, `${T('11:02:00.000')},A,1,cleared,,20,95,-70,`,
+    `${T('11:01:00.000')},Ring,input,motion,,,,,socket`,
+  ].join('\n') + '\n');
+  const out = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--group', 'A,Ring'], { encoding: 'utf8' }).stdout;
+  assert.match(out, /A: 2 event\(s\), 1 alone/);
+  assert.match(out, /Ring: 2 event\(s\), 1 alone/);
+  assert.doesNotMatch(out, /came \d+ s after/, 'a minute into a long event is not a path delay');
 });

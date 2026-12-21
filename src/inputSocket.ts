@@ -1,5 +1,7 @@
 // A local socket other programs (another Homebridge plugin, a script) use to say "motion" at one of the motion inputs,
-// with no Home automation in between. One JSON line per connection: {"input":"Ring kitchen"}. The answer is one line:
+// with no Home automation in between. One JSON line per connection: {"input":"Ring kitchen"} for motion, or
+// {"cleared":"Ring kitchen"} when that motion ended (only written to the level log; the rules don't use it, and a
+// different key so that an older plugin answers "bad request" instead of taking it for motion). The answer is one line:
 // "ok", or "unknown input", "bad request", "busy". Only the names listed under Motion rules -> Motion inputs count,
 // and all a message can do is the same as turning that input's switch on. The socket file is private to the user that
 // runs Homebridge (mode 0600 in a 0700 folder); there is no network port.
@@ -24,17 +26,24 @@ export interface InputSocketOptions {
   folder: string;
   /** Motion at an input: 'ok' when delivered, 'unknown input' when the name isn't a configured input, 'not ready' when the rules aren't running yet. */
   onInput: (name: string) => 'ok' | 'unknown input' | 'not ready';
+  /** The end of an input's motion: 'ok', or 'unknown input'. Optional: without it, an end is answered "bad request". */
+  onCleared?: (name: string) => 'ok' | 'unknown input';
   log: { debug: (m: string) => void; warn: (m: string) => void };
   now?: () => number;
 }
 
-/** What a line says, as the answer a client gets (and the name to act on when it is "ok"). */
-export function readInputLine(line: string): { name: string } | { error: 'bad request' } {
+/** What a line says, as the answer a client gets (and the name to act on when it is "ok"): motion, or the end of it. */
+export function readInputLine(line: string): { name: string; cleared?: true } | { error: 'bad request' } {
   if (line.length === 0 || line.length > MAX_LINE) return { error: 'bad request' };
   try {
     const o: unknown = JSON.parse(line);
-    const name = typeof o === 'object' && o !== null && !Array.isArray(o) ? (o as { input?: unknown }).input : undefined;
-    return typeof name === 'string' && name.trim() !== '' && name.length <= 100 ? { name: name.trim() } : { error: 'bad request' };
+    if (typeof o !== 'object' || o === null || Array.isArray(o)) return { error: 'bad request' };
+    const { input, cleared } = o as { input?: unknown; cleared?: unknown };
+    const ok = (n: unknown): n is string => typeof n === 'string' && n.trim() !== '' && n.length <= 100;
+    if (input !== undefined && cleared !== undefined) return { error: 'bad request' }; // one or the other
+    if (ok(input)) return { name: input.trim() };
+    if (ok(cleared)) return { name: cleared.trim(), cleared: true };
+    return { error: 'bad request' };
   } catch {
     return { error: 'bad request' };
   }
@@ -150,13 +159,14 @@ export class InputSocket {
     const read = readInputLine(line);
     if ('error' in read) return read.error;
     if (++this.windowCount > MAX_PER_SECOND) return 'busy';
-    let result: ReturnType<InputSocketOptions['onInput']> = 'not ready';
+    let result: string = 'not ready';
     try {
-      result = this.o.onInput(read.name);
+      if (read.cleared) result = this.o.onCleared ? this.o.onCleared(read.name) : 'bad request';
+      else result = this.o.onInput(read.name);
     } catch (err) {
       this.o.log.debug(`Motion inputs: ${(err as Error).message}`);
     }
-    this.o.log.debug(`Motion inputs: "${read.name.replace(/[^\x20-\x7e]/g, '?')}" over the socket: ${result}.`);
+    this.o.log.debug(`Motion inputs: "${read.name.replace(/[^\x20-\x7e]/g, '?')}"${read.cleared ? ' cleared' : ''} over the socket: ${result}.`);
     return result;
   }
 
