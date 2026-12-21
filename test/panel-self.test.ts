@@ -144,8 +144,10 @@ test('panel settings: the motion level keep-alive is told before the write, not 
 
 test('panel settings: motion level reporting is said as on or off, and an agent from before it says what to do', async () => {
   const calls: [string, number][] = [];
-  let old = false;
-  const t = setup({ isUp: true, ownConfig: async (k, v) => { if (old) throw new Error('not a setting this agent changes'); calls.push([k, v]); return { before: 1 - v, now: v }; } });
+  let old: false | 'words' | 'code' = false;
+  // As the panel client rejects it: "the panel refused: " and the agent's words, or (a newer agent) a code with any words.
+  const refusal = (): Error => (old === 'code' ? Object.assign(new Error('the panel refused: worded some other way'), { refusal: 'unsupported' }) : new Error('the panel refused: not a setting this agent changes'));
+  const t = setup({ isUp: true, ownConfig: async (k, v) => { if (old) throw refusal(); calls.push([k, v]); return { before: 1 - v, now: v }; } });
   t.self.start();
   try {
     const on = await t.send({ panel: 'Hall panel', key: 'motionScore', value: 1 });
@@ -158,10 +160,12 @@ test('panel settings: motion level reporting is said as on or off, and an agent 
     assert.deepEqual(calls, [['motionScore', 1], ['motionScore', 0]]);
     assert.equal((await t.send({ panel: 'Hall panel', key: 'motionScore', value: 2 })).ok, false, 'out of range: refused before the panel');
     assert.equal(calls.length, 2);
-    old = true;
-    const refused = await t.send({ panel: 'Hall panel', key: 'motionScore', value: 1 });
-    assert.equal(refused.ok, false);
-    assert.match(refused.message, /too old for this setting: install it again on the Setup tab/);
+    for (const how of ['words', 'code'] as const) {
+      old = how;
+      const refused = await t.send({ panel: 'Hall panel', key: 'motionScore', value: 1 });
+      assert.equal(refused.ok, false);
+      assert.match(refused.message, /too old for this setting: install it again on the Setup tab/, how);
+    }
   } finally {
     t.self.stop();
   }

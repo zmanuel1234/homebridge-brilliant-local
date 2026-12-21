@@ -210,8 +210,19 @@
     if (LIVE_KEYS[key] && !isNaN(at)) return text + ' (' + spanText(Math.max(0, now - at)) + ' ago)';
     return text;
   }
-  // A panel's firmware block (`fw`: { software, since, parts: [{ label, reported, target, status, waiting }] }) as table rows,
-  // in words. Read only: an update the panel has waiting is said, never started.
+  // What the panel's update status says, in words (Brilliant's FirmwareUpdateStatus); 0 (nothing recorded: no attempt, or
+  // skipped) and anything unknown say nothing.
+  var FIRMWARE_STATUS = {
+    1: 'its last update worked',
+    2: 'its last update failed',
+    3: 'its last update failed and the panel went back to the previous firmware',
+    4: 'its last update failed and the panel could not go back to the previous firmware',
+    5: 'the panel reports it unrecoverable',
+  };
+
+  // A panel's firmware block (`fw`: { software, since, parts: [{ label, reported, target, status, differs }] }) as table rows,
+  // in words. Read only: nothing is started. A target that differs is only the panel's default: it reports one even for a
+  // part it doesn't update, so it isn't called an update waiting.
   function firmwareRows(fw) {
     if (!fw) return [];
     var rows = [];
@@ -221,7 +232,9 @@
     }
     (fw.parts || []).forEach(function (p) {
       var text = p.reported || 'not reported';
-      if (p.waiting) text += ': a newer firmware (' + p.target + ') is waiting and not installed' + (p.status !== null && p.status !== undefined ? ' (update status ' + p.status + ')' : '');
+      var said = FIRMWARE_STATUS[String(p.status)];
+      if (said) text += ': ' + said;
+      if (p.differs) text += (said ? '; ' : ': ') + "the panel's default target is " + p.target + ' (the panel may not update this part)';
       rows.push([p.label + ' firmware', text]);
     });
     return rows;

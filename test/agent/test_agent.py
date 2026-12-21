@@ -449,6 +449,39 @@ class OwnConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(s[1]) for s in self.sets], [{'screen_brightness': '12'}, {'screen_brightness': '7'}])
 
 
+class RefusalCodes(unittest.IsolatedAsyncioTestCase):
+    """A refusal the plugin acts on carries a code, so the plugin need not read the words."""
+
+    async def reply(self, raise_this=None, body=None):
+        class Bus:
+            async def own_config(self, key, value):
+                if raise_this:
+                    raise raise_this
+                return {'before': 0, 'now': value}
+        sent = []
+        await a.Agent(Bus(), TOKEN).mesh_op(NS(send=sent.append), 'own_config', body or {'id': 7, 'key': 'motionScore', 'value': 1})
+        return sent[0]
+
+    async def test_codes(self):
+        r = await self.reply(body={'id': 7, 'key': 'notASetting', 'value': 1})
+        self.assertEqual((r['ok'], r['error'], r['code']), (False, a.UNSUPPORTED, 'unsupported'))
+        r = await self.reply(a.Refusal('the panel does not let "x" be changed', 'not_writable'))
+        self.assertEqual((r['ok'], r['code']), (False, 'not_writable'))
+        r = await self.reply(a.Refusal('the panel did not show "x"', 'not_shown'))
+        self.assertEqual(r['code'], 'not_shown')
+        # Any other failure, and a bad value, carry no code; a success neither.
+        r = await self.reply(RuntimeError('the panel did not answer in time'))
+        self.assertEqual((r['ok'], 'code' in r), (False, False))
+        r = await self.reply(body={'id': 7, 'key': 'motionScore', 'value': 5})
+        self.assertEqual((r['ok'], 'code' in r), (False, False))
+        r = await self.reply()
+        self.assertEqual((r['ok'], r['value'], 'code' in r), (True, 1, False))
+
+    async def test_refusals_stay_runtime_errors_with_their_words(self):
+        self.assertTrue(issubclass(a.Refusal, RuntimeError))
+        self.assertEqual(str(a.Refusal('the panel did not show "x"', 'not_shown')), 'the panel did not show "x"')
+
+
 class MeshConfigOnStandIns(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         bus_stub.STATE.__init__()

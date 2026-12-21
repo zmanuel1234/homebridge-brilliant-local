@@ -14,6 +14,7 @@ import { join } from 'node:path';
 
 import { REQUEST_MAX_AGE_MS, takeRequestText, writePrivate } from './limits.js';
 import { RANGES } from './ranges.js';
+import { refusalOf } from './panels/client.js';
 
 export const PANEL_SELF_FILE = 'panel-self.json';
 export const PANEL_SELF_REQUEST_FILE = 'panel-self-request.json';
@@ -275,8 +276,8 @@ export class PanelSelf {
       this.o.onChanged();
     } catch (err) {
       let message = (err as Error).message;
-      // An agent installed before this setting existed refuses it by name: say what to do.
-      if (message === 'not a setting this agent changes') message = 'the agent on this panel is too old for this setting: install it again on the Setup tab';
+      // An agent installed before this setting existed refuses it: say what to do.
+      if (refusalOf(err) === 'unsupported') message = 'the agent on this panel is too old for this setting: install it again on the Setup tab';
       this.o.log.warn(`Panel settings: ${req.panel} ${label} not changed: ${message}.`);
       say(false, `${req.panel}: ${label} was not changed (${message}).`);
     }

@@ -554,7 +554,7 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
         this.waiting.delete(body.id as number);
         clearTimeout(w.timer);
         if (body.ok === true) w.resolve(body);
-        else w.reject(new Error(`the panel refused: ${typeof body.error === 'string' ? body.error.slice(0, 200) : 'unknown error'}`));
+        else w.reject(refused(body));
         return;
       }
       case 'details': {
@@ -588,4 +588,28 @@ export class PanelClient extends EventEmitter<PanelClientEvents> {
     if (Date.now() - this.lastHeard > this.pingMs * 2.5) return this.fail('the panel stopped answering');
     this.send({ op: 'ping' });
   }
+}
+
+/** What an agent sends with a refusal the plugin acts on: the setting isn't one this agent changes (an older agent), the panel
+ *  doesn't let it be changed, or the panel doesn't show it. Older agents send no code: then only the words say it. */
+export type RefusalCode = 'unsupported' | 'not_writable' | 'not_shown';
+const REFUSAL_CODES: readonly RefusalCode[] = ['unsupported', 'not_writable', 'not_shown'];
+
+/** The error for a refused request: its message in words, and the agent's code when it sent a known one. */
+function refused(body: Record<string, unknown>): Error & { refusal?: RefusalCode } {
+  const err: Error & { refusal?: RefusalCode } = new Error(`the panel refused: ${typeof body.error === 'string' ? body.error.slice(0, 200) : 'unknown error'}`);
+  if (typeof body.code === 'string' && (REFUSAL_CODES as readonly string[]).includes(body.code)) err.refusal = body.code as RefusalCode;
+  return err;
+}
+
+/** The refusal's code: the agent's own, or, for an agent installed before it sent codes, from its words (which that agent
+ *  version will never change). */
+export function refusalOf(err: unknown): RefusalCode | null {
+  const e = err as { refusal?: unknown; message?: unknown };
+  if (typeof e?.refusal === 'string' && (REFUSAL_CODES as readonly string[]).includes(e.refusal)) return e.refusal as RefusalCode;
+  const message = typeof e?.message === 'string' ? e.message : '';
+  if (/not a setting this agent changes/.test(message)) return 'unsupported';
+  if (/does not let/.test(message)) return 'not_writable';
+  if (/did not show/.test(message)) return 'not_shown';
+  return null;
 }

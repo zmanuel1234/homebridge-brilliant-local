@@ -7,11 +7,14 @@ export interface FirmwarePart {
   id: string;
   label: string;
   reported: string | null;
-  /** The version the panel has for it, when it differs from what it runs (an update waiting); null when none is set. */
+  /** The panel's target version for it; null when none is set. The panel reports its default target even for a part it
+   *  doesn't update (a faceplate on hardware its software doesn't update), so a target that differs is not an update waiting. */
   target: string | null;
+  /** firmware_update_status: 0 nothing recorded (no attempt, or skipped), 1 success, 2 failed, 3 rolled back,
+   *  4 rollback failed, 5 unrecoverable. */
   status: string | null;
   /** A target is set and differs from what it runs. */
-  waiting: boolean;
+  differs: boolean;
 }
 
 /** A mesh switch's firmware as the panel records it. */
@@ -115,7 +118,7 @@ export function firmwareOf(d: PanelDetails | undefined | null): PanelFirmware | 
       reported,
       target,
       status: value(e, 'firmware_update_status'),
-      waiting: target !== null && target !== reported,
+      differs: target !== null && target !== reported,
     });
   }
   parts.sort((a, b) => (a.label === 'Faceplate' ? -1 : b.label === 'Faceplate' ? 1 : a.label.localeCompare(b.label)));
