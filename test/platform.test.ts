@@ -137,6 +137,10 @@ test('settings: the plugin address, radio socket and poll interval can be change
   assert.equal(parseSettings({ mesh: { keysFile: '/k', adapter: 'usb' } }).settings.mesh.adapter, 'usb');
   assert.equal(parseSettings({ mesh: { keysFile: '/k', logSensorLevels: true } }).settings.mesh.logSensorLevels, true);
   assert.equal(parseSettings({ mesh: { keysFile: '/k', logSensorLevels: 'yes' } }).settings.mesh.logSensorLevels, false);
+  const odd = parseSettings({ mesh: { keysFile: '/k', keepPanelLevels: 'false' } });
+  assert.equal(odd.settings.mesh.keepPanelLevels, true);
+  assert.ok(odd.errors.some((e) => /mesh\.keepPanelLevels must be true or false/.test(e)), odd.errors.join(' / '));
+  assert.equal(parseSettings({ mesh: { keysFile: '/k', keepPanelLevels: false } }).settings.mesh.keepPanelLevels, false);
   assert.equal(parseSettings({ mesh: { keysFile: '/k', adapter: 'hci3' } }).settings.mesh.adapter, 'hci3');
   for (const adapter of ['hci4', 'USB', 1, 'usb; x']) {
     const wrong = parseSettings({ mesh: { keysFile: '/k', adapter } });

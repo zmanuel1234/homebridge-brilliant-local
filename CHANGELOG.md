@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0 - 2026-12-20
+
+The panels' own motion level, a level log and calibration report for tuning the motion sensors, motion inputs (a Ring sensor) in that log, and firmware on the Details tab. **Install the agent again on each panel** (Setup tab) to get motion level reporting.
+
+- **Panels' motion level.** New panel setting **Motion level reporting** (Sensors & tuning tab, The panels' own settings, with Turn on / Turn off): the panel then sends its motion level, shown live as **Motion level** on the Details tab. The panel turns it off by itself 5 minutes after it is turned on (a fixed timer in Brilliant's faceplate code).
+- **Kept on while logging.** New setting **Keep the panels' motion level reporting on while logging** (Advanced, `mesh.keepPanelLevels`, on by default, only while "Log the motion sensors' levels" is on): the plugin turns each panel's reporting on again about every 4 minutes, which restarts the panel's timer, so the level is there all day. It only ever turns it on; turning it off on the Sensors & tuning tab pauses this for that panel. A panel that doesn't take the setting is backed off (1 to 15 minutes) and warned about at most once an hour; an agent too old for it is warned about once.
+- **Level log** (`sensor-levels.csv`, with "Log the motion sensors' levels" on): the panels' own sensors are in it (motion, end and level, with their thresholds, plus a row when a panel connects and when its level stops), and so are the **motion inputs** (address `input`): each motion as it arrives, from Home or over the socket, its end when the sender passes it on, and a row when the log starts.
+- **Motion inputs' end.** The motion input socket also takes `{"cleared":"<name>"}` (and `sendMotionCli.js "<name>" --cleared`): the end of an input's motion, written to the level log only (the rules don't use it). An older plugin answers `bad request` to it. homebridge-ring-secure-video 2.1.0 and later send it for Ring motion sensors.
+- **Calibration tool** (`tools/brilliant-calibrate.py`, Python 3.9 or later, reads only):
+  - `report`: panels are reported from the levels they push, weighed by time, with their near misses and their level when motion started and ended. Gaps in the log aren't counted as rest.
+  - `--group "NAME,NAME,..."` for sensors in one place (`--within`, 10 s by default): per sensor, the events no other sensor there saw (**alone**: likely false) and, with three or more, the moments it **missed** that two or more others saw, counted only from when it was in the log. A motion input can be in a group; its events are matched with a wider slack in front of them (`--input-within`, 15 s by default), and the group says how long after the nearest switch it typically came.
+  - New `timeline --from HH:MM [--to HH:MM]`: what every sensor did between two times, one line per motion and end (`--levels`, `--rest`, `--repeats`, `--switch`, `--date`), for walk tests.
+  - Fixed: an event whose end was lost no longer stretches to that sensor's next motion.
+- **Details tab.** Each switch's **Level now** and **Motion now** say how long ago they were read, and a value that didn't answer the latest read says so. New **Firmware** (read only): each panel's software release, its faceplate's and light modules' firmware, and a plain note when a newer firmware for a part is waiting and not installed; and a **Switch firmware** table (version and build date as the panels record them, last update, and a note for a switch that differs). The log says once when a panel's software changes (Brilliant updates the panels on its own). The plugin never starts, stops or blocks an update.
+- **Gradual change.** A step whose answer is lost on the mesh is read back before it is called failed, so a lost answer no longer stops the change as "changed by someone else".
+- **Quieter log.** No false warning at start-up for a rule on a panel light (the rules now start after the panels have put back their lights); the sunset to sunrise line is logged only when it changes; the switches' thresholds are read once an hour, not twice; a switch's answer to the plugin's own motion read is logged as "motion now: no (property 0xc, a read)", not as an event.
+- The issue report's settings list includes `mesh.keepPanelLevels`; a value for it that isn't true or false is said in the log.
+
 ## 0.5.0-beta.8 - 2026-12-20
 
 Firmware on the Details tab, read only.

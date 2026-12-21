@@ -66,8 +66,11 @@ The plugin does as little as possible. Everything it can change, and what has to
 | Panel lights | Turn a panel's own light on or off, set its brightness | The panels turned on in the settings and the agent installed on that panel |
 
 From the Home app it only switches lights and sets their brightness. From the plugin's settings page it
-writes only these settings, and only when you press Apply (the one exception is `mesh.mirrorCompanions`, off by default): a switch's two motion thresholds and status
-light brightness, the lowest and highest dim level of a light, and on a panel its motion thresholds, screen brightness and volumes.
+writes only these settings, and only when you press Apply: a switch's two motion thresholds and status
+light brightness, the lowest and highest dim level of a light, and on a panel its motion thresholds, motion level reporting, screen brightness and volumes.
+Two settings write without Apply: `mesh.mirrorCompanions` (off by default) copies a switch's thresholds to its companions, and
+`mesh.keepPanelLevels` (on by default, but only while "Log the motion sensors' levels" is on) turns each panel's motion level
+reporting on again about every 4 minutes, since the panel turns it off after 5; it only ever turns it on.
 Each change is read back and put back if it didn't take. It never writes load type, reboot, firmware,
 Wi-Fi or wiring settings: those can damage LED drivers or the dimmer, or break the mesh, and the code
 refuses them. The panel agent refuses anything but this short list.
@@ -471,7 +474,7 @@ when the switches' Bluetooth mesh is set up, since it's the switches' log.
 
 Every row carries the thresholds in force, so a level is read against the right limits. The
 readings are plain reads (nothing on a switch is changed), they wait while a command from Home is
-being answered, and the file is capped at 5 MB (the full one is kept as `sensor-levels.csv.1`, so up to twice that on disk). While a sensor reports motion it is sent about one read a second, which is the only extra radio traffic.
+being answered, and the file is capped at 5 MB (the full one is kept as `sensor-levels.csv.1`, so up to twice that on disk). Panels with their motion level kept on add a row each time their level changes, so with several panels the file covers fewer days: run the report before it rolls over if you need a longer stretch. While a sensor reports motion it is sent about one read a second, which is the only extra radio traffic.
 Because it shows when people move around the house, it's private to Homebridge's user and never
 part of the settings page's report.
 
@@ -503,8 +506,8 @@ a panel can be in a group too):
 
 ```
 brilliant-calibrate.py report \
-  --group "Stairway Chandelier Upstairs,Stairway Ceiling Lights Upstairs" \
-  --group "Stairway Chandelier Downstairs,Stairway Ceiling Lights Downstairs,Hallway Corridor,Hallway Ceiling Lights Living,Living Room Panel"
+  --group "Stairs Top Left,Stairs Top Right" \
+  --group "Stairs Bottom,Hall Light,Corridor,Kitchen Panel"
 ```
 
 For each group it counts the moments with motion and how many of the sensors saw each. Events of the group that

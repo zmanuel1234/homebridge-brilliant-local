@@ -356,7 +356,8 @@ export class DeviceDetails {
     const was = this.softwareSeen.get(name);
     this.softwareSeen.set(name, firmware.software);
     if (was !== undefined && was !== firmware.software) {
-      this.o.log.info(`${name}: its software changed from ${was} to ${firmware.software} (an update from Brilliant). If its agent stops answering, install it again on the Setup tab.`);
+      const clean = (v: string) => v.replace(/[^\x20-\x7e]/g, '?').slice(0, 40);
+      this.o.log.info(`${name}: its software changed from ${clean(was)} to ${clean(firmware.software)} (an update from Brilliant). If its agent stops answering, install it again on the Setup tab.`);
     }
   }
 
