@@ -8,10 +8,12 @@ import { PanelLevelKeeper } from '../src/panelLevelKeeper.js';
 const MIN = 60_000;
 
 /** A panel with Brilliant's 5-minute timer. `restarts`: whether setting it on again while on restarts the timer. */
-function panel(o: { restarts: boolean; agent?: 'old' | 'locked' | 'flaky' | 'silent' }) {
+function panel(o: { restarts: boolean; agent?: 'old' | 'locked' | 'flaky' | 'silent'; latencyMs?: number }) {
   let t = 0;
   let onSince: number | null = null;
   const writes: number[] = [];
+  /** Times the panel's own timer turned it off (a gap in the levels). */
+  let offs = 0;
   let fail = o.agent === 'flaky' ? 2 : 0;
   let up = true;
   const client = {
@@ -30,6 +32,14 @@ function panel(o: { restarts: boolean; agent?: 'old' | 'locked' | 'flaky' | 'sil
         fail--;
         throw new Error('the panel did not answer in time');
       }
+      // A busy agent: the write reaches the panel this long after it was sent (the panel's timer keeps running meanwhile).
+      if (o.latencyMs) {
+        t += o.latencyMs;
+        if (onSince !== null && t - onSince >= 5 * MIN) {
+          onSince = null;
+          offs++;
+        }
+      }
       writes.push(t);
       const before = onSince !== null ? 1 : 0;
       if (onSince === null || o.restarts) onSince = t;
@@ -41,6 +51,9 @@ function panel(o: { restarts: boolean; agent?: 'old' | 'locked' | 'flaky' | 'sil
     writes,
     get on() {
       return onSince !== null;
+    },
+    get offs() {
+      return offs;
     },
     now: () => t,
     setUp(v: boolean) {
@@ -54,6 +67,7 @@ function panel(o: { restarts: boolean; agent?: 'old' | 'locked' | 'flaky' | 'sil
       t += ms;
       if (onSince !== null && t - onSince >= 5 * MIN) {
         onSince = null;
+        offs++;
         return true;
       }
       return false;
@@ -92,7 +106,7 @@ test('keeper: a panel whose timer restarts when set on again is refreshed before
   const off = await run(k, p, 60);
   k.stop();
   assert.equal(off, 0, 'never off in an hour');
-  assert.ok(p.writes.length >= 12 && p.writes.length <= 15, `about one write per 4.5 minutes, got ${p.writes.length}`);
+  assert.ok(p.writes.length >= 13 && p.writes.length <= 17, `about one write per 4 minutes, got ${p.writes.length}`);
   assert.doesNotMatch(lines.join('\n'), /doesn't restart/);
 });
 
@@ -253,4 +267,18 @@ test('keeper: a connection that keeps dropping and coming back does not skip the
   k.onUp('Living Room Panel');
   assert.equal(inner.nextTryAt, p.now() + 10 * MIN);
   k.stop();
+});
+
+test('keeper: the refresh leaves room before the panel\'s 5 minutes even when the agent takes 20 s to write it', async () => {
+  const p = panel({ restarts: true, latencyMs: 20_000 });
+  const { log } = quiet();
+  const k = new PanelLevelKeeper({ log, now: p.now, checkMs: 1e9 });
+  k.add('Living Room Panel', p.client);
+  k.start();
+  await new Promise((r) => setImmediate(r));
+  await run(k, p, 120);
+  k.stop();
+  assert.equal(p.offs, 0, 'the panel never turned it off in two hours');
+  const gaps = p.writes.slice(1).map((w, i) => w - p.writes[i]);
+  assert.ok(gaps.every((g) => g <= 4 * MIN + 15_000 + 20_000), `every refresh within 4 minutes and a check, got ${Math.max(...gaps) / 1000} s`);
 });

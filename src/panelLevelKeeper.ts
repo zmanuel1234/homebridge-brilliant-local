@@ -5,7 +5,9 @@
 // code, measured on a panel). This only turns it on again, through the agent's one allowed write for it (own_config
 // motionScore 1), the same as the settings page's Turn on:
 //   - when the panel stops reporting its level (it turned reporting off), at once;
-//   - a little before the 5 minutes are up, if setting it on again restarts the panel's timer (then there's no gap).
+//   - about a minute before the 5 minutes are up (every 4 minutes, counted from when the last write was sent), if setting
+//     it on again restarts the panel's timer (then there's no gap). Measured: 4½ minutes plus the 15-second check left
+//     too little room when the agent was busy, and the panel turned it off just before the refresh landed.
 //     If it doesn't (the panel still turns it off shortly after), that's noted and it only does the first.
 // It never turns reporting off: when the log is turned off or the plugin stops, nothing re-arms it and the panel's own
 // timer turns it off within 5 minutes. Turning it off on the settings page pauses this for that panel (until it is
@@ -37,7 +39,7 @@ export interface PanelLevelKeeperOptions {
   maxBackoffMs?: number;
 }
 
-const REFRESH_MS = 270_000;
+const REFRESH_MS = 240_000;
 const REFRESH_PROOF_MS = 120_000;
 const PANEL_TIMER_MS = 300_000;
 /** How close to the panel's 5 minutes an "off" must come to be its timer (and not a disconnect or the Brilliant app). */
@@ -170,9 +172,10 @@ export class PanelLevelKeeper {
 
   private async arm(p: Panel, refresh: boolean): Promise<void> {
     p.busy = true;
+    // Counted from when the write was sent: the panel may set it (and start its timer) before the answer comes back.
+    const t = this.now();
     try {
       await p.client.ownConfig('motionScore', 1);
-      const t = this.now();
       if (refresh) p.refreshedAt = t;
       else {
         p.armedAt = t;

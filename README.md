@@ -458,8 +458,9 @@ the panel pushes (why `pushed`; it changes in steps every few seconds while some
 
 While the log is on, **Keep the panels' motion level reporting on while logging** (Advanced, on by default) keeps each
 panel's reporting on, so its level is there all day: the panel turns it off after 5 minutes and the plugin turns it on
-again (a little before, if the panel restarts its timer when it's set on again; otherwise as soon as it goes off, a gap
-of a few seconds). That's one write to the panel every few minutes, through the agent's one allowed write for it. It
+again (every 4 minutes, before the panel's 5 are up, since the panel restarts its timer when it's set on again —
+measured; a panel that didn't would be turned on again as soon as it goes off, a gap of a few seconds). That's one write
+to the panel every 4 minutes, through the agent's one allowed write for it. It
 never turns reporting off: when the log is turned off or the plugin stops, the panel's own timer turns it off within 5
 minutes. Turning it off on the Sensors & tuning tab pauses this for that panel until you turn it on there again (or the
 plugin restarts). Nothing is asked of the
