@@ -95,6 +95,10 @@ test('details: reads the switches (signed temperature, flags) and the panels, an
   assert.equal('doubleTap' in hall.values, false, 'read-only touch settings are not read at all');
   assert.equal(hall.values.led, 80);
   assert.equal(hall.values.motionMinSamples, null, 'a property the switch does not answer');
+  assert.ok(hall.valuesAt && typeof hall.valuesAt.motionScore === 'string' && typeof hall.valuesAt.led === 'string', 'each value read has its time');
+  assert.equal(hall.valuesAt?.motionMinSamples, undefined, 'no time for a property that never answered');
+  assert.equal(hall.valuesAt?.motionScore, hall.read, 'one time for the whole read');
+  assert.equal(hall.valuesAt?.led, hall.read);
   assert.ok(!asked.includes(0x19) && !asked.includes(0x1b) && !asked.includes(0x57) && !asked.includes(0x1f));
   assert.equal(statSync(join(dir, DETAILS_FILE)).mode & 0o777, 0o600);
   // Only gets: nothing the plugin sends for details is ever a set.

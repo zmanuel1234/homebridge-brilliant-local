@@ -291,9 +291,10 @@ test('calibrate: a motion input (a Ring sensor) in a group: matched with its wid
   lines.push(`${T('10:20:50.000')},Ring,input,cleared,,,,,socket`);
   lines.push(`${T('11:00:00.000')},Ring,input,motion,,,,,socket`);
   writeFileSync(file, lines.join('\n') + '\n');
-  const run = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--group', 'A,B,Ring'], { encoding: 'utf8' });
+  const run = spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--group', 'A,B,Ring', '--input-within', '30'], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   const out = run.stdout;
+  assert.match(spawnSync(PYTHON, ['-I', script, 'report', '--file', file, '--group', 'A,B,Ring'], { encoding: 'utf8' }).stdout, /15 s for a motion input/, 'the default slack for an input');
   assert.match(out, /\nRing\n {2}a motion input[^\n]*\n {2}motion events: 4 \(came by socket\)\n {2}lasted \(from motion to its end, 1 of 4 events\): shortest 28 s/);
   assert.match(out, /one motion message/);
   assert.match(out, /30 s for a motion input/);
@@ -334,4 +335,50 @@ test("calibrate: a motion input's wide slack is only in front of its events: a s
   assert.match(out, /A: 2 event\(s\), 1 alone/);
   assert.match(out, /Ring: 2 event\(s\), 1 alone/);
   assert.doesNotMatch(out, /came \d+ s after/, 'a minute into a long event is not a path delay');
+});
+
+test('calibrate timeline: each motion and end in the window, repeats and levels only when asked, in the log\'s own time', { skip: have ? false : `${PYTHON} isn't available` }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'calibrate-'));
+  const file = join(dir, 'sensor-levels.csv');
+  const at = (t: string, day = '20') => `2026-12-${day}T${t}-05:00`;
+  writeFileSync(file, [HEADER,
+    `${at('20:34:04.400', '19')},Yesterday Motion,9,motion,,20,95,-70,`, // the same time of day, the day before: not shown
+    `${at('20:33:00.000')},Hall Motion,1,motion,,20,95,-70,`, // in motion before the window: its next motion is a repeat
+    `${at('20:34:04.400')},Hall Motion,1,motion,,20,95,-70,`,
+    `${at('20:34:05.700')},Hall Motion,1,level,133,20,95,-70,motion`,
+    `${at('20:34:10.600')},Ring Stairs Motion,input,motion,,,,,socket`,
+    `${at('20:34:11.100')},Hall Motion,1,cleared,,20,95,-70,`,
+    `${at('20:34:14.100')},Hall Motion,1,cleared,,20,95,-70,`,
+    `${at('20:34:20.000')},Hall Motion,1,level,12,20,95,-70,rest`,
+    `${at('20:35:19.800')},Living Room Panel Motion,panel,motion,52,20,60,,`,
+    `${at('20:50:00.000')},Hall Motion,1,motion,,20,95,-70,`,
+  ].join('\n') + '\n');
+  const run = (...a: string[]) => spawnSync(PYTHON, ['-I', script, 'timeline', '--file', file, ...a], { encoding: 'utf8' });
+  const plain = run('--from', '20:34', '--to', '20:36');
+  assert.equal(plain.status, 0, plain.stderr);
+  // Hall was already in motion: its motion at 20:34:04 is a repeat, so its first line is its end; the second end is a repeat too.
+  assert.deepEqual(plain.stdout.trim().split('\n').map((l) => l.replace(/\s+/g, ' ')), [
+    '2026-12-20 20:34:00 to 20:36:00',
+    '20:34:10.6 Ring Stairs motion (socket)',
+    '20:34:11.1 Hall cleared',
+    '20:35:19.8 Living Room Panel motion, level 52',
+  ]);
+  const all = run('--from', '20:34', '--to', '20:36', '--repeats', '--levels', '--rest', '--switch', 'hall').stdout;
+  assert.match(all, /20:34:04\.4 +Hall +motion \(repeat\)/);
+  assert.match(all, /20:34:05\.7 +Hall +level 133/);
+  assert.match(all, /20:34:14\.1 +Hall +cleared \(repeat\)/);
+  assert.match(all, /20:34:20\.0 +Hall +level 12 \(at rest\)/);
+  assert.doesNotMatch(all, /Ring|Panel/, '--switch picks the sensors with that in their name');
+  assert.match(run('--from', '20:34').stdout, /to 20:49:00\n/, '15 minutes by default');
+  assert.match(run('--from', '20:34', '--date', '2026-12-19').stdout, /Yesterday/);
+  assert.match(run('--from', '10:00', '--to', '10:05').stdout, /nothing in the log in that time/);
+  assert.notEqual(run('--from', '20:34', '--to', '20:34').status, 0, 'an empty window');
+  assert.match(run('--from', '23:00').stdout, /2026-12-19 23:00:00 .*the day before the newest row/);
+  // after a gap in the log (or a restart), a motion is a new one, not a repeat of one from before the gap
+  writeFileSync(file, [HEADER, `${at('19:00:00.000')},Hall Motion,1,motion,,20,95,-70,`, `${at('20:34:04.400')},Hall Motion,1,motion,,20,95,-70,`].join('\n') + '\n');
+  assert.match(run('--from', '20:34').stdout, /20:34:04\.4 +Hall +motion\n/);
+  for (const bad of [['--from', '25:00'], ['--from', '20:34', '--to', 'x'], ['--from', '20:34', '--switch', 'Nowhere'], ['--from', '20:34', '--date', '12/20']]) {
+    const r = run(...bad);
+    assert.notEqual(r.status, 0, bad.join(' '));
+  }
 });

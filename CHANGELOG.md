@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0-beta.7 - 2026-12-20
+
+Fixes from the first walk tests with the level log.
+
+- Details tab: each switch's "Level now" and "Motion now" say how long ago they were read, and any value that didn't answer the switch's latest read says so, with its age, instead of looking current. Each switch also shows when it was last read. Before, a switch that missed part of a read kept showing its older level and motion as if they were new (seen as two switches "in motion" with nobody there, while the log had them clear).
+- Gradual change: a step whose answer is lost on the mesh is read back before it is called failed. If the light took the level, the step counts and the change carries on; before, the next step found the light at a level the rules didn't expect and could stop the change as "changed by someone else".
+- Calibration tool: new `timeline` command, listing what every sensor did between two times, one line per motion and end (with `--levels`, `--rest`, `--repeats`, `--switch`, `--date`), for walk tests. It replaces searching the log by hand, which also caught the same time on other days.
+- Calibration report: `--input-within` now defaults to 15 s (was 30): Ring's motion measured 0 to 5 s behind the switches.
+
 ## 0.5.0-beta.6 - 2026-12-20
 
 The motion inputs (a Ring sensor passed on to the rules) go into the level log, so the calibration report can use them to check the switches.

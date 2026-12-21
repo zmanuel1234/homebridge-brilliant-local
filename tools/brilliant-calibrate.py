@@ -10,6 +10,8 @@ state. The log and this report print them as "no motion / motion". This reads th
 
     brilliant-calibrate.py report [--file FILE] [--last HOURS] [--switch NAME] [--events N]
                                   [--group "NAME,NAME,..." ...] [--within SECONDS] [--input-within SECONDS]
+    brilliant-calibrate.py timeline --from HH:MM [--to HH:MM] [--date YYYY-MM-DD] [--switch NAME ...]
+                                    [--levels] [--repeats] [--rest] [--file FILE]
 
 and prints, per switch:
   - its thresholds (a line each time they changed);
@@ -26,6 +28,12 @@ with three or more, the ones a sensor missed that two or more others saw.
 A motion input (another sensor passed on to the plugin, a Ring one say) has its motion in the log with no level. It can
 be in a group like any sensor; it arrives later than the switches' motion (Ring's goes through its servers), so it is
 matched with a wider slack (--input-within), and the group says how long after the first switch it typically came.
+
+timeline lists what every sensor did between two times, one line per motion, end and level read, in the log's own
+(local) time: for walk tests, to line up each step with what each sensor saw. --from and --to are times of day on the
+newest day in the log (or --date); --to defaults to 15 minutes after --from. It lists each motion and each end; --levels
+adds the levels read during motion (how strongly each sensor saw it), --rest the readings every 5 minutes at rest, and
+--repeats the repeats a switch sends of its motion and its end every few seconds.
 
 The "level" is the switch's property 0x0b, taken to be its motion level. Nothing is sent anywhere or
 changed, and this only reads the file. Python 3.9 or later, standard library only.
@@ -501,7 +509,7 @@ def group_report(members, events, within, show, first_seen=None, input_within=No
         print('  "missed": two or more others were in motion and it was not, perhaps too high a threshold for motion.')
 
 
-def report(path, last, switch, show, groups=(), within=10.0, input_within=30.0):
+def report(path, last, switch, show, groups=(), within=10.0, input_within=15.0):
     rows = read_rows(path)
     if not rows:
         sys.exit('No rows in %s (or its .1 copy). Is "Log the motion sensors\' levels" on in the plugin\'s settings, and has the child bridge restarted since?' % path)
@@ -561,6 +569,127 @@ def report(path, last, switch, show, groups=(), within=10.0, input_within=30.0):
         group_report(members, events, within, show, first_seen, input_within, inputs)
 
 
+def wall(r):
+    """A row's time on the clock of the place it was written (its own UTC offset), without the offset."""
+    return r['_t'].replace(tzinfo=None)
+
+
+def parse_clock(text, day):
+    """HH:MM or HH:MM:SS on `day` (a date), or a full YYYY-MM-DDTHH:MM[:SS]; None when it isn't one."""
+    text = text.strip()
+    for fmt in ('%Y-%m-%dT%H:%M:%S', '%Y-%m-%dT%H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M'):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            pass
+    for fmt in ('%H:%M:%S', '%H:%M'):
+        try:
+            t = datetime.strptime(text, fmt)
+            return datetime(day.year, day.month, day.day, t.hour, t.minute, t.second)
+        except ValueError:
+            pass
+    return None
+
+
+def short_name(name):
+    return name[:-len(' Motion')] if name.endswith(' Motion') else name
+
+
+def timeline(path, start_text, end_text=None, date_text=None, switches=(), repeats=False, rest=False, levels=False):
+    rows = read_rows(path)
+    if not rows:
+        sys.exit('No rows in %s (or its .1 copy). Is "Log the motion sensors\' levels" on in the plugin\'s settings?' % path)
+    newest = wall(rows[-1])
+    day = newest.date()
+    if date_text:
+        try:
+            day = datetime.strptime(date_text.strip(), '%Y-%m-%d').date()
+        except ValueError:
+            sys.exit('--date must be YYYY-MM-DD.')
+    start = parse_clock(start_text, day)
+    if start is None:
+        sys.exit('--from must be a time of day, HH:MM or HH:MM:SS (or YYYY-MM-DDTHH:MM).')
+    # A time of day later than the newest row, with no date given: the day before (a walk at 23:50 looked at after midnight).
+    rolled = False
+    if not date_text and ':' in start_text and 'T' not in start_text and ' ' not in start_text.strip() and start > newest:
+        start -= timedelta(days=1)
+        rolled = True
+    if end_text:
+        end = parse_clock(end_text, start.date())
+        if end is None:
+            sys.exit('--to must be a time of day, HH:MM or HH:MM:SS (or YYYY-MM-DDTHH:MM).')
+        if end == start:
+            sys.exit('--to must be after --from.')
+        if end < start and 'T' not in end_text and ' ' not in end_text.strip():
+            end += timedelta(days=1)  # 23:55 to 00:05
+        if end <= start:
+            sys.exit('--to must be after --from.')
+    else:
+        end = start + timedelta(minutes=15)
+    names = sorted({r['switch'] for r in rows})
+    wanted = None
+    if switches:
+        wanted = set()
+        for part in switches:
+            # every sensor with this in its name (a part that fits several picks them all)
+            found = [n for n in names if part.strip().lower() in n.lower()]
+            if not found:
+                sys.exit('--switch: no sensor in the log has "%s" in its name.' % part.strip())
+            wanted.update(found)
+    # Whether each sensor is in motion, from everything before the window too, so a repeat at its start is known as one.
+    # It starts again after a gap in the log, a restart ('connected') or a stopped panel: a motion then is a new one.
+    moving, ended, seen = {}, {}, {}
+    lines = 0
+    print('%s to %s%s%s' % (start.strftime('%Y-%m-%d %H:%M:%S'), end.strftime('%H:%M:%S'), '' if end.date() == start.date() else ' (next day)',
+                            ' (the day before the newest row: that time of day has not come yet in the log)' if rolled else ''))
+    for r in rows:
+        # Wall time can go backwards at a clock change, so rows past the end don't stop the listing (they are skipped).
+        t, n, e, why = wall(r), r['switch'], r['event'], r['why']
+        if n in seen and (r['_t'] - seen[n]).total_seconds() > LOG_GAP or (e == 'level' and why in ('connected', 'stopped')):
+            moving[n], ended[n] = False, False
+        seen[n] = r['_t']
+        if t >= end:
+            continue
+        repeat = False
+        if e == 'motion':
+            repeat = moving.get(n, False)
+            moving[n], ended[n] = True, False
+        elif e == 'cleared':
+            repeat = ended.get(n, False)
+            moving[n], ended[n] = False, True
+        if t < start or (wanted is not None and n not in wanted):
+            continue
+        if repeat and not repeats:
+            continue
+        what = None
+        if e == 'motion':
+            what = 'motion' + (' (repeat)' if repeat else '')
+            if r['address'] == 'panel' and num(r['level']) is not None:
+                what += ', level %s' % fmt(num(r['level']))
+            elif r['address'] == 'input' and why:
+                what += ' (%s)' % why
+        elif e == 'cleared':
+            what = 'cleared' + (' (repeat)' if repeat else '')
+            if r['address'] == 'panel' and num(r['level']) is not None:
+                what += ', level %s' % fmt(num(r['level']))
+        elif e == 'level':
+            v = num(r['level'])
+            if why in ('connected', 'stopped'):
+                what = 'level log: ' + ('connected' if why == 'connected' else 'its level stopped')
+            elif v is not None and (rest if why == 'rest' else levels):
+                what = '  level %s%s' % (fmt(v), ' (at rest)' if why == 'rest' else '')
+        elif e == 'limits':
+            what = 'thresholds %s / %s' % (fmt(num(r['low'])), fmt(num(r['high'])))
+        elif e in ('on', 'off'):
+            what = 'its light %s' % e
+        if what is None:
+            continue
+        lines += 1
+        print('%s  %-42s %s' % (t.strftime('%H:%M:%S.') + t.strftime('%f')[:1], short_name(n)[:42], what))
+    if not lines:
+        print('(nothing in the log in that time%s)' % (' for those sensors' if wanted is not None else ''))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Motion-sensor calibration report')
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -572,9 +701,21 @@ def main(argv=None):
     r.add_argument('--group', action='append', default=[], metavar='"NAME,NAME,..."',
                    help='sensors in one place, by name (or a unique part of it), comma-separated; can be given more than once')
     r.add_argument('--within', type=float, default=10.0, help='seconds within which sensors of a group count as seeing the same motion (default 10)')
-    r.add_argument('--input-within', type=float, default=30.0,
-                   help="seconds of slack for a motion input's events, which arrive late (default 30)")
+    r.add_argument('--input-within', type=float, default=15.0,
+                   help="seconds of slack for a motion input's events, which arrive late (default 15)")
+    t = sub.add_parser('timeline', help='what every sensor did between two times, line by line (for walk tests)')
+    t.add_argument('--file', default=DEFAULT_FILE, help='the log file (default: %(default)s)')
+    t.add_argument('--from', dest='start', required=True, help='start, HH:MM or HH:MM:SS (local time, as in the log)')
+    t.add_argument('--to', dest='end', help='end, HH:MM or HH:MM:SS (default: 15 minutes after --from)')
+    t.add_argument('--date', help='the day, YYYY-MM-DD (default: the newest day in the log)')
+    t.add_argument('--switch', action='append', default=[], help='only sensors with this in their name; can be given more than once')
+    t.add_argument('--levels', action='store_true', help='also the levels read while in motion (how strongly each saw it)')
+    t.add_argument('--repeats', action='store_true', help='also the repeats a switch sends of its motion and its end')
+    t.add_argument('--rest', action='store_true', help='also the readings every 5 minutes at rest')
     args = ap.parse_args(argv)
+    if args.cmd == 'timeline':
+        timeline(args.file, args.start, args.end, args.date, args.switch, args.repeats, args.rest, args.levels)
+        return
     report(args.file, args.last, args.switch, args.events, args.group, args.within, args.input_within)
 
 

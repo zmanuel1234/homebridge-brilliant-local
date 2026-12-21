@@ -194,6 +194,22 @@
     var since = m.since ? Date.parse(m.since) : NaN;
     return (m.now ? 'yes' : 'no') + (isNaN(since) ? '' : ', for ' + spanText(now - since));
   }
+  // A switch's value on the Details tab with how old it is: `s` is the switch's entry ({ values, valuesAt, read }), `key` the
+  // property. The level and motion change all the time, so they always say when they were read; any value that didn't answer
+  // the switch's latest read is marked as older. A file from before per-value times uses the switch's read time.
+  var LIVE_KEYS = { motionScore: true, motionDetected: true };
+  function switchValueText(s, key, text, now) {
+    var v = s && s.values ? s.values[key] : undefined;
+    if (v === null || v === undefined) return '–';
+    var times = s.valuesAt && typeof s.valuesAt === 'object' && Object.keys(s.valuesAt).length ? s.valuesAt : null;
+    // Times per value, but none for this one: it hasn't answered since they were kept (its value is older than that).
+    if (times && !times[key]) return text + ' (not answered in recent reads)';
+    var at = times ? Date.parse(times[key]) : s.read ? Date.parse(s.read) : NaN;
+    var read = s.read ? Date.parse(s.read) : NaN;
+    if (!isNaN(at) && !isNaN(read) && read > at) return text + ' (not answered in the last read; from ' + spanText(Math.max(0, now - at)) + ' ago)';
+    if (LIVE_KEYS[key] && !isNaN(at)) return text + ' (' + spanText(Math.max(0, now - at)) + ' ago)';
+    return text;
+  }
   function lastMotionText(m, now) {
     if (m && m.now === true) return 'now';
     var last = m && m.last ? Date.parse(m.last) : NaN;
@@ -722,6 +738,7 @@
     panelsReadSince: panelsReadSince,
     detailsSummary: detailsSummary,
     motionNowText: motionNowText,
+    switchValueText: switchValueText,
     lastMotionText: lastMotionText,
     panelLevelText: panelLevelText,
     motionLevelStateText: motionLevelStateText,

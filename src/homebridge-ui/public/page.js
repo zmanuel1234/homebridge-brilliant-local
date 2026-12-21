@@ -1261,8 +1261,13 @@
         const name = el('td', {}, el('div', { text: s.name }));
         if (s.companion) name.append(el('div', { class: 'small bl-muted', text: 'companion switch' }));
         if (s.error) name.append(el('div', { class: 'small text-danger', text: "Didn't answer" + (s.read ? ' (last read ' + new Date(s.read).toLocaleString() + ')' : '') + '.' }));
+        else if (s.read) {
+          const r = new Date(s.read);
+          name.append(el('div', { class: 'small bl-muted', text: 'read ' + (r.toDateString() === new Date().toDateString() ? r.toLocaleTimeString() : r.toLocaleString()) }));
+        }
         // The status light on the app's 0-100 scale, as on the Sensors tab
-        return el('tr', {}, name, ...cols.map(([key]) => el('td', { text: key === 'led' ? show(appLevel(v[key])) : show(v[key]) })));
+        const now = Date.now();
+        return el('tr', {}, name, ...cols.map(([key]) => el('td', { text: edits.switchValueText(s, key, key === 'led' ? show(appLevel(v[key])) : show(v[key]), now) })));
       });
       box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
         el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), ...cols.map(([, label]) => el('th', { text: label })))), el('tbody', {}, ...rows))));
