@@ -59,7 +59,8 @@
   }
 
   // The settings as text that two copies with the same meaning share: keys in order, and nothing for a value that is
-  // missing, undefined, an empty list or an empty block (the plugin reads those all the same). The order of a list's
+  // missing, undefined, an empty list or an empty block (the plugin reads those all the same), nor for an empty name
+  // ending word (the page writes '' to clear it: Homebridge would keep a deleted top-level key). The order of a list's
   // entries counts (the rules' order does).
   function settingsKey(value) {
     function tidy(v) {
@@ -77,7 +78,12 @@
       }
       return v;
     }
-    var t = tidy(value);
+    var top = value;
+    if (value && typeof value === 'object' && !Array.isArray(value) && value.nameSuffix === '') {
+      top = Object.assign({}, value);
+      delete top.nameSuffix;
+    }
+    var t = tidy(top);
     return t === undefined ? '' : JSON.stringify(t);
   }
 

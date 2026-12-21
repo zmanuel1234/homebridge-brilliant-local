@@ -658,8 +658,11 @@ test('settings page: tabs are real tabs, the long waits show no blocking spinner
   const schema = JSON.parse(schemaText) as { schema: { properties: { mesh: { properties: { pollSeconds: Record<string, unknown> } } } } };
   assert.deepEqual(schema.schema.properties.mesh.properties.pollSeconds.not, { minimum: 1, maximum: 29 }, 'the form rejects the poll times the plugin ignores');
   assert.match(html, /id="bl-unsaved"/);
-  assert.match(script, /\$\('bl-unsaved'\)\.style\.display = edits\.settingsKey\(config\) === savedKey \? 'none' : 'block'/, 'a change from this page shows the unsaved note, only when the settings differ from those saved');
-  assert.match(script, /const savedKey = edits\.settingsKey\(config\);/, 'the saved settings are kept as the page opens');
+  assert.match(script, /await showUnsaved\(false\);/, 'a change from this page shows the unsaved note, only when the settings differ from those saved');
+  assert.match(script, /const savedKey = newBlock \? null : edits\.settingsKey\(config\);/, 'the saved settings are kept as the page opens (none on a new install)');
+  assert.match(script, /edits\.settingsKey\(held\) !== savedKey/, "what Homebridge holds is compared, not only this page's copy");
+  assert.match(script, /showUnsaved\(true\);/, 'a change undone on the Settings tab takes the note away');
+  assert.doesNotMatch(script, /delete c\.(nameSuffix|motionRules)\b/, 'a top-level key is never deleted: Homebridge would keep it');
 });
 
 test('set up a panel: the panel\'s name is read only when asked (a new panel), not on a reinstall', async () => {
@@ -1331,12 +1334,16 @@ test('the "not saved yet" banner: only when the settings now differ from those s
   // 5. a rule's number and a line's name entered again (the page trims what is typed)
   assert.equal(after((c) => edits.setRuleField(c, 0, 'holdMinutes', '5')), false);
   assert.equal(after((c) => edits.setProfileField(c, 0, 0, 'name', 'Night')), false);
-  // 6. a line set back to all of its sensors when it already had them all: the same list
+  // 6. a sensor ticked again on a line that already has it (as "All" again does): the same list
   const all = saved();
-  (all.motionRules as { rules: { profiles: { sensors: string[] }[] }[] }).rules[0]!.profiles[0]!.sensors = ['Hall ceiling Motion'];
+  edits.setProfileSensor(all, 0, 0, 'Hall ceiling Motion', true);
   const allKey = edits.settingsKey(all);
-  (all.motionRules as { rules: { profiles: { sensors: string[] }[] }[] }).rules[0]!.profiles[0]!.sensors = ['Hall ceiling Motion'];
+  edits.setProfileSensor(all, 0, 0, 'Hall ceiling Motion', true);
   assert.equal(edits.settingsKey(all), allKey);
+  // The name ending word cleared: written as '' (Homebridge keeps a deleted top-level key), the same as none.
+  assert.equal(after((c) => { c.nameSuffix = ''; }), false);
+  assert.equal(after((c) => { c.nameSuffix = 'Test'; }), true);
+  assert.equal(edits.settingsKey({ nameSuffix: '', mesh: { lights: [{ name: '' }] } }), edits.settingsKey({ mesh: { lights: [{ name: '' }] } }), 'only the top-level word');
   // Real changes still say it.
   assert.equal(after((c) => edits.renameLight(c, 0x0010, 'Hallway', 'Hall lights')), true);
   assert.equal(after((c) => edits.setRuleField(c, 0, 'holdMinutes', '6')), true);
