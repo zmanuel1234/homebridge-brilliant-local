@@ -210,8 +210,11 @@ test('properties: switching on and off keeps its promises in any order of events
           if (ev.kind === 'handOn' && (ev.light === 1 || ev.light === 2)) {
             // An "off" and "on" again within 3 s is a false report: the rules carry on as before it.
             const flicker = now - handOffAt.get(ev.light)! <= 3 * SEC;
-            if (!flicker) byHand.set(ev.light, true);
-            cameOn.set(ev.light, now);
+            // (Then it also still counts the quiet time from when the light first came on.)
+            if (!flicker) {
+              byHand.set(ev.light, true);
+              cameOn.set(ev.light, now);
+            }
           }
           if (ev.kind === 'handOff' && (ev.light === 1 || ev.light === 2)) {
             handOffAt.set(ev.light, now);

@@ -21,7 +21,7 @@ The motion rules (`src/rules/`) are checked three ways, beyond the ordinary test
 
 Thousands of random sequences of: time passing, the rules' tick, motion (from the light's sensors and others), switching on and off by hand, Home's slider, and a bad radio (answers to reads lost). After every step, everything the engine sent must keep these (numbered as in the list of promises 4 to 14; 1 to 3 are the proved ones above):
 
-4. A switch-off never comes before the quiet time, since the last motion and since the light came on.
+4. A switch-off never comes before the quiet time, since the last motion and since the light came on. (An "off" followed by "on" within 3 seconds is taken as a false report from the mesh, as the engine is meant to: the light counts as on all along.)
 5. A light switched on by hand isn't switched off, unless the rule is a vacancy rule or says to.
 6. "On only" never switches off; vacancy never switches on.
 7. After a switch-off by hand, motion doesn't switch the light on again before the stay-off time (or the quiet time). Only checked while the radio is good: the rules ask twice before believing an "off" answer to their own question, and if the second answer is lost they keep believing the light is on, on purpose.
