@@ -181,7 +181,8 @@ export class PanelLevelKeeper {
         p.armedAt = t;
         p.refreshedAt = null;
         // Its level should come within seconds; until then (or until it is taken as a failure) no more writes.
-        p.awaitingSince = p.client.state?.motionLevel === null ? t : null;
+        // (from the answer: a slow write mustn't use up the wait before the level can come)
+        p.awaitingSince = p.client.state?.motionLevel === null ? this.now() : null;
       }
       p.nextTryAt = 0;
       this.o.log.debug(`[${p.name}] Motion level reporting ${refresh ? 'set on again before the panel\'s 5 minutes were up' : 'turned on again'} (the level log is on).`);
