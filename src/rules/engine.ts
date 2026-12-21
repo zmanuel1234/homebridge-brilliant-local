@@ -14,6 +14,7 @@
 //  - A command that fails is tried again a few times; a light that keeps failing is flagged.
 
 import { DEFAULT_SMOOTHING, capStep, curveLevel, type Smoothing } from './curve.js';
+import { blockOver, dueStep, firstFit, mayTurnOff as mayOff, offStep, onStep } from './decide.js';
 import { clockActive, lineDay, parseClock } from './windows.js';
 
 export { parseClock };
@@ -368,7 +369,7 @@ export class MotionRules {
       state.lastMotion = now;
       state.lastSensor = sensor;
       // The profile this motion falls in sets the quiet time; motion that fits no profile now only restarts the count.
-      const matched = rule.profiles.find((p) => p.sensors.includes(sensor) && this.profileActive(p, now));
+      const matched = firstFit(rule.profiles, (p) => p.sensors.includes(sensor) && this.profileActive(p, now));
       if (matched) state.hold = profileHoldMs(matched);
       this.recheck(rule, state, now);
       const outcome = this.maybeSwitchOn(rule, state, sensor, now);
@@ -447,13 +448,23 @@ export class MotionRules {
 
   /** Switches the light on if motion at this sensor should; returns what happened, in words (for the Recent motion list). */
   private maybeSwitchOn(rule: LightRule, state: LightState, sensor: number, now: number): string {
-    if (rule.mode === 'vacancy') return state.on === true ? 'counted: the quiet time starts again' : 'a vacancy rule never switches the light on';
-    if (state.on === true) return rule.preview === true ? 'test mode: the rule counts the light as on, the quiet time starts again' : 'the light is already on: the quiet time starts again';
-    if (state.on !== false) return "the light's state isn't known yet: nothing done";
-    if (state.blocked) return 'waiting for quiet after the light was switched off by someone else';
-    if (state.busy) return 'the light is being switched right now';
-    if (now < state.retryAt) return "waiting to try again after the light didn't answer";
-    const profile = rule.profiles.find((p) => p.sensors.includes(sensor) && this.profileActive(p, now));
+    switch (onStep({ mode: rule.mode, on: state.on, blocked: state.blocked, busy: state.busy, now, retryAt: state.retryAt })) {
+      case 'vacancy':
+        return state.on === true ? 'counted: the quiet time starts again' : 'a vacancy rule never switches the light on';
+      case 'alreadyOn':
+        return rule.preview === true ? 'test mode: the rule counts the light as on, the quiet time starts again' : 'the light is already on: the quiet time starts again';
+      case 'unknown':
+        return "the light's state isn't known yet: nothing done";
+      case 'blocked':
+        return 'waiting for quiet after the light was switched off by someone else';
+      case 'busy':
+        return 'the light is being switched right now';
+      case 'retry':
+        return "waiting to try again after the light didn't answer";
+      case 'go':
+        break;
+    }
+    const profile = this.lineFor(rule, sensor, now);
     if (!profile) return 'no line of the rule fits this sensor at this time and day';
     // Inside a gradual change, a light switched on now starts where the change has got to.
     const ramp = this.rampAt(rule, sensor, now);
@@ -485,7 +496,7 @@ export class MotionRules {
       }
       return say("a vacancy rule never switches the light on, so there is nothing to test: turn it on yourself, then walk past");
     }
-    const profile = rule.profiles.find((p) => this.profileActive(p, now));
+    const profile = firstFit(rule.profiles, (p) => this.profileActive(p, now));
     if (!profile) return say('no line fits the time and day right now, so motion would do nothing');
     state.lastMotion = now;
     state.lastSensor = null;
@@ -590,7 +601,7 @@ export class MotionRules {
     const h = rule.handOn;
     if (!h) return null;
     if (h.follow) {
-      const profile = rule.profiles.find((p) => this.profileActive(p, now));
+      const profile = firstFit(rule.profiles, (p) => this.profileActive(p, now));
       if (profile) return { percent: profile.brightness, why: `the brightness of profile "${profile.name}"` };
     }
     if (h.percent !== undefined) return { percent: h.percent, why: h.follow ? 'the level for when no profile fits' : 'the level set for this' };
@@ -638,7 +649,7 @@ export class MotionRules {
       const state = this.states.get(rule.light);
       if (!state) continue;
       const hold = state.hold ?? holdMs(rule);
-      if (state.blocked && (state.blockFixed !== null ? now - state.blockedAt >= state.blockFixed : now - Math.max(state.lastMotion, state.blockedAt) >= hold)) state.blocked = false;
+      if (state.blocked && blockOver(state.blockFixed, state.blockedAt, state.lastMotion, hold, now)) state.blocked = false;
       if (state.on === true && state.origin === null && !state.busy) {
         // On, yet nothing says who switched it on (its report was missed, or came while the rules were waiting): that is
         // a switch-on by something else, and it is written down as one.
@@ -652,25 +663,31 @@ export class MotionRules {
         this.note(state, `${this.clock(now)} found on, not switched on by the rules: ${rule.offAfterManual || rule.mode === 'vacancy' ? 'goes off after the quiet time' : 'left alone'}`);
         this.host.log.info(`Motion rules: "${rule.name}" was found on, switched on by something other than the rules.`);
       }
-      const mayTurnOff = state.origin === 'rule' || rule.mode === 'vacancy' || rule.offAfterManual;
+      const mayTurnOff = mayOff(rule.mode, state.origin, rule.offAfterManual);
       const quiet = now - Math.max(state.lastMotion, state.onSince);
       // A gradual change follows a light that is on, whoever switched it on (a light that can't be switched off by the rules has no quiet time to wait for).
       if (state.on === true && state.dimmedAt === null && (quiet < hold || !mayTurnOff || rule.mode === 'onOnly')) this.rampStep(rule, state, now);
-      if (state.on !== true || state.busy || now < state.retryAt || rule.mode === 'onOnly') continue;
-      if (!mayTurnOff) continue;
-      if (state.dimmedAt !== null) {
-        if (quiet < hold) {
-          // Someone moved while it was dimmed: back to the brightness it had.
-          this.fire(this.command(rule, state, true, state.level ?? 100, 'motion while dimmed, back to full brightness'));
-        } else if (now - state.dimmedAt >= (rule.dim?.seconds ?? 30) * 1000) {
-          this.fire(this.command(rule, state, false, 100, `no motion for ${Math.round((hold / 60000) * 10) / 10} min, after dimming`));
-        }
-        continue;
-      }
-      if (quiet >= hold) {
+      const step = offStep({
+        on: state.on,
+        busy: state.busy,
+        now,
+        retryAt: state.retryAt,
+        mode: rule.mode,
+        origin: state.origin,
+        offAfterManual: rule.offAfterManual,
+        lastMotion: state.lastMotion,
+        onSince: state.onSince,
+        hold,
+        dimmedAt: state.dimmedAt,
+        dimMs: (rule.dim?.seconds ?? 30) * 1000,
+      });
+      // Someone moved while it was dimmed: back to the brightness it had.
+      if (step === 'undim') this.fire(this.command(rule, state, true, state.level ?? 100, 'motion while dimmed, back to full brightness'));
+      else if (step === 'offAfterDim') this.fire(this.command(rule, state, false, 100, `no motion for ${Math.round((hold / 60000) * 10) / 10} min, after dimming`));
+      else if (step === 'due') {
         if (this.recheck(rule, state, now)) continue; // asked first: if it is already off, nothing is sent
         const dim = rule.dim;
-        if (dim && state.level !== null && dim.percent < state.level) {
+        if (dim && dueStep(dim.percent, state.level) === 'dim') {
           this.fire(this.command(rule, state, true, dim.percent, `no motion for ${Math.round((hold / 60000) * 10) / 10} min, dimming before it goes off`, true));
         } else this.fire(this.command(rule, state, false, 100, `no motion for ${Math.round((hold / 60000) * 10) / 10} min`));
       }
@@ -689,7 +706,7 @@ export class MotionRules {
 
   /** The first line of the rule that listens to this sensor and fits the time and day at `at`. */
   private lineFor(rule: LightRule, sensor: number, at: number): Profile | undefined {
-    return rule.profiles.find((p) => p.sensors.includes(sensor) && this.profileActive(p, at));
+    return firstFit(rule.profiles, (p) => p.sensors.includes(sensor) && this.profileActive(p, at));
   }
 
   /**

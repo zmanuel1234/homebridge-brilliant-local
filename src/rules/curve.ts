@@ -58,7 +58,12 @@ export function curveLevel(sm: Smoothing, from: number, to: number, fraction: nu
   if (sm.scale === 'linear') level = a + (b - a) * t;
   else if (sm.scale === 'lightness') level = fromLightness(toLightness(a) + (toLightness(b) - toLightness(a)) * t);
   else level = a * Math.pow(b / a, t);
-  return Math.min(100, Math.max(1, Math.round(level)));
+  return clampLevel(Math.round(level));
+}
+
+/** A level a command sends: kept between 1 % and 100 % (proved in proofs/rules, `clampLevel_*`). */
+export function clampLevel(level: number): number {
+  return Math.min(100, Math.max(1, level));
 }
 
 /**

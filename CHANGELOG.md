@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.2-beta.2 - 2026-12-21
+
+The rest of the motion rules' decisions are now proved in Lean and checked against the code.
+
+- **Switching on and off as pure functions** (`src/rules/decide.ts`), which the engine calls: whether motion may switch a light on, when the wait after a switch-off by someone else ends, when the quiet time switches a light off or dims it first, when a dimmed light goes off or comes back, and the first line that fits. No change in behaviour.
+- **Proved in Lean** (`proofs/rules/RulesProofs.lean`): motion switches a light on exactly when it should (not a vacancy rule, known off, not waiting, not busy); the wait after a switch-off by hand ends only after the stay-off or quiet time; a switch-off or a dim never comes before the quiet time, never for a light on by hand (unless vacancy or "also when on by hand"), never for "on only"; dimming only lowers the level, the light goes off only after the dim time, and only motion brings a dimmed light back.
+- **Every proved model is now checked against its TypeScript function** on 5,875 cases in `npm test` (was 1,782, for the time windows and steps only).
+- **Property tests** now also cover dimming before off, and the line that fits at random times and days (clock windows over midnight, sunset to sunrise, sunrise to sunset, days of the week), worked out independently of the engine.
+
 ## 0.5.2-beta.1 - 2026-12-21
 
 Proofs and property tests of the motion rules, and two fixes they found.
