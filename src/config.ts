@@ -276,6 +276,7 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
       if (isAdapter(m.adapter)) adapter = m.adapter;
       else errors.push(`mesh.adapter must be builtin, usb, or hci0 to hci3; using ${DEFAULT_ADAPTER}`);
     }
+    if (m.keepPanelLevels !== undefined && typeof m.keepPanelLevels !== 'boolean') errors.push('mesh.keepPanelLevels must be true or false; using true');
     mesh = {
       enabled: m.enabled === true,
       keysFile,
@@ -292,6 +293,7 @@ export function parseSettings(raw: Record<string, unknown>): ParsedSettings {
       pollSeconds,
       adapter,
       logSensorLevels: m.logSensorLevels === true,
+      // On unless set to false (a hand-edited value that isn't true or false is said above, and taken as on)
       keepPanelLevels: m.keepPanelLevels !== false,
     };
     // A companion has no light of its own and its relay stays on: it's never sent a command.
