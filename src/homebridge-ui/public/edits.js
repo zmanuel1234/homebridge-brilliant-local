@@ -210,6 +210,62 @@
     if (LIVE_KEYS[key] && !isNaN(at)) return text + ' (' + spanText(Math.max(0, now - at)) + ' ago)';
     return text;
   }
+  // A panel's firmware block (`fw`: { software, since, parts: [{ label, reported, target, status, waiting }] }) as table rows,
+  // in words. Read only: an update the panel has waiting is said, never started.
+  function firmwareRows(fw) {
+    if (!fw) return [];
+    var rows = [];
+    if (fw.software) {
+      var since = fw.since ? new Date(fw.since) : null;
+      rows.push(['Panel software', fw.software + (since && !isNaN(since.getTime()) ? ' (since ' + since.toLocaleString() + ')' : '')]);
+    }
+    (fw.parts || []).forEach(function (p) {
+      var text = p.reported || 'not reported';
+      if (p.waiting) text += ': a newer firmware (' + p.target + ') is waiting and not installed' + (p.status !== null && p.status !== undefined ? ' (update status ' + p.status + ')' : '');
+      rows.push([p.label + ' firmware', text]);
+    });
+    return rows;
+  }
+
+  // The mesh switches' firmware as the panels record it, one row per switch: [name, version, build, last updated, note].
+  // The panels keep the same records; a switch whose record differs between panels, or whose version differs from most
+  // switches', is noted.
+  function switchFirmwareRows(panels) {
+    var byName = {};
+    var order = [];
+    (panels || []).forEach(function (p) {
+      var list = p && p.firmware && Array.isArray(p.firmware.switches) ? p.firmware.switches : [];
+      list.forEach(function (s) {
+        if (!s || !s.name) return;
+        if (!byName[s.name]) {
+          byName[s.name] = [];
+          order.push(s.name);
+        }
+        byName[s.name].push({ panel: p.name, s: s });
+      });
+    });
+    var key = function (s) { return (s.version || '?') + ' / ' + (s.build || '?'); };
+    // The version most switches have, if more than half have it (an unreadable one doesn't vote).
+    var counts = {};
+    var voters = 0;
+    order.forEach(function (n) {
+      var k = key(byName[n][0].s);
+      if (k === '? / ?') return;
+      counts[k] = (counts[k] || 0) + 1;
+      voters++;
+    });
+    var common = Object.keys(counts).filter(function (k) { return counts[k] * 2 > voters; })[0];
+    return order.map(function (n) {
+      var seen = byName[n];
+      var s = seen[0].s;
+      var notes = [];
+      if (seen.some(function (x) { return key(x.s) !== key(s); })) notes.push('the panels record different versions: ' + seen.map(function (x) { return x.panel + ' ' + key(x.s); }).join(', '));
+      else if (common && key(s) !== '? / ?' && key(s) !== common) notes.push('differs from most switches (' + common + ')');
+      var at = s.updatedAt ? new Date(s.updatedAt) : null;
+      return [n, s.version || '–', s.build || '–', at && !isNaN(at.getTime()) ? at.toLocaleDateString() : 'not recorded', notes.join('; ')];
+    });
+  }
+
   function lastMotionText(m, now) {
     if (m && m.now === true) return 'now';
     var last = m && m.last ? Date.parse(m.last) : NaN;
@@ -739,6 +795,8 @@
     detailsSummary: detailsSummary,
     motionNowText: motionNowText,
     switchValueText: switchValueText,
+    firmwareRows: firmwareRows,
+    switchFirmwareRows: switchFirmwareRows,
     lastMotionText: lastMotionText,
     panelLevelText: panelLevelText,
     motionLevelStateText: motionLevelStateText,

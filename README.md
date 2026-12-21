@@ -426,7 +426,9 @@ to 0 and the plugin remembers what they were in `panel-volumes.json` (private, i
 any browser and after a restart); *Mute off* puts them back. If setting the second volume fails, the first is put
 back; if that fails too, the button reads *Mute off* so you can finish. The media and alert volume rows also have their own *Mute* / *Unmute* button, each remembering its own volume, for when you want only one of them silent.
 
-While the Details tab is open the page reads the panels again every few seconds, so what you change in the Brilliant app shows up there; the switches are read over Bluetooth only when you press **Read again** and about once an hour.
+While the Details tab is open the page reads the panels again every few seconds, so what you change in the Brilliant app shows up there; the switches are read over Bluetooth only when you press **Read again** and about once an hour. Each switch's **Level now** and **Motion now** say how long ago they were read, and a value that didn't answer the latest read says so.
+
+**Firmware** (Details tab, read only): each panel's software release and since when it runs it, its faceplate's and light modules' firmware, and a plain note when the panel has a newer firmware for a part waiting and not installed. Below the switches, **Switch firmware** lists each switch's firmware as the panels record it (version, build date, last update), with a note for any switch that differs from the rest. When a panel's software changes (Brilliant updates the panels by itself), the log says so once, with what to do if its agent stops answering. The plugin never starts, stops or blocks an update.
 
 Changes made here are the panel's own, so they don't touch the switches. The list of everything the
 panel itself stores (read only, with which settings it lets be changed) is on the same tab. `tools/panel-all-settings.py`

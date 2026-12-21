@@ -304,3 +304,33 @@ test("details: a first 'no motion' is not a motion, and a clean stop before any 
   a.stop();
   assert.equal((state() as { panels: unknown[] }).panels.length, 1, 'the previous panels are not wiped');
 });
+
+test("details: a panel's firmware is kept with its reading, and a change of its software (also since the last run) is logged once", async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'details-')), LIMITS_FOLDER);
+  mkdirSync(dir, { recursive: true });
+  // the last run's file: the panel was on v26.11.18.1
+  writeFileSync(join(dir, DETAILS_FILE), JSON.stringify({ updated: '', switches: [], panels: [{ name: 'Hall', read: null, firmware: { software: 'v26.11.18.1', since: null, parts: [], switches: [] } }] }));
+  let release = 'v26.12.02.1';
+  const panel = () => ({ ...PANEL, panelAll: [{ device: 'own', id: 'hardware_peripheral', name: '', vars: [{ k: 'current_release_tag', v: release, s: false }] }] });
+  const said: string[] = [];
+  const log = { debug: () => undefined, warn: (m: string) => void said.push(m), info: (m: string) => void said.push(m), error: () => undefined } as unknown as Logging;
+  const details = new DeviceDetails({
+    dir, log, switches: [], client: null, isUp: () => false, pollMs: 10, panelDelayMs: 10,
+    panels: () => [{ name: 'Hall', client: { isUp: true, details: async () => panel() } }],
+  });
+  const state = (): DetailsState => JSON.parse(readFileSync(join(dir, DETAILS_FILE), 'utf8')) as DetailsState;
+  details.start();
+  details.onPanelUp();
+  await until(() => state().panels[0]?.firmware?.software === 'v26.12.02.1');
+  assert.deepEqual(said, ['Hall: its software changed from v26.11.18.1 to v26.12.02.1 (an update from Brilliant). If its agent stops answering, install it again on the Setup tab.']);
+  // read again, same release: nothing more; then a new one: said again
+  details.onPanelUp();
+  await wait(60);
+  assert.equal(said.length, 1);
+  release = 'v27.01.05.1';
+  details.onPanelUp();
+  await until(() => state().panels[0]?.firmware?.software === 'v27.01.05.1');
+  assert.equal(said.length, 2);
+  assert.match(said[1] as string, /from v26\.12\.02\.1 to v27\.01\.05\.1/);
+  details.stop();
+});

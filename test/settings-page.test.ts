@@ -272,6 +272,8 @@ interface Edits {
   detailsSummary(d: unknown): { text: string; missing: string[] };
   motionNowText(m: unknown, now: number): string;
   switchValueText(s: unknown, key: string, text: string, now: number): string;
+  firmwareRows(fw: unknown): string[][];
+  switchFirmwareRows(panels: unknown): string[][];
   lastMotionText(m: unknown, now: number): string;
   panelLevelText(m: unknown, sensor: unknown, now: number): string;
   motionLevelStateText(on: boolean, config: unknown, pausedHere: boolean): string;
@@ -1248,4 +1250,30 @@ test('the rule card shows the notes of each line, red with a warning mark or gre
   assert.match(page, /u2139/);
   assert.equal((page.match(/\.\.\.lineFlags\(i, j\)/g) ?? []).length, 2, 'the closed card and the edit view');
   assert.match(readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8'), /\.bl-flag \{ color: #b02a37/);
+});
+
+test('page edits: firmware in words: a waiting faceplate update is said, and a switch that differs is noted', () => {
+  assert.equal(edits.firmwareRows(null).length, 0);
+  const rows = edits.firmwareRows({ software: 'v26.12.02.1', since: null, parts: [
+    { label: 'Faceplate', reported: '725a4f25e', target: 'ade862d4e', status: '0', waiting: true },
+    { label: 'Light module 1', reported: 'a7858a790', target: null, status: '0', waiting: false },
+  ] });
+  assert.deepEqual(JSON.parse(JSON.stringify(rows)), [
+    ['Panel software', 'v26.12.02.1'],
+    ['Faceplate firmware', '725a4f25e: a newer firmware (ade862d4e) is waiting and not installed (update status 0)'],
+    ['Light module 1 firmware', 'a7858a790'],
+  ]);
+  const sw = (name: string, version: string, build = '2024-04-23') => ({ name, version, build, updatedAt: null });
+  const same = [sw('A', 'v1'), sw('B', 'v1'), sw('C', 'v2')];
+  const r = edits.switchFirmwareRows([{ name: 'Living', firmware: { switches: same } }, { name: 'Office', firmware: { switches: [sw('A', 'v1'), sw('B', 'v9'), sw('C', 'v2')] } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(r.map((x) => [x[0], x[1], x[3]]))), [['A', 'v1', 'not recorded'], ['B', 'v1', 'not recorded'], ['C', 'v2', 'not recorded']]);
+  assert.equal(r[0][4], '');
+  assert.match(r[1][4], /the panels record different versions: Living v1 \/ 2024-04-23, Office v9 \/ 2024-04-23/);
+  assert.match(r[2][4], /differs from most switches \(v1 \/ 2024-04-23\)/);
+  assert.equal(edits.switchFirmwareRows([{ name: 'x', firmware: null }, null]).length, 0);
+  // a tie has no "most", and an unreadable version neither votes nor gets a note
+  const tie = edits.switchFirmwareRows([{ name: 'P', firmware: { switches: [sw('A', 'v1'), sw('B', 'v2')] } }]);
+  assert.equal(tie[0][4] + tie[1][4], '');
+  const odd = edits.switchFirmwareRows([{ name: 'P', firmware: { switches: [{ name: 'X', version: null, build: null, updatedAt: null }, { name: 'Y', version: null, build: null, updatedAt: null }, sw('A', 'v1')] } }]);
+  assert.equal(odd.map((x) => x[4]).join(''), '');
 });

@@ -1225,6 +1225,11 @@
         ...(t.modules || []).map((m) => ['Module: ' + m.name, degrees(m.c)]),
       ];
       section.append(table(['', ''], rows));
+      const fwRows = edits.firmwareRows(p.firmware);
+      if (fwRows.length) {
+        section.append(el('p', { class: 'small fw-semibold mb-1', text: 'Firmware (read only; the plugin never starts or stops an update)' }));
+        section.append(table(['', ''], fwRows));
+      }
       const lightRows = edits.panelLightRows(d);
       if (lightRows.length) {
         section.append(el('p', { class: 'small bl-muted mb-1', text: "The panel's own stored copy of each light record's motion thresholds and of its switch's status light (read only), with the switch that holds the record. A companion switch keeps a record named after the light it forwards to (sometimes with \" - (Line)\" added), so the same name can appear more than once. Compare with the switches below." }));
@@ -1271,6 +1276,13 @@
       });
       box.append(el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' },
         el('thead', {}, el('tr', {}, el('th', { text: 'Switch' }), ...cols.map(([, label]) => el('th', { text: label })))), el('tbody', {}, ...rows))));
+    }
+    const fw = edits.switchFirmwareRows(panels);
+    if (fw.length) {
+      box.append(el('h6', { class: 'mt-3', text: 'Switch firmware' }));
+      box.append(el('p', { class: 'small bl-muted mb-1', text: "As the panels record it (read only). The build is the firmware's date; the last update is when a panel last updated the switch." }));
+      const notes = fw.some((r) => r[4]);
+      box.append(table(['Switch (Brilliant name)', 'Version', 'Build', 'Last updated', ...(notes ? ['Note'] : [])], fw.map((r) => (notes ? r : r.slice(0, 4)))));
     }
   }
   $('bl-details-read').addEventListener('click', detailsRequest);

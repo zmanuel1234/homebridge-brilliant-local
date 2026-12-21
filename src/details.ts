@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { REQUEST_MAX_AGE_MS, takeRequestText, writePrivate, type LimitsSensor } from './limits.js';
 import type { MeshClient } from './mesh/client.js';
 import type { PanelDetails } from './panels/client.js';
+import { firmwareOf, type PanelFirmware } from './firmware.js';
 
 export const DETAILS_FILE = 'device-details.json';
 export const DETAILS_REQUEST_FILE = 'details-request.json';
@@ -25,6 +26,8 @@ export interface PanelDetailEntry {
   read: string | null;
   error?: string;
   details?: PanelDetails;
+  /** Its firmware versions, from those details (read only); null when they hold none. */
+  firmware?: PanelFirmware | null;
   /** The panel's motion sensor as the plugin has seen it live (what the panel pushes), not as of the read above. */
   motion?: PanelMotionInfo;
 }
@@ -198,7 +201,12 @@ export class DeviceDetails {
   private load(): DetailsState {
     const before = new Map<number, Record<string, unknown>>();
     try {
-      const old = JSON.parse(readFileSync(this.stateFile, 'utf8')) as { switches?: unknown };
+      const old = JSON.parse(readFileSync(this.stateFile, 'utf8')) as { switches?: unknown; panels?: unknown };
+      // Each panel's software as the last run read it, before anything is written over the file: a change is logged.
+      for (const e of Array.isArray(old?.panels) ? (old.panels as unknown[]) : []) {
+        const o = e as { name?: unknown; firmware?: { software?: unknown } | null } | null;
+        if (typeof o?.name === 'string' && typeof o.firmware?.software === 'string') this.softwareSeen.set(o.name, o.firmware.software);
+      }
       if (old && typeof old === 'object' && Array.isArray(old.switches)) {
         for (const e of old.switches as unknown[]) {
           if (e && typeof e === 'object' && typeof (e as { address?: unknown }).address === 'number') before.set((e as { address: number }).address, e as Record<string, unknown>);
@@ -340,6 +348,18 @@ export class DeviceDetails {
     });
   }
 
+  /** Each panel's software release as last read, also from the last run's file: a change (Brilliant updates the panels by itself) is logged. */
+  private readonly softwareSeen = new Map<string, string>();
+
+  private noteSoftware(name: string, firmware: PanelFirmware | null): void {
+    if (!firmware?.software) return;
+    const was = this.softwareSeen.get(name);
+    this.softwareSeen.set(name, firmware.software);
+    if (was !== undefined && was !== firmware.software) {
+      this.o.log.info(`${name}: its software changed from ${was} to ${firmware.software} (an update from Brilliant). If its agent stops answering, install it again on the Setup tab.`);
+    }
+  }
+
   private async readPanels(): Promise<{ failed: number; total: number }> {
     const sources = this.o.panels();
     let failed = 0;
@@ -348,7 +368,15 @@ export class DeviceDetails {
       const before = this.state.panels.find((e) => e.name === p.name);
       try {
         const details = await p.client.details();
-        entries.push({ name: p.name, read: this.iso(), details, motion: this.motionOf(p.name) });
+        let firmware: PanelFirmware | null = null;
+        try {
+          firmware = firmwareOf(details);
+          this.noteSoftware(p.name, firmware);
+        } catch (err) {
+          this.o.log.debug(`Details: ${p.name}'s firmware not read: ${(err as Error).message}`);
+        }
+        // A read that lacks it this time keeps the last one (so the software seen survives a restart).
+        entries.push({ name: p.name, read: this.iso(), details, firmware: firmware ?? before?.firmware ?? null, motion: this.motionOf(p.name) });
       } catch (err) {
         failed++;
         // Keep the last reading, with the reason this one failed.
