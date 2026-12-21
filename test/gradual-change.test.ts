@@ -756,3 +756,82 @@ test('rampHand and smoothing without a change time are reported, not dropped sil
   parseMotionRules({ enabled: true, rules: [{ light: 'Hall', rampHand: true, profiles: [{ sensors: [7] }] }] }, errors);
   assert.ok(errors.some((e) => /rampMinutes/.test(e)), errors.join(' | '));
 });
+
+test('a step whose answer is lost but which reached the light is read back and counted: the change carries on to the end', async () => {
+  const f = fake();
+  const notes: string[] = [];
+  f.env.log = { debug: (m: string) => void notes.push(m), info: () => {}, warn: () => {} };
+  let lose = 2; // the answers to the first two steps are lost, though the light takes the level
+  const setLevel = f.env.setLevel!;
+  f.env.setLevel = async (light, percent) => {
+    await setLevel(light, percent);
+    if (lose > 0) {
+      lose--;
+      throw new Error('no answer');
+    }
+  };
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  await run(f, rules, 21); // to 18:11:30
+  assert.equal(f.lightState.level, 70, 'the change ends on the new level');
+  assert.ok(!notes.some((m) => /step failed/.test(m)), notes.join('\n'));
+  assert.ok(!notes.some((m) => /changed by someone else/.test(m)));
+  assert.equal(notes.filter((m) => /its answer was lost; read back/.test(m)).length, 2);
+});
+
+test('a step with no answer and no answer to its read-back is still a failure (and the change tries again later)', async () => {
+  const f = fake();
+  const notes: string[] = [];
+  f.env.log = { debug: (m: string) => void notes.push(m), info: () => {}, warn: () => {} };
+  let fail = 1;
+  let readFails = 0;
+  const setLevel = f.env.setLevel!;
+  const readLevel = f.env.readLevel!;
+  f.env.setLevel = async (light, percent) => {
+    if (fail > 0) {
+      fail--;
+      readFails = 1; // the read-back gets no answer either
+      throw new Error('no answer');
+    }
+    await setLevel(light, percent);
+  };
+  f.env.readLevel = async (light) => {
+    if (readFails > 0) {
+      readFails--;
+      throw new Error('no answer');
+    }
+    return readLevel(light);
+  };
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  await run(f, rules, 21);
+  assert.equal(notes.filter((m) => /step failed/.test(m)).length, 1);
+  assert.equal(f.lightState.level, 70, 'later steps still get there');
+});
+
+test('a small step that failed is not taken for one that landed, though the light is within a step of it', async () => {
+  const f = fake();
+  const notes: string[] = [];
+  f.env.log = { debug: (m: string) => void notes.push(m), info: () => {}, warn: () => {} };
+  let fail = 1;
+  const setLevel = f.env.setLevel!;
+  f.env.setLevel = async (light, percent) => {
+    if (fail > 0) {
+      fail--;
+      throw new Error('no answer'); // never reached the light: it stays where it was, a point or two away
+    }
+    await setLevel(light, percent);
+  };
+  const rules = new MotionRules(f.env, [rule()]);
+  rules.onLightState(1, false);
+  rules.onMotion(10);
+  await flush();
+  await run(f, rules, 21);
+  assert.equal(notes.filter((m) => /step failed/.test(m)).length, 1);
+  assert.ok(!notes.some((m) => /read back/.test(m)));
+  assert.equal(f.lightState.level, 70);
+});

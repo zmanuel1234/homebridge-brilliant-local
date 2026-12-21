@@ -766,6 +766,16 @@ export class MotionRules {
     state.rampAt = now;
     state.rampBusy = true;
     const gen = state.gen;
+    // The step being set, while its set is out: a set whose answer is lost may still have reached the light (read back below).
+    let sent: { level: number; from: number; to: number; before: number } | null = null;
+    const landed = (level: number, from: number, to: number, how: string) => {
+      if (state.origin === 'rule') state.level = level;
+      state.rampLevel = level;
+      state.rampDueAt = 0;
+      if (level === to) state.rampEndAt = 0;
+      this.note(state, `${this.clock(this.host.now())} gradual change: now ${level} % on the way from ${from} % to ${to} %${how}`);
+      this.host.log.debug(`Motion rules: "${rule.name}" gradual change, now ${level} % (from ${from} % to ${to} %)${how}.`);
+    };
     void (async () => {
       try {
         if (state.homeLevelAt >= ramp.start) {
@@ -850,15 +860,28 @@ export class MotionRules {
           this.note(state, `${this.clock(this.host.now())} gradual change left alone: a level was chosen in Home`);
           return;
         }
+        sent = { level: want.level, from: want.from, to: want.to, before: expectedNow };
         await set.call(this.host, rule.light, want.level);
+        sent = null;
         if (state.gen !== gen || state.on !== true) return;
-        if (state.origin === 'rule') state.level = want.level;
-        state.rampLevel = want.level;
-        state.rampDueAt = 0;
-        if (want.level === want.to) state.rampEndAt = 0;
-        this.note(state, `${this.clock(this.host.now())} gradual change: now ${want.level} % on the way from ${want.from} % to ${want.to} %`);
-        this.host.log.debug(`Motion rules: "${rule.name}" gradual change, now ${want.level} % (from ${want.from} % to ${want.to} %).`);
+        landed(want.level, want.from, want.to, '');
       } catch (err) {
+        // The set's answer may have been lost on the mesh while the light took the level: read it back once before calling the
+        // step failed. Otherwise the next step finds the light at a level the rules didn't expect and stops the change as
+        // "changed by someone else".
+        if (sent !== null) {
+          const step = sent;
+          try {
+            const got = await read.call(this.host, rule.light);
+            // It counts only if the light moved to the step: a small step that failed leaves the light close to it too.
+            if (Math.abs(got - step.level) <= LEVEL_CLOSE && Math.abs(got - step.level) < Math.abs(got - step.before)) {
+              if (state.gen === gen && state.on === true) landed(step.level, step.from, step.to, ' (its answer was lost; read back)');
+              return;
+            }
+          } catch {
+            // no answer to the read either: the step failed
+          }
+        }
         state.rampOffUntil = Math.max(state.rampOffUntil, this.host.now() + RAMP_EVERY_MS); // no retry every second
         this.host.log.debug(`Motion rules: "${rule.name}" gradual change step failed: ${err instanceof Error ? err.message : 'no answer'}.`);
       } finally {

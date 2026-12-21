@@ -62,6 +62,8 @@ export interface SwitchDetailEntry {
   lightSwitch: number | null;
   /** Each property's value as last read (null: never, or the switch doesn't have it). */
   values: Record<string, number | boolean | null>;
+  /** When each value was last read (ISO): a property that didn't answer the latest read keeps its older value and time. */
+  valuesAt?: Record<string, string>;
   read: string | null;
   error?: string;
 }
@@ -220,6 +222,12 @@ export class DeviceDetails {
           values: Object.fromEntries(
             SWITCH_PROPERTIES.map((d) => [d.key, keep(((e?.values ?? {}) as Record<string, unknown>)[d.key])]),
           ),
+          valuesAt: Object.fromEntries(
+            SWITCH_PROPERTIES.flatMap((d) => {
+              const at = ((e?.valuesAt ?? {}) as Record<string, unknown>)[d.key];
+              return typeof at === 'string' && Number.isFinite(Date.parse(at)) ? [[d.key, at]] : [];
+            }),
+          ),
           read: typeof e?.read === 'string' ? e.read : null,
         };
       }),
@@ -369,6 +377,9 @@ export class DeviceDetails {
     for (const entry of this.state.switches) {
       let answered = 0;
       let misses = 0;
+      // One time for the whole pass, for the switch's read time and each value it answered: a value with an older time
+      // than the switch's read didn't answer this pass (the page says so), whatever the reads in between took.
+      const pass = this.iso();
       for (const d of SWITCH_PROPERTIES) {
         if (this.stopped || !this.o.isUp()) break;
         if (misses >= 3 && answered === 0) break; // a switch that answers nothing: don't wait on every property
@@ -381,12 +392,13 @@ export class DeviceDetails {
         misses = 0;
         answered++;
         entry.values[d.key] = d.kind === 'bool' ? v !== 0 : d.kind === 'signed' ? signed16(v) : v;
+        (entry.valuesAt ??= {})[d.key] = pass;
       }
       if (answered === 0) {
         if (!(quiet && entry.read)) entry.error = "didn't answer";
         failed++;
       } else {
-        entry.read = this.iso();
+        entry.read = pass;
         delete entry.error;
       }
       this.save(); // as it goes, so the page can show what's in

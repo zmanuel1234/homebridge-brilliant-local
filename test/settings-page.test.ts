@@ -271,6 +271,7 @@ interface Edits {
   setPanelMotion(c: Config, host: string, on: boolean): void;
   detailsSummary(d: unknown): { text: string; missing: string[] };
   motionNowText(m: unknown, now: number): string;
+  switchValueText(s: unknown, key: string, text: string, now: number): string;
   lastMotionText(m: unknown, now: number): string;
   panelLevelText(m: unknown, sensor: unknown, now: number): string;
   motionLevelStateText(on: boolean, config: unknown, pausedHere: boolean): string;
@@ -1080,6 +1081,30 @@ test('rules tab: the card explains a gradual change, with and without "also when
   assert.match(page, /A level you set yourself \(Home, the wall dimmer\) is left alone for that change; a light you switched on yourself follows only if it is still at the old line/);
   assert.match(page, /from whatever level it has, including a level you set yourself or a light you switched on yourself/);
   assert.match(page, /between changes your level stays, and the next change takes it along again/);
+});
+
+test("page edits: a switch's level and motion say how old they are, and a value that missed the last read says so", () => {
+  const now = Date.parse('2026-12-20T21:13:00.000Z');
+  const iso = (ms: number) => new Date(now - ms).toISOString();
+  const s = {
+    read: iso(30_000),
+    values: { motionScore: 44, motionDetected: true, motionLow: 32, led: 500, temperature: null },
+    valuesAt: { motionScore: iso(8 * 60_000), motionDetected: iso(8 * 60_000), motionLow: iso(30_000), led: iso(30_000) },
+  };
+  assert.equal(edits.switchValueText(s, 'motionScore', '44', now), '44 (not answered in the last read; from 8 min ago)');
+  assert.equal(edits.switchValueText(s, 'motionDetected', 'yes', now), 'yes (not answered in the last read; from 8 min ago)');
+  assert.equal(edits.switchValueText(s, 'motionLow', '32', now), '32', 'a setting read this time is shown as it is');
+  assert.equal(edits.switchValueText(s, 'temperature', '–', now), '–');
+  const fresh = { read: iso(20_000), values: { motionScore: 21 }, valuesAt: { motionScore: iso(20_000) } };
+  assert.equal(edits.switchValueText(fresh, 'motionScore', '21', now), '21 (20 s ago)', 'a live value always says when it was read');
+  // a file written before per-value times: the switch's own read time
+  assert.equal(edits.switchValueText({ read: iso(5 * 60_000), values: { motionScore: 6 } }, 'motionScore', '6', now), '6 (5 min ago)');
+  // one time for a whole read: a value from the same read is current, even though its read took seconds
+  const same = { read: iso(10_000), values: { motionScore: 9, motionLow: 20 }, valuesAt: { motionScore: iso(10_000), motionLow: iso(10_000) } };
+  assert.equal(edits.switchValueText(same, 'motionScore', '9', now), '9 (10 s ago)');
+  assert.equal(edits.switchValueText(same, 'motionLow', '20', now), '20');
+  // times kept per value, but none for this one: it hasn't answered since
+  assert.equal(edits.switchValueText({ read: iso(10_000), values: { motionScore: 9, led: 500 }, valuesAt: { motionScore: iso(10_000) } }, 'led', '50', now), '50 (not answered in recent reads)');
 });
 
 test("page edits: a panel's motion now and last motion read in words", () => {

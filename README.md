@@ -511,7 +511,15 @@ motion from earlier has seen a later start, and the other way round. Per sensor,
 raise its threshold for motion. With three or more sensors, **missed** counts the moments two or more of the others saw
 and it did not: a reason to lower it (only counted from when that sensor was in the log, so a panel logged from this
 afternoon isn't charged with this morning). With only two sensors an event on one alone can be either, so look at both.
-**A motion input in a group** (a Ring sensor passed on to a rule, see [motion inputs](docs/motion-rules.md#motion-inputs-any-other-homekit-sensor)): with the level log on, each motion of a motion input is logged as it arrives (from Home or over the socket), and its end too if its sender passes that on (only over the socket: a switch in Home says only "motion"). It has no level, but it is a sensor of a different kind, so in a group it shows which events the switches saw that it saw too, which ones it saw alone, and the ones a switch missed. Its motion arrives later than the switches' (Ring's goes through Ring's servers), so it is matched with a wider slack, `--input-within` (30 seconds by default), only in front of its events, and the group says how long after the nearest switch it typically came.
+**A motion input in a group** (a Ring sensor passed on to a rule, see [motion inputs](docs/motion-rules.md#motion-inputs-any-other-homekit-sensor)): with the level log on, each motion of a motion input is logged as it arrives (from Home or over the socket), and its end too if its sender passes that on (only over the socket: a switch in Home says only "motion"). It has no level, but it is a sensor of a different kind, so in a group it shows which events the switches saw that it saw too, which ones it saw alone, and the ones a switch missed. Its motion arrives later than the switches' (Ring's goes through Ring's servers), so it is matched with a wider slack, `--input-within` (15 seconds by default; Ring's measured 0 to 5 s behind the switches), only in front of its events, and the group says how long after the nearest switch it typically came.
+
+**Walk tests.** To see what each sensor did while you walked a path, list the log between two times, one line per motion and end:
+
+```
+brilliant-calibrate.py timeline --from 20:34 --to 20:37
+```
+
+Times are the log's own (local) time on the newest day in it (`--date YYYY-MM-DD` for another day). `--switch Stair` keeps only sensors with that in their name, `--levels` adds the levels read during motion (how strongly each saw you), `--rest` the readings every 5 minutes at rest, and `--repeats` the repeats a switch sends of its motion and its end every few seconds. Note the time you start each part of the walk (a phone stopwatch with laps is enough), then match the lines to it.
 
 Nothing is filtered when the log is written: it keeps everything, and the groups are only applied in the report, so the
 same log can be read with other groups. Turn the setting off when you're done.
