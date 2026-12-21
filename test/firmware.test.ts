@@ -40,12 +40,12 @@ test('firmware: a switch record decodes to its version id and build date; anythi
   assert.equal(buildText('202413010'), '202413010', 'no 13th month');
 });
 
-test("firmware: a panel's software, its faceplate with a waiting update, its light modules in order, and its switches once each", () => {
+test("firmware: a panel's software, its faceplate with a target that differs, its light modules in order, and its switches once each", () => {
   const fw = firmwareOf(details());
   assert.ok(fw);
   assert.equal(fw.software, 'v26.12.02.1');
   assert.equal(fw.since, new Date(1796855919000).toISOString());
-  assert.deepEqual(fw.parts.map((p) => [p.label, p.reported, p.target, p.waiting]), [
+  assert.deepEqual(fw.parts.map((p) => [p.label, p.reported, p.target, p.differs]), [
     ['Faceplate', '725a4f25e', 'ade862d4e', true],
     ['Light module 1', 'a7858a790', null, false],
     ['Light module 2', 'a7858a790', null, false],
@@ -55,9 +55,9 @@ test("firmware: a panel's software, its faceplate with a waiting update, its lig
     { name: 'New Switch', version: 'af0001028671100c', build: '2024-04-23', updatedAt: null },
     { name: 'Odd Switch', version: null, build: '2023-01-15', updatedAt: null },
   ]);
-  // the same version as the target: nothing waiting
+  // the same version as the target: no difference
   const done = firmwareOf(details({ panelAll: [{ device: 'own', id: 'faceplate_uart_status_peripheral', name: '', vars: vars({ reported_firmware_git_version: 'ade862d4e', target_firmware_git_version: 'ade862d4e' }) }] }));
-  assert.equal(done?.parts[0]?.waiting, false);
+  assert.equal(done?.parts[0]?.differs, false);
   // an older agent's details, with none of it
   assert.equal(firmwareOf(details({ panelAll: null, meshAll: null })), null);
   assert.equal(firmwareOf(undefined), null);

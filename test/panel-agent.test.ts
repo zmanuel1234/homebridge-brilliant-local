@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { API, Logging, PlatformAccessory, PlatformConfig } from 'homebridge';
 import type * as HapNodejs from '@homebridge/hap-nodejs';
-import { PanelClient, type PanelState } from '../src/panels/client.js';
+import { PanelClient, refusalOf, type PanelState } from '../src/panels/client.js';
 import { BrilliantLocalPlatform } from '../src/platform.js';
 import { PLATFORM_NAME } from '../src/settings.js';
 import { readPanelLights } from '../src/homebridge-ui/routes.js';
@@ -155,8 +155,12 @@ test('agent: the panels\' copy of a switch: only the allowed settings, by the sw
     await assert.rejects(client.meshConfig('Test Switch', 'dimMax', 1001), /bad value/);
     // The panel itself: only the listed settings, within their ranges.
     assert.deepEqual(await client.ownConfig('motionLow', 30), { before: 16, now: 30 });
-    await assert.rejects(client.ownConfig('reboot', 1), /not a setting/);
-    await assert.rejects(client.ownConfig('brightness', 0), /bad value/);
+    const unsupported = await client.ownConfig('reboot', 1).then(() => null, (e: unknown) => e as Error & { refusal?: string });
+    assert.match(unsupported?.message ?? '', /not a setting/);
+    assert.equal(unsupported?.refusal, 'unsupported', 'the agent sends the code with it, so the words are not needed');
+    const badValue = await client.ownConfig('brightness', 0).then(() => null, (e: unknown) => e as Error & { refusal?: string });
+    assert.match(badValue?.message ?? '', /bad value/);
+    assert.equal(refusalOf(badValue), null, 'a bad value is no refusal the plugin acts on');
     // The panel's own lights: only the dim range, on a light of this panel, within the range.
     assert.deepEqual(await client.loadConfig('gangbox_peripheral_0', 'dimMin', 300), { before: 200, now: 300 });
     await assert.rejects(client.loadConfig('gangbox_peripheral_0', 'intensity', 5), /not a setting/);
@@ -459,4 +463,18 @@ test('settings page: a panel\'s own lights are listed from its agent, with their
   } finally {
     agent.kill();
   }
+});
+
+test('client: a refusal is known by the agent\'s code; an agent from before codes by its words; an unknown code is ignored', () => {
+  const coded = (refusal: unknown, message = 'the panel refused: worded some other way'): Error => Object.assign(new Error(message), { refusal });
+  assert.equal(refusalOf(coded('unsupported')), 'unsupported');
+  assert.equal(refusalOf(coded('not_writable')), 'not_writable');
+  assert.equal(refusalOf(coded('not_shown')), 'not_shown');
+  assert.equal(refusalOf(coded('reboot_now')), null, 'a code this plugin does not know');
+  assert.equal(refusalOf(new Error('the panel refused: not a setting this agent changes')), 'unsupported');
+  assert.equal(refusalOf(new Error('the panel refused: the panel does not let "x" be changed')), 'not_writable');
+  assert.equal(refusalOf(new Error('the panel refused: the panel did not show "x"')), 'not_shown');
+  assert.equal(refusalOf(new Error('the panel did not answer in time')), null);
+  assert.equal(refusalOf(null), null);
+  assert.equal(refusalOf('text'), null);
 });

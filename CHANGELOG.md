@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2-beta.4 - 2026-12-21
+
+- **Details tab, Firmware:** a part whose firmware differs from the panel's target is no longer said to have "a newer firmware … waiting and not installed". A panel reports its default target even for a part its software doesn't update: a probe of one panel found its faceplate skipped on purpose at every start ("not supported" for that panel's hardware), and its update status 0 (nothing recorded), so the target it reports is probably only the panel's default. The block now says "the panel's default target is …" and that the panel may not update the part, and gives the result of a part's last update in words when the panel reports one (worked, failed, rolled back, could not roll back, unrecoverable). Read from the panel's own values only, never its logs.
+- **Agent:** a refusal the plugin acts on now carries a code (`unsupported`, `not_writable`, `not_shown`) as well as its words, so the plugin no longer depends on the agent's wording. Agents installed before this still work: their words are still understood. Installing the agents again is optional: older agents still work, they just send no codes.
+- **Fixed:** the Settings tab's panel settings now say to install the agent again when a panel's agent is too old for a setting. The check compared the whole message, which the plugin puts "the panel refused:" in front of, so it never matched and the panel's refusal was shown as it came.
+
 ## 0.5.2-beta.3 - 2026-12-21
 
 - **Level log:** a companion switch's on/off is no longer logged. A companion doesn't drive the light, and the on/off it announces doesn't follow it: one was seen saying "on" about every 10 minutes while the light was off, which read in the log (and in the calibration tool's `timeline`) as the light coming on by itself. The switch with the light still logs its on/off, and companions still log their motion and levels. The rules never used these.

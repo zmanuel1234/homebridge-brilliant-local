@@ -595,13 +595,26 @@ def find_switch_entries(device, name):
     return switches[0], (lights[0] if lights else None), None
 
 
+# What the agent sends with a refusal the plugin acts on (`code` in a result), so the plugin need not read the words.
+UNSUPPORTED = 'not a setting this agent changes'
+
+
+class Refusal(RuntimeError):
+    """A refusal with a code the plugin acts on: 'not_writable' (the panel doesn't let it be changed), 'not_shown'
+    (the panel doesn't show it)."""
+
+    def __init__(self, message, code):
+        super().__init__(message)
+        self.code = code
+
+
 def check_mesh_config(name, key, value):
     """(spec, None) for a stored-copy setting the agent may write, or (None, why)."""
     if not isinstance(name, str) or not name.strip() or len(name) > MESH_NAME_MAX:
         return None, 'bad switch name'
     spec = MESH_CONFIG_KEYS.get(key) if isinstance(key, str) else None
     if spec is None:
-        return None, 'not a setting this agent changes'
+        return None, UNSUPPORTED
     if isinstance(value, bool) or not isinstance(value, int) or value < spec[2] or value > spec[3]:
         return None, 'bad value (%d to %d)' % (spec[2], spec[3])
     return spec, None
@@ -636,7 +649,7 @@ def check_load_config(load, key, value):
         return None, 'not one of this panel\'s lights'
     spec = LOAD_CONFIG_KEYS.get(key) if isinstance(key, str) else None
     if spec is None:
-        return None, 'not a setting this agent changes'
+        return None, UNSUPPORTED
     if isinstance(value, bool) or not isinstance(value, int) or value < spec[1] or value > spec[2]:
         return None, 'bad value (%d to %d)' % (spec[1], spec[2])
     return (load, spec[0], spec[1], spec[2]), None
@@ -646,7 +659,7 @@ def check_own_config(key, value):
     """(spec, None) for a setting of the panel itself the agent may write, or (None, why)."""
     spec = OWN_CONFIG_KEYS.get(key) if isinstance(key, str) else None
     if spec is None:
-        return None, 'not a setting this agent changes'
+        return None, UNSUPPORTED
     if isinstance(value, bool) or not isinstance(value, int) or value < spec[2] or value > spec[3]:
         return None, 'bad value (%d to %d)' % (spec[2], spec[3])
     return spec, None
@@ -981,7 +994,7 @@ class RealBus:
                 raise RuntimeError('the minimum must stay below the maximum (now %d)' % other_value)
         var = variables.get(variable)
         if var is None or not getattr(var, 'externally_settable', False):
-            raise RuntimeError('the panel does not let "%s" be changed' % variable)
+            raise Refusal('the panel does not let "%s" be changed' % variable, 'not_writable')
         try:
             before = int(str(getattr(var, 'value', '')))
         except ValueError:
@@ -1060,9 +1073,9 @@ class RealBus:
         device = await read()
         var, before = number(device, variable)
         if var is None or not getattr(var, 'externally_settable', False):
-            raise RuntimeError('the panel does not let "%s" be changed' % variable)
+            raise Refusal('the panel does not let "%s" be changed' % variable, 'not_writable')
         if before is None:
-            raise RuntimeError('the panel did not show "%s"' % variable)
+            raise Refusal('the panel did not show "%s"' % variable, 'not_shown')
         if key in ('motionLow', 'motionHigh'):
             _, other = number(device, 'pir_motion_detection_high_threshold' if key == 'motionLow' else 'pir_motion_detection_low_threshold')
             if other is None:
@@ -1401,7 +1414,12 @@ class Agent:
                     done = await self.bus.mesh_config(body['name'].strip(), body['key'], body['value'])
         except Exception as e:
             error = str(e) or 'failed'
+            code = getattr(e, 'code', None) if isinstance(e, Refusal) else None
+        else:
+            code = 'unsupported' if error == UNSUPPORTED else None
         reply = {'ev': 'result', 'id': req_id, 'ok': error is None}
+        if error and code:
+            reply['code'] = code
         if error is None and timing:
             reply['ms'] = timing
         if error:

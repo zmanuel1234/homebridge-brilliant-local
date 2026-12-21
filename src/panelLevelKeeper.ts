@@ -14,6 +14,7 @@
 // turned on there again, or the plugin restarts). An agent too old for the setting, or a panel that doesn't let it be
 // changed, is left alone after one warning.
 import type { Logging } from 'homebridge';
+import { refusalOf } from './panels/client.js';
 
 export interface KeeperClient {
   readonly isUp: boolean;
@@ -188,7 +189,7 @@ export class PanelLevelKeeper {
       this.o.log.debug(`[${p.name}] Motion level reporting ${refresh ? 'set on again before the panel\'s 5 minutes were up' : 'turned on again'} (the level log is on).`);
     } catch (err) {
       const message = (err as Error).message;
-      if (/not a setting this agent changes|does not let|did not show/.test(message)) {
+      if (refusalOf(err)) {
         p.unsupported = true;
         this.o.log.warn(`[${p.name}] Motion level reporting can't be kept on (${message}). Install the agent again on the Setup tab; until then this panel's levels are logged only when you turn reporting on yourself.`);
         return;

@@ -8,7 +8,7 @@ import { PanelLevelKeeper } from '../src/panelLevelKeeper.js';
 const MIN = 60_000;
 
 /** A panel with Brilliant's 5-minute timer. `restarts`: whether setting it on again while on restarts the timer. */
-function panel(o: { restarts: boolean; agent?: 'old' | 'locked' | 'flaky' | 'silent'; latencyMs?: number }) {
+function panel(o: { restarts: boolean; agent?: 'old' | 'locked' | 'coded' | 'flaky' | 'silent'; latencyMs?: number }) {
   let t = 0;
   let onSince: number | null = null;
   const writes: number[] = [];
@@ -26,8 +26,10 @@ function panel(o: { restarts: boolean; agent?: 'old' | 'locked' | 'flaky' | 'sil
     },
     ownConfig: async (key: string, value: number) => {
       assert.deepEqual([key, value], ['motionScore', 1], 'the only write is turning reporting on');
-      if (o.agent === 'old') throw new Error('not a setting this agent changes');
-      if (o.agent === 'locked') throw new Error('the panel does not let "enable_pir_motion_score" be changed');
+      // As the panel client rejects them: the words with "the panel refused: " in front, and a code from a newer agent.
+      if (o.agent === 'old') throw new Error('the panel refused: not a setting this agent changes');
+      if (o.agent === 'locked') throw new Error('the panel refused: the panel does not let "enable_pir_motion_score" be changed');
+      if (o.agent === 'coded') throw Object.assign(new Error('the panel refused: worded some other way'), { refusal: 'not_shown' });
       if (fail > 0) {
         fail--;
         throw new Error('the panel did not answer in time');
@@ -163,7 +165,7 @@ test('keeper: after stop() nothing is written, so the panel turns it off by itse
 });
 
 test('keeper: an agent too old for the setting, or a panel that does not let it be changed, is warned about once and left alone', async () => {
-  for (const agent of ['old', 'locked'] as const) {
+  for (const agent of ['old', 'locked', 'coded'] as const) {
     const p = panel({ restarts: true, agent });
     const { log, lines } = quiet();
     const k = new PanelLevelKeeper({ log, now: p.now, checkMs: 1e9 });

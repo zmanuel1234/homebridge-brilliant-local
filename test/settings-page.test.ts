@@ -1257,17 +1257,26 @@ test('the rule card shows the notes of each line, red with a warning mark or gre
   assert.match(readFileSync(join(root, 'src', 'homebridge-ui', 'public', 'index.html'), 'utf8'), /\.bl-flag \{ color: #b02a37/);
 });
 
-test('page edits: firmware in words: a waiting faceplate update is said, and a switch that differs is noted', () => {
+test('page edits: firmware in words: a target that differs is said as the default, a real result in words, and a switch that differs is noted', () => {
   assert.equal(edits.firmwareRows(null).length, 0);
   const rows = edits.firmwareRows({ software: 'v26.12.02.1', since: null, parts: [
-    { label: 'Faceplate', reported: '725a4f25e', target: 'ade862d4e', status: '0', waiting: true },
-    { label: 'Light module 1', reported: 'a7858a790', target: null, status: '0', waiting: false },
+    { label: 'Faceplate', reported: '725a4f25e', target: 'ade862d4e', status: '0', differs: true },
+    { label: 'Light module 1', reported: 'a7858a790', target: null, status: '0', differs: false },
+    { label: 'Light module 2', reported: 'a7858a790', target: 'b1', status: '3', differs: true },
+    { label: 'Light module 3', reported: 'a7858a790', target: null, status: '1', differs: false },
+    { label: 'Light module 4', reported: null, target: null, status: '9', differs: false },
   ] });
   assert.deepEqual(JSON.parse(JSON.stringify(rows)), [
     ['Panel software', 'v26.12.02.1'],
-    ['Faceplate firmware', '725a4f25e: a newer firmware (ade862d4e) is waiting and not installed (update status 0)'],
+    ['Faceplate firmware', "725a4f25e: the panel's default target is ade862d4e (the panel may not update this part)"],
     ['Light module 1 firmware', 'a7858a790'],
+    ['Light module 2 firmware', "a7858a790: its last update failed and the panel went back to the previous firmware; the panel's default target is b1 (the panel may not update this part)"],
+    ['Light module 3 firmware', 'a7858a790: its last update worked'],
+    ['Light module 4 firmware', 'not reported'],
   ]);
+  // Details saved by an older version (`waiting`, no `differs`): shown without the target note until the next read.
+  const old = edits.firmwareRows({ software: null, since: null, parts: [{ label: 'Faceplate', reported: '725a4f25e', target: 'ade862d4e', status: '0', waiting: true }] });
+  assert.deepEqual(JSON.parse(JSON.stringify(old)), [['Faceplate firmware', '725a4f25e']]);
   const sw = (name: string, version: string, build = '2024-04-23') => ({ name, version, build, updatedAt: null });
   const same = [sw('A', 'v1'), sw('B', 'v1'), sw('C', 'v2')];
   const r = edits.switchFirmwareRows([{ name: 'Living', firmware: { switches: same } }, { name: 'Office', firmware: { switches: [sw('A', 'v1'), sw('B', 'v9'), sw('C', 'v2')] } }]);
