@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0-beta.5 - 2026-12-20
+
+- The panels' motion level keep-alive now sets reporting on again every 4 minutes (was 4½), counted from when the write is sent. Measured on a panel: refreshes landed every 4:45 (4½ minutes plus the 15-second check), and once, with the agent busy telling the panels about a light change, the refresh came just after the panel's 5 minutes had run out, so the panel turned reporting off and it was turned on again a few seconds later. Now there are 45 seconds to spare. Still one write per panel per refresh.
+
 ## 0.5.0-beta.4 - 2026-12-20
 
 Tidier start-up and log, and the motion level row says whether the plugin keeps it on.
