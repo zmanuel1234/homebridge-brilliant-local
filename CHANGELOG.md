@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 - 2026-12-20
+
+- A rule in test mode is called "test mode" everywhere it shows, as on the Rules tab's switch: the start-up log line ("Hallway (test mode)"), the log line for each decision ("Motion rules (test mode): … would switch on at 100 %"), the Recent motion list, the rule's activity notes and the rule card's short messages said "preview". Wording only: the setting is still `preview` in the config, and nothing changes for existing rules.
+
 ## 0.5.0 - 2026-12-20
 
 The panels' own motion level, a level log and calibration report for tuning the motion sensors, motion inputs (a Ring sensor) in that log, and firmware on the Details tab. **Install the agent again on each panel** (Setup tab) to get motion level reporting.
