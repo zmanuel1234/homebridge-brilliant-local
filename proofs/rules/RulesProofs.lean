@@ -2,7 +2,7 @@
 # Motion rules: proofs
 
 Lean models of the pure parts of the motion rules (`src/rules/windows.ts`, `src/rules/curve.ts`,
-the decisions in `src/rules/engine.ts`), with proofs that hold for every input. Checked by
+`src/rules/decide.ts`), with proofs that hold for every input. Checked by
 `proofs/check.sh`; `Vectors.lean` prints the models' answers on a grid, and `npm test`
 (`test/proofs-vectors.test.ts`) checks the TypeScript gives the same ones.
 

@@ -33,10 +33,10 @@ def main : IO Unit := do
   let modes : List (Mode × Nat) := [(Mode.auto, 0), (Mode.vacancy, 1), (Mode.onOnly, 2)]
   let origins : List (Origin × Nat) := [(Origin.rule, 0), (Origin.manual, 1), (Origin.unknown, 2)]
   let ons : List (Option Bool × Nat) := [(none, 2), (some true, 1), (some false, 0)]
-  let dims : List (Option Int × Int) := [(none, -1), (some 940, 940), (some 960, 960)]
+  let dims : List (Option Int × Int) := [(none, -1), (some 940, 940), (some 950, 950), (some 960, 960)]
   for (on, onN) in ons do
     for busy in [false, true] do
-      for retry in [(0 : Int), 1001] do
+      for retry in [(0 : Int), 1000, 1001] do
         for (mode, modeN) in modes do
           for (origin, originN) in origins do
             for oam in [false, true] do
@@ -61,7 +61,7 @@ def main : IO Unit := do
     for (on, onN) in ons do
       for bl in [false, true] do
         for busy in [false, true] do
-          for retry in [(0 : Int), 1001] do
+          for retry in [(0 : Int), 1000, 1001] do
             let r := match onStep mode on bl busy 1000 retry with
               | OnStep.go => 0 | OnStep.vacancy => 1 | OnStep.alreadyOn => 2 | OnStep.unknown => 3
               | OnStep.blocked => 4 | OnStep.busy => 5 | OnStep.retry => 6

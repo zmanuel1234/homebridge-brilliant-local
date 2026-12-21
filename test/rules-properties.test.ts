@@ -471,7 +471,7 @@ test('properties: motion switches a light on at the level of the first line that
   await fc.assert(
     fc.asyncProperty(
       fc.array(lineArb, { minLength: 1, maxLength: 5 }),
-      fc.array(fc.record({ wait: fc.integer({ min: 1, max: 3 * DAY }), sensor: fc.constantFrom(10, 11) }), { minLength: 1, maxLength: 12 }),
+      fc.array(fc.record({ wait: fc.integer({ min: 1, max: 3 * DAY }), sensor: fc.constantFrom(10, 11), edge: fc.boolean() }), { minLength: 1, maxLength: 12 }),
       async (lines, steps) => {
         const world = new World();
         const profiles: Profile[] = lines.map((l, i) => ({
@@ -495,6 +495,8 @@ test('properties: motion switches a light on at the level of the first line that
             rules.tick();
             await flush();
           }
+          // Half the time, exactly on a half hour, where the windows start and end.
+          if (step.edge) world.t = Math.ceil(world.t / (30 * MIN)) * 30 * MIN;
           assert.equal(world.on.get(1), false, 'off before the motion');
           const sent = world.cmds.length;
           rules.onMotion(step.sensor);

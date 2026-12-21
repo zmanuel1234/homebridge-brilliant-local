@@ -7,6 +7,7 @@ The motion rules (`src/rules/`) are checked three ways, beyond the ordinary test
 | **Lean proofs** of the pure parts: they hold for every input, not only the ones tried | `proofs/rules/RulesProofs.lean` | `proofs/check.sh`, the Proofs workflow |
 | **Vectors**: the TypeScript gives the same answers as the proved Lean models | `test/vectors/rules-lean.txt` (printed by `proofs/rules/Vectors.lean`), `test/proofs-vectors.test.ts` | `npm test` |
 | **Property tests**: the real engine, driven by random sequences of events | `test/rules-properties.test.ts` (fast-check) | `npm test` (1,000 runs), the Proofs workflow (20,000) |
+| **Liveness tests**: what should happen does, on time, on the real engine | `test/rules-liveness.test.ts` (fast-check) | the same |
 
 ## What is proved (Lean)
 
@@ -17,7 +18,7 @@ Each of these is a function in the TypeScript that the engine calls (`src/rules/
 - **First line that fits** (`firstFit`). The line chosen fits, and every line listed before it doesn't; when none fits, nothing is chosen.
 - **Switching on** (`onStep`). Motion switches a light on exactly when the rule isn't a vacancy rule, the light is known to be off, the rules aren't waiting after a switch-off by someone else, it isn't being switched, and it isn't waiting to try again.
 - **The wait after a switch-off by someone else** (`blockOver`) ends only after the stay-off time, or the quiet time since that switch-off and since the last motion.
-- **Switching off** (`offStep`, `dueStep`, `mayTurnOff`). Never before the quiet time since the last motion and since the light came on; only a light the rules may switch off (they switched it on, or a vacancy rule, or "also when on by hand"), so a light on by hand is left alone; never for "on only". Dimming before off only ever lowers the level; the light goes off only once it has been dimmed for the dim time; and only motion within the quiet time brings a dimmed light back.
+- **Switching off** (`offStep`, `dueStep`, `mayTurnOff`). Never before the quiet time since the last motion and since the light came on; only a light the rules may switch off (they switched it on, or a vacancy rule, or "also when on by hand"), so a light on by hand is left alone; never for "on only". Dimming before off only ever lowers the level; the light goes off only once it has been dimmed for the dim time; and a dimmed light comes back only while within the quiet time again (after motion).
 - **Gradual change, one step** (`capStep`): a step never goes past the level the curve wants, never moves the light by more than the largest step, always gets closer, and never drops a light to 0. The engine leaves out the largest step on the last step of a change, so that it lands on the new level; that part is checked by the property tests only.
 - **Levels sent** (`clampLevel`) are always between 1 % and 100 %; a level in range is sent as it is.
 
@@ -36,9 +37,23 @@ Thousands of random sequences of: time passing, the rules' tick, motion (from th
 13. A level chosen with Home's slider is never overwritten by a gradual change.
 14. A light switched on by hand gets the level of the line that fits the time, or the fallback level, and is left as it came on when Home's slider chose the level.
 
-## What none of this covers
+## What is tested to happen, on time (fast-check)
 
-- The Lean proofs are about **models** of the TypeScript functions, written again in Lean with whole minutes, milliseconds and percent. The vectors (5,875 cases) check every one of them gives the same answers as its TypeScript function, and `proofs/check.sh` checks the vectors still come from the proofs, so a change on either side that the other doesn't follow fails a check. That the engine calls these functions at the right moments, with the right state, is what the property tests check.
+The property tests above check the engine never does what it mustn't. `test/rules-liveness.test.ts` checks it does what it should, at the right moment, with the rules looking every second as the runner does:
+
+- A light the rules switched on goes off within 3 seconds after the quiet time of the line that switched it on (each line can have its own); with dimming, it dims at that moment (only to a lower level), goes off after the dim time, and motion while dimmed brings it straight back to its level.
+- A light switched on by hand goes off after the quiet time only in a vacancy rule or with "also when on by hand"; otherwise it stays on.
+- After a switch-off by hand, motion switches the light on again exactly when the wait is over (the stay-off time, or the quiet time from the switch-off and the last motion, motion during it making it longer), worked out second by second in the test.
+- One command at a time: motion while the light is being switched sends nothing more.
+- After a failed switch-on or switch-off, the next try comes when the wait after a failure is over, not before.
+- When the quiet time is over, the rules ask the light first: a light that went off without their hearing of it is sent nothing.
+- A light switched on by hand takes the level of the first of several lines that fit.
+
+Deliberate mistakes put into the engine's use of the proved functions (passing the wrong time, flag or state to them, sending the wrong command or level, skipping the question to the light) are each caught by one of these tests.
+
+
+
+- The Lean proofs are about **models** of the TypeScript functions, written again in Lean with whole minutes, milliseconds and percent. The vectors (9,799 cases) check every one of them gives the same answers as its TypeScript function, and `proofs/check.sh` checks the vectors still come from the proofs, so a change on either side that the other doesn't follow fails a check. That the engine calls these functions at the right moments, with the right state, is what the property and liveness tests check (by trying deliberate mistakes, not by proof).
 - The sunset to sunrise proof assumes sunset after noon and sunrise before noon. In a polar night (dark all day) a day still runs from noon to noon.
 - The radio, the panels and the mesh themselves, and how a real light behaves (it fades in; its reports can be late). The property tests use a fake light that answers reads before the call returns, as the mesh client does, or not at all on a bad radio.
 - Sunrise and sunset times: the proofs take any sunset after noon and sunrise before noon (true wherever the sun rises and sets each day).
