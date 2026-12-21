@@ -164,7 +164,7 @@ theorem capStep_small (hv want cap : Int) (hc : 0 < cap) :
   repeat' split
   all_goals omega
 
-/-- Every step gets closer to the wanted level, and a step within the largest step lands on it. -/
+/-- Every step gets closer to the wanted level. -/
 theorem capStep_progress (hv want cap : Int) (hc : 0 < cap) (hne : hv ≠ want) :
     (want - capStep hv want cap < want - hv ∧ capStep hv want cap - want < want - hv) ∨
     (capStep hv want cap - want < hv - want ∧ want - capStep hv want cap < hv - want) := by

@@ -1207,6 +1207,10 @@ test('lineNotes: a line that carries over midnight, days with a sun window, a li
   // Days with a sunset to sunrise window: only told, in grey (its night counts for the evening it starts); sunrise to sunset never passes midnight.
   assert.deepEqual(probs(make({ sensors: ['A'], when: 'sun', days: [1] }), 0, 0), ['info: Its days count for the evening a night starts: the hours after midnight, until sunrise, belong to the day before.']);
   assert.deepEqual(probs(make({ sensors: ['A'], when: 'day', days: [1] }), 0, 0), []);
+  // A sunset to sunrise line with days isn't hidden by an earlier line of other times on the same days: its small hours count for the day before.
+  assert.ok(!probs(make({ sensors: ['A'], when: 'always', days: [6] }, { sensors: ['A'], when: 'sun', days: [6] }), 0, 1).some((n) => /never used/.test(n)), 'sun after always, both Saturday');
+  assert.ok(probs(make({ sensors: ['A'], when: 'sun', days: [6] }, { sensors: ['A'], when: 'sun', days: [6] }), 0, 1).some((n) => /never used/.test(n)), 'sun after sun, same days: still covered');
+  assert.ok(probs(make({ sensors: ['A'], when: 'always' }, { sensors: ['A'], when: 'sun', days: [6] }), 0, 1).some((n) => /never used/.test(n)), 'an every-day line still covers it');
   // A missing or equal time, and no sensor.
   assert.match(probs(make({ sensors: ['A'], when: 'clock', from: '08:00' }), 0, 0)[0], /needs a From and an Until time: until it has both, the plugin leaves it out/);
   assert.match(probs(make({ sensors: ['A'], when: 'clock', from: '08:00', to: '08:00' }), 0, 0)[0], /same time, so the plugin leaves this line out/);
