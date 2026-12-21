@@ -261,7 +261,7 @@ interface Edits {
   freePanelName(c: Config, also?: string[]): string;
   nameTaken(c: Config, name: string, host: string): boolean;
   savePanel(c: Config, host: string, name: string, token: string, port: number): void;
-  settingsKey(c: unknown): string;
+  settingsKey(c: unknown, schema?: unknown): string;
   useKeysFile(c: Config, path: string): void;
   renameLight(c: Config, address: number, appName: string, value: string): void;
   setMotion(c: Config, address: number, on: boolean): void;
@@ -658,9 +658,10 @@ test('settings page: tabs are real tabs, the long waits show no blocking spinner
   const schema = JSON.parse(schemaText) as { schema: { properties: { mesh: { properties: { pollSeconds: Record<string, unknown> } } } } };
   assert.deepEqual(schema.schema.properties.mesh.properties.pollSeconds.not, { minimum: 1, maximum: 29 }, 'the form rejects the poll times the plugin ignores');
   assert.match(html, /id="bl-unsaved"/);
-  assert.match(script, /await showUnsaved\(false\);/, 'a change from this page shows the unsaved note, only when the settings differ from those saved');
-  assert.match(script, /const savedKey = newBlock \? null : edits\.settingsKey\(config\);/, 'the saved settings are kept as the page opens (none on a new install)');
-  assert.match(script, /edits\.settingsKey\(held\) !== savedKey/, "what Homebridge holds is compared, not only this page's copy");
+  assert.match(script, /showUnsaved\(false\);/, 'a change from this page shows the unsaved note, only when the settings differ from those saved');
+  assert.match(script, /const savedKey = newBlock \? null : edits\.settingsKey\(config, schema\);/, 'the saved settings are kept as the page opens (none on a new install), with the schema defaults');
+  assert.match(script, /edits\.settingsKey\(config, schema\) !== savedKey/, 'compared with the schema defaults');
+  assert.match(script, /homebridge\.getPluginConfigSchema\(\)/, "the schema is read for its defaults");
   assert.match(script, /showUnsaved\(true\);/, 'a change undone on the Settings tab takes the note away');
   assert.doesNotMatch(script, /delete c\.(nameSuffix|motionRules)\b/, 'a top-level key is never deleted: Homebridge would keep it');
 });
@@ -1309,8 +1310,19 @@ test('the "not saved yet" banner: only when the settings now differ from those s
     edits.setProfileField(c, 0, 0, 'name', 'Night');
     return c;
   };
-  const key = edits.settingsKey(saved());
-  const after = (change: (c: Config) => void): boolean => { const c = saved(); change(c); return edits.settingsKey(c) !== key; };
+  const schema = (JSON.parse(readFileSync(join(root, 'config.schema.json'), 'utf8')) as { schema: unknown }).schema;
+  const key = edits.settingsKey(saved(), schema);
+  const after = (change: (c: Config) => void): boolean => { const c = saved(); change(c); return edits.settingsKey(c, schema) !== key; };
+  // Homebridge's form fills in the schema's defaults and drops empty text: the same settings to the page.
+  const formCopy = saved();
+  formCopy.nameSuffixOn = true;
+  formCopy.nameSuffix = '';
+  Object.assign(formCopy.mesh as Config, { discover: true, adapter: 'builtin', pollSeconds: 300, keepPanelLevels: true, hide: [] });
+  (formCopy.motionRules as Config).enabled = false;
+  assert.equal(edits.settingsKey(formCopy, schema), key, "the form's defaults and empty text");
+  assert.equal(edits.settingsKey({ name: 'Brilliant Local' }, schema), edits.settingsKey({ name: 'Brilliant Local', mesh: { enabled: false, discover: true }, panels: { enabled: false } }, schema), 'a block the form adds with only defaults');
+  assert.notEqual(edits.settingsKey({ mesh: { discover: false } }, schema), edits.settingsKey({}, schema), 'a value other than the default counts');
+  assert.equal(after((c) => { (c.mesh as Config).adapter = 'builtin'; }), false, 'the adapter written as its default');
 
   // The same meaning, written another way: no banner.
   assert.equal(edits.settingsKey({ a: 1, b: { c: 2 } }), edits.settingsKey({ b: { c: 2 }, a: 1 }), 'the order of keys');
@@ -1324,9 +1336,9 @@ test('the "not saved yet" banner: only when the settings now differ from those s
   const c3 = saved();
   const before3 = JSON.stringify(c3.motionRules);
   edits.setRuleField(c3, 0, 'holdMinutes', '9');
-  assert.notEqual(edits.settingsKey(c3), key);
+  assert.notEqual(edits.settingsKey(c3, schema), key);
   c3.motionRules = JSON.parse(before3);
-  assert.equal(edits.settingsKey(c3), key);
+  assert.equal(edits.settingsKey(c3, schema), key);
   // 4. a name typed again with spaces; the app's own name for a light with none of its own; a sensor at its default name
   assert.equal(after((c) => edits.renameLight(c, 0x0010, 'Hallway', '  Hall ceiling ')), false);
   assert.equal(after((c) => edits.renameLight(c, 0x0011, 'Stairs', 'Stairs')), false);
@@ -1337,13 +1349,13 @@ test('the "not saved yet" banner: only when the settings now differ from those s
   // 6. a sensor ticked again on a line that already has it (as "All" again does): the same list
   const all = saved();
   edits.setProfileSensor(all, 0, 0, 'Hall ceiling Motion', true);
-  const allKey = edits.settingsKey(all);
+  const allKey = edits.settingsKey(all, schema);
   edits.setProfileSensor(all, 0, 0, 'Hall ceiling Motion', true);
-  assert.equal(edits.settingsKey(all), allKey);
+  assert.equal(edits.settingsKey(all, schema), allKey);
   // The name ending word cleared: written as '' (Homebridge keeps a deleted top-level key), the same as none.
   assert.equal(after((c) => { c.nameSuffix = ''; }), false);
   assert.equal(after((c) => { c.nameSuffix = 'Test'; }), true);
-  assert.equal(edits.settingsKey({ nameSuffix: '', mesh: { lights: [{ name: '' }] } }), edits.settingsKey({ mesh: { lights: [{ name: '' }] } }), 'only the top-level word');
+  assert.equal(edits.settingsKey({ nameSuffix: '' }), edits.settingsKey({}), 'empty text, also without the schema');
   // Real changes still say it.
   assert.equal(after((c) => edits.renameLight(c, 0x0010, 'Hallway', 'Hall lights')), true);
   assert.equal(after((c) => edits.setRuleField(c, 0, 'holdMinutes', '6')), true);

@@ -71,18 +71,19 @@
       config = blocks[0];
     }
   } catch { /* the form shows what the UI has */ }
+  // The plugin's settings schema: its defaults, which Homebridge's form fills in, count the same as a value left out.
+  let schema = null;
+  try {
+    const s = await homebridge.getPluginConfigSchema();
+    schema = (s && s.schema) || null;
+  } catch { /* compared without the defaults */ }
   // The settings as they were when the page opened (Homebridge keeps changes in its form until Save, which closes the page);
   // none on a new install, whose first block is not saved yet.
-  const savedKey = newBlock ? null : edits.settingsKey(config);
-  // The note is said when what Homebridge now holds (what its Save would write) differs from what was saved. Homebridge
-  // merges what the page sends into its copy, so that copy is the one compared; this page's own if it can't be read.
-  async function showUnsaved(onlyHide) {
-    let held = config;
-    try {
-      const blocks = await homebridge.getPluginConfig();
-      if (blocks && blocks.length) held = blocks[0];
-    } catch { /* this page's copy */ }
-    const differs = savedKey === null || edits.settingsKey(held) !== savedKey;
+  const savedKey = newBlock ? null : edits.settingsKey(config, schema);
+  // The note is said when the settings now differ from what was saved. `onlyHide`: take it away when they are the same
+  // again, never show it (a change made on the Settings tab is Homebridge's form's own).
+  function showUnsaved(onlyHide) {
+    const differs = savedKey === null || edits.settingsKey(config, schema) !== savedKey;
     if (!differs) $('bl-unsaved').style.display = 'none';
     else if (!onlyHide) $('bl-unsaved').style.display = 'block';
   }
@@ -131,7 +132,7 @@
     // Homebridge keeps these in the form until its Save button is pressed (it has no "unsaved" marker of its own). Said only
     // when the settings now differ from what was saved: a reinstall or a name typed again changes nothing, and an Undo
     // back to the saved settings takes it away.
-    await showUnsaved(false);
+    showUnsaved(false);
     renderPanels();
     renderSwitches();
   }

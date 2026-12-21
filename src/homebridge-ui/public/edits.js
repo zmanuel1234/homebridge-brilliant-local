@@ -58,32 +58,44 @@
     return entry;
   }
 
-  // The settings as text that two copies with the same meaning share: keys in order, and nothing for a value that is
-  // missing, undefined, an empty list or an empty block (the plugin reads those all the same), nor for an empty name
-  // ending word (the page writes '' to clear it: Homebridge would keep a deleted top-level key). The order of a list's
-  // entries counts (the rules' order does).
-  function settingsKey(value) {
+  // The settings as text that two copies with the same meaning share, so the page can tell whether anything changed.
+  // Homebridge's form fills in the schema's defaults and drops empty text, so both copies get the defaults (`schema`: the
+  // plugin's settings schema, when the page could read it) and nothing is kept for a value that is missing, undefined,
+  // empty text, an empty list or an empty block (the plugin reads those all the same). Keys are put in order; the order
+  // of a list's entries counts (the rules' order does).
+  function settingsKey(value, schema) {
+    function clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+    function plain(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+    function withDefaults(node, v) {
+      if (!node || typeof node !== 'object') return v;
+      if (node.properties && (v === undefined || plain(v))) {
+        var out = Object.assign({}, v || {});
+        Object.keys(node.properties).forEach(function (k) {
+          var p = node.properties[k];
+          if (out[k] === undefined && p && 'default' in p) out[k] = clone(p.default);
+          else if (out[k] !== undefined || (p && p.properties)) out[k] = withDefaults(p, out[k]);
+        });
+        return out;
+      }
+      if (node.items && Array.isArray(v)) return v.map(function (x) { return withDefaults(node.items, x); });
+      return v;
+    }
     function tidy(v) {
       if (Array.isArray(v)) {
         var items = v.map(tidy).map(function (x) { return x === undefined ? null : x; });
         return items.length ? items : undefined;
       }
-      if (v && typeof v === 'object') {
+      if (plain(v)) {
         var out = {};
         Object.keys(v).sort().forEach(function (k) {
           var t = tidy(v[k]);
-          if (t !== undefined) out[k] = t;
+          if (t !== undefined && t !== '') out[k] = t;
         });
         return Object.keys(out).length ? out : undefined;
       }
       return v;
     }
-    var top = value;
-    if (value && typeof value === 'object' && !Array.isArray(value) && value.nameSuffix === '') {
-      top = Object.assign({}, value);
-      delete top.nameSuffix;
-    }
-    var t = tidy(top);
+    var t = tidy(withDefaults(schema, value));
     return t === undefined ? '' : JSON.stringify(t);
   }
 

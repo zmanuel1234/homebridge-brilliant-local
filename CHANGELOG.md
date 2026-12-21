@@ -2,8 +2,8 @@
 
 ## 0.5.3-beta.1 - 2026-12-21
 
-- **Settings page: "Changed here, not saved yet" only when something changed.** The note showed after anything the page wrote, even when the settings came out the same: installing a panel's agent again, reading the switches again into the same keys file, a name or a rule's value typed again, or Undo back to the saved rules. It now compares what Homebridge would save with the settings as they were when the page opened, and goes away again when they are back to the same (also when a change is undone on the Settings tab). A few round trips still show it, such as a tick box turned off and on again; pressing Save then is harmless.
-- **Fixed: clearing the word added to the names didn't stick.** Homebridge kept the old word when the box was emptied, so Save wrote it back. The same applied to an Undo that removed the whole rules block.
+- **Settings page: "Changed here, not saved yet" only when something changed.** The note showed after anything the page wrote, even when the settings came out the same: installing a panel's agent again, reading the switches again into the same keys file, a name or a rule's value typed again, or Undo back to the saved rules. It now compares the settings with those saved when the page opened, counting a default value the same as one left out (Homebridge's form fills those in), and goes away again when they are back to the same. A few round trips still show it, such as a tick box turned off and on again; pressing Save then is harmless.
+- **Fixed: clearing the word added to the names didn't stick.** Homebridge kept the old word when the box was emptied, so Save wrote it back.
 
 ## 0.5.2 - 2026-12-21
 
